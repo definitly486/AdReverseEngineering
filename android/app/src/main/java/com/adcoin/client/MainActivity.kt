@@ -245,7 +245,7 @@ class MainActivity : ComponentActivity() {
                     HEIGHT=${'$'}{SIZE#*x}
                     RIGHT=${'$'}((WIDTH / 2))
                     BOTTOM=${'$'}((HEIGHT * 9 / 10))
-                    TASK_ID=$(dumpsys activity activities | awk '
+                    TASK_ID=${'$'}(dumpsys activity activities | awk '
                         /Task[{]/ {
                             taskId = ""
                             if (match(${'$'}0, /#[0-9]+/)) {
@@ -258,7 +258,7 @@ class MainActivity : ComponentActivity() {
                         }
                     ')
                     if [ -n "${'$'}TASK_ID" ]; then
-                        am task resize "${'$'}TASK_ID" "0,0,$RIGHT,$BOTTOM"
+                        am task resize "${'$'}TASK_ID" "0,0,${'$'}RIGHT,${'$'}BOTTOM"
                     else
                         echo "MAX_TASK_NOT_FOUND"
                         exit 2
