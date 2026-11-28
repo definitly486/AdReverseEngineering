@@ -53,6 +53,18 @@
             android:resizeableActivity="true" />
 
         <activity
+            android:name=".LogcatActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:resizeableActivity="true">
+            <layout
+                android:defaultWidth="420dp"
+                android:defaultHeight="520dp"
+                android:minWidth="300dp"
+                android:minHeight="240dp" />
+        </activity>
+
+        <activity
             android:name=".StatsActivity"
             android:exported="true"
             android:launchMode="singleTask"
