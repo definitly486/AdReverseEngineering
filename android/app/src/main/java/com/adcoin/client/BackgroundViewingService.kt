@@ -147,6 +147,7 @@ class BackgroundViewingService : Service() {
         const val PREFS_NAME = "adreverse_background_session"
         const val KEY_INFINITE_MODE = "infinite_mode"
         const val KEY_VIDEOS_COMPLETED = "videos_completed"
+        const val KEY_LAST_REWARD_AT = "last_reward_at"
         const val KEY_SCREEN_MODE = "screen_power_mode"
         const val SCREEN_MODE_DIM = "dim"
         const val SCREEN_MODE_OFF = "screen_off"
