@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
     <uses-feature android:name="android.software.picture_in_picture" android:required="false" />
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
@@ -80,6 +81,7 @@
         <!-- Keep MAX fullscreen ads in their own task so AdReverse stays visible. -->
         <activity
             android:name="com.applovin.adview.AppLovinFullscreenActivity"
+            tools:replace="android:launchMode"
             android:launchMode="singleTask"
             android:taskAffinity="com.pavloffmedev.dcn.max"
             android:resizeableActivity="true">
@@ -91,6 +93,7 @@
         </activity>
         <activity
             android:name="com.applovin.adview.AppLovinFullscreenImmersiveActivity"
+            tools:replace="android:launchMode"
             android:launchMode="singleTask"
             android:taskAffinity="com.pavloffmedev.dcn.max.immersive"
             android:resizeableActivity="true">
