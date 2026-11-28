@@ -92,6 +92,9 @@ class MainActivity : ComponentActivity() {
                 onLaunchFreeform = ::requestFreeformLaunch,
                 onOpenStatsWindow = ::requestStatsWindow,
                 onOpenLogcatWindow = ::requestLogcatWindow,
+                onRecoverStalledAd = {
+                    controllerState.value?.recoverAfterTimeout()
+                },
                 vm = vm
             )
         }
@@ -535,6 +538,7 @@ private fun AdCoinApp(
     onLaunchFreeform: () -> Unit,
     onOpenStatsWindow: () -> Unit,
     onOpenLogcatWindow: () -> Unit,
+    onRecoverStalledAd: () -> Unit,
     vm: AdCoinViewModel
 ) {
     val state by vm.state.collectAsState()
@@ -585,6 +589,13 @@ private fun AdCoinApp(
             )
         } else {
             LoginScreen(vm = vm)
+        }
+    }
+
+    LaunchedEffect(state.recoverStalledAd) {
+        if (state.recoverStalledAd) {
+            onRecoverStalledAd()
+            vm.onStalledAdRecoveryStarted()
         }
     }
 
