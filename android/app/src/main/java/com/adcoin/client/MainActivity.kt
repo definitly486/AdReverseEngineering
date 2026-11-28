@@ -240,16 +240,16 @@ class MainActivity : ComponentActivity() {
                 val command = """
                     settings put global enable_freeform_support 1
                     settings put global force_resizable_activities 1
-                    SIZE=$(wm size | tail -n 1 | sed 's/.*: //')
-                    WIDTH=${SIZE%x*}
-                    HEIGHT=${SIZE#*x}
-                    RIGHT=$((WIDTH / 2))
-                    BOTTOM=$((HEIGHT * 9 / 10))
+                    SIZE=${'$'}(wm size | tail -n 1 | sed 's/.*: //')
+                    WIDTH=${'$'}{SIZE%x*}
+                    HEIGHT=${'$'}{SIZE#*x}
+                    RIGHT=${'$'}((WIDTH / 2))
+                    BOTTOM=${'$'}((HEIGHT * 9 / 10))
                     TASK_ID=$(dumpsys activity activities | awk '
                         /Task[{]/ {
                             taskId = ""
-                            if (match($0, /#[0-9]+/)) {
-                                taskId = substr($0, RSTART + 1, RLENGTH - 1)
+                            if (match(${'$'}0, /#[0-9]+/)) {
+                                taskId = substr(${'$'}0, RSTART + 1, RLENGTH - 1)
                             }
                         }
                         /AppLovinFullscreen(Activity|ImmersiveActivity)/ && taskId != "" {
@@ -257,8 +257,8 @@ class MainActivity : ComponentActivity() {
                             exit
                         }
                     ')
-                    if [ -n "$TASK_ID" ]; then
-                        am task resize "$TASK_ID" "0,0,$RIGHT,$BOTTOM"
+                    if [ -n "${'$'}TASK_ID" ]; then
+                        am task resize "${'$'}TASK_ID" "0,0,$RIGHT,$BOTTOM"
                     else
                         echo "MAX_TASK_NOT_FOUND"
                         exit 2
@@ -423,15 +423,15 @@ class MainActivity : ComponentActivity() {
                     settings put global force_resizable_activities 1
                     am start --windowingMode 5 --activity-reorder-to-front -n com.pavloffmedev.dcn/com.adcoin.client.MainActivity
                     sleep 1
-                    SIZE=$(wm size | tail -n 1 | sed 's/.*: //')
-                    WIDTH=${SIZE%x*}
-                    HEIGHT=${SIZE#*x}
-                    LEFT=$((WIDTH / 2))
-                    TASK_ID=$(dumpsys activity activities | awk '
+                    SIZE=${'$'}(wm size | tail -n 1 | sed 's/.*: //')
+                    WIDTH=${'$'}{SIZE%x*}
+                    HEIGHT=${'$'}{SIZE#*x}
+                    LEFT=${'$'}((WIDTH / 2))
+                    TASK_ID=${'$'}(dumpsys activity activities | awk '
                         /Task[{]/ {
                             taskId = ""
-                            if (match($0, /#[0-9]+/)) {
-                                taskId = substr($0, RSTART + 1, RLENGTH - 1)
+                            if (match(${'$'}0, /#[0-9]+/)) {
+                                taskId = substr(${'$'}0, RSTART + 1, RLENGTH - 1)
                             }
                         }
                         /com[.]adcoin[.]client[.]MainActivity/ && taskId != "" {
@@ -439,8 +439,8 @@ class MainActivity : ComponentActivity() {
                             exit
                         }
                     ')
-                    if [ -n "$TASK_ID" ]; then
-                        am task resize "$TASK_ID" "$LEFT,0,$WIDTH,$HEIGHT"
+                    if [ -n "${'$'}TASK_ID" ]; then
+                        am task resize "${'$'}TASK_ID" "${'$'}LEFT,0,${'$'}WIDTH,${'$'}HEIGHT"
                     else
                         echo "MAIN_TASK_NOT_FOUND"
                         exit 2
