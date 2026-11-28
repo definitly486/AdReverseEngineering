@@ -26,7 +26,7 @@ class AdAutoCloser(
 
     private val lifecycle = object : Application.ActivityLifecycleCallbacks {
         override fun onActivityResumed(a: Activity) {
-            if (a !is MainActivity) {
+            if (a.javaClass.name.startsWith("com.applovin.adview.AppLovinFullscreen")) {
                 adActivity = a
                 if (prefs.getBoolean(KEY_ACTIVE, false)) {
                     val expectedPackage = adPackageName
@@ -82,6 +82,20 @@ class AdAutoCloser(
         }
         tick = watcher
         main.postDelayed(watcher, WATCH_INTERVAL_MS)
+    }
+
+    /** Finish only the tracked MAX fullscreen Activity, leaving AdReverse alive. */
+    fun forceCloseAdActivity() {
+        main.post {
+            val current = adActivity
+            if (current != null && !current.isFinishing && !current.isDestroyed) {
+                Log.w(TAG, "Finishing stalled MAX Activity: ${current.javaClass.name}")
+                current.finish()
+            } else {
+                Log.w(TAG, "No resumed MAX Activity found to finish")
+            }
+            stop()
+        }
     }
 
     /** Backward-compatible entry point for older call sites. */
