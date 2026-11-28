@@ -104,18 +104,38 @@ class AdCoinViewModel(application: Application) : AndroidViewModel(application) 
                         "AdCoin.Reward",
                         "No server-confirmed reward for ${elapsed}ms; stopping playback"
                     )
-                    stopInfiniteMode(
-                        "За 3 минуты новое начисление не подтверждено. Просмотр остановлен."
-                    )
+                    val reason =
+                        "За 3 минуты новая награда не подтверждена сервером AdCoin. " +
+                            "Просмотр рекламы остановлен, чтобы не продолжать цикл без начислений."
+                    stopInfiniteMode(reason)
+
+                    // Bring the app's own main screen forward (never Android HOME),
+                    // then show the stop reason in a separate floating Activity.
                     runCatching {
                         application.startActivity(
-                            Intent(Intent.ACTION_MAIN).apply {
-                                addCategory(Intent.CATEGORY_HOME)
+                            Intent(application, MainActivity::class.java).apply {
+                                addFlags(
+                                    Intent.FLAG_ACTIVITY_NEW_TASK or
+                                        Intent.FLAG_ACTIVITY_CLEAR_TOP or
+                                        Intent.FLAG_ACTIVITY_SINGLE_TOP
+                                )
+                            }
+                        )
+                    }.onFailure {
+                        Log.e("AdCoin.Reward", "Unable to return to AdCoin main screen", it)
+                    }
+
+                    delay(450)
+
+                    runCatching {
+                        application.startActivity(
+                            Intent(application, StopReasonActivity::class.java).apply {
+                                putExtra(StopReasonActivity.EXTRA_REASON, reason)
                                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                             }
                         )
                     }.onFailure {
-                        Log.e("AdCoin.Reward", "Unable to return to the home screen", it)
+                        Log.e("AdCoin.Reward", "Unable to show stop reason window", it)
                     }
                     break
                 }
