@@ -43,7 +43,9 @@ class AdAutoCloser(
             }
         }
 
-        override fun onActivityPaused(a: Activity) { if (a === adActivity) adActivity = null }
+        // Keep the last MAX Activity reference while it is merely paused:
+        // timeout recovery brings MainActivity forward before finishing the ad.
+        override fun onActivityPaused(a: Activity) { /* retained until destroyed */ }
         override fun onActivityDestroyed(a: Activity) { if (a === adActivity) adActivity = null }
         override fun onActivityCreated(a: Activity, b: Bundle?) {}
         override fun onActivityStarted(a: Activity) {}
