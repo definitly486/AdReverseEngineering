@@ -286,7 +286,8 @@ class MainActivity : ComponentActivity() {
                     else
                         echo "Не удалось определить TASK_ID для StatsActivity"
                         exit 1
-                    fi                """.trimIndent()
+                    fi
+                """.trimIndent()
                 val process = Shizuku.newProcess(arrayOf("sh", "-c", command), null, null)
                 val output = process.inputStream.bufferedReader().use { it.readText() }
                 val exitCode = process.waitFor()
