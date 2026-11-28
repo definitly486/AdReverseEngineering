@@ -351,13 +351,401 @@ class MainActivity : ComponentActivity() {
                         exit 1
                     fi
 
-                    am task resizeable "${'$'}TASK_ID" 2
-                    BOUNDS="${'$'}LEFT,0,${'$'}WIDTH,260"
-                    am task resize "${'$'}TASK_ID" "${'$'}BOUNDS"
+                    BOUNDS="${'
+                """.trimIndent()
+
+                val process = Shizuku.newProcess(arrayOf("sh", "-c", command), null, null)
+                val output = process.inputStream.bufferedReader().use { it.readText() }
+                val exitCode = process.waitFor()
+                Log.i(TAG, "Stats Freeform command exit=$exitCode output=$output")
+                runOnUiThread {
+                    if (exitCode == 0) showToast("Окно статистики открыто")
+                    else showToast("Не удалось открыть статистику: $output")
+                }
+            } catch (e: Exception) {
+                Log.e(TAG, "Ошибка запуска окна статистики", e)
+                runOnUiThread { showToast("Ошибка окна статистики: ${e.message ?: "неизвестная ошибка"}") }
+            }
+        }.start()
+    }
+
+}LEFT,0,${'
+                """.trimIndent()
+
+                val process = Shizuku.newProcess(arrayOf("sh", "-c", command), null, null)
+                val output = process.inputStream.bufferedReader().use { it.readText() }
+                val exitCode = process.waitFor()
+                Log.i(TAG, "Stats Freeform command exit=$exitCode output=$output")
+                runOnUiThread {
+                    if (exitCode == 0) showToast("Окно статистики открыто")
+                    else showToast("Не удалось открыть статистику: $output")
+                }
+            } catch (e: Exception) {
+                Log.e(TAG, "Ошибка запуска окна статистики", e)
+                runOnUiThread { showToast("Ошибка окна статистики: ${e.message ?: "неизвестная ошибка"}") }
+            }
+        }.start()
+    }
+
+}WIDTH,260"
+                    RESIZEABLE_OUTPUT=$(am task resizeable "${'
+                """.trimIndent()
+
+                val process = Shizuku.newProcess(arrayOf("sh", "-c", command), null, null)
+                val output = process.inputStream.bufferedReader().use { it.readText() }
+                val exitCode = process.waitFor()
+                Log.i(TAG, "Stats Freeform command exit=$exitCode output=$output")
+                runOnUiThread {
+                    if (exitCode == 0) showToast("Окно статистики открыто")
+                    else showToast("Не удалось открыть статистику: $output")
+                }
+            } catch (e: Exception) {
+                Log.e(TAG, "Ошибка запуска окна статистики", e)
+                runOnUiThread { showToast("Ошибка окна статистики: ${e.message ?: "неизвестная ошибка"}") }
+            }
+        }.start()
+    }
+
+}TASK_ID" 2 2>&1)
+                    echo "resizeable exit=${'
+                """.trimIndent()
+
+                val process = Shizuku.newProcess(arrayOf("sh", "-c", command), null, null)
+                val output = process.inputStream.bufferedReader().use { it.readText() }
+                val exitCode = process.waitFor()
+                Log.i(TAG, "Stats Freeform command exit=$exitCode output=$output")
+                runOnUiThread {
+                    if (exitCode == 0) showToast("Окно статистики открыто")
+                    else showToast("Не удалось открыть статистику: $output")
+                }
+            } catch (e: Exception) {
+                Log.e(TAG, "Ошибка запуска окна статистики", e)
+                runOnUiThread { showToast("Ошибка окна статистики: ${e.message ?: "неизвестная ошибка"}") }
+            }
+        }.start()
+    }
+
+}? output=${'
+                """.trimIndent()
+
+                val process = Shizuku.newProcess(arrayOf("sh", "-c", command), null, null)
+                val output = process.inputStream.bufferedReader().use { it.readText() }
+                val exitCode = process.waitFor()
+                Log.i(TAG, "Stats Freeform command exit=$exitCode output=$output")
+                runOnUiThread {
+                    if (exitCode == 0) showToast("Окно статистики открыто")
+                    else showToast("Не удалось открыть статистику: $output")
+                }
+            } catch (e: Exception) {
+                Log.e(TAG, "Ошибка запуска окна статистики", e)
+                runOnUiThread { showToast("Ошибка окна статистики: ${e.message ?: "неизвестная ошибка"}") }
+            }
+        }.start()
+    }
+
+}RESIZEABLE_OUTPUT"
+
+                    RESIZE_OUTPUT=$(am task resize "${'
+                """.trimIndent()
+
+                val process = Shizuku.newProcess(arrayOf("sh", "-c", command), null, null)
+                val output = process.inputStream.bufferedReader().use { it.readText() }
+                val exitCode = process.waitFor()
+                Log.i(TAG, "Stats Freeform command exit=$exitCode output=$output")
+                runOnUiThread {
+                    if (exitCode == 0) showToast("Окно статистики открыто")
+                    else showToast("Не удалось открыть статистику: $output")
+                }
+            } catch (e: Exception) {
+                Log.e(TAG, "Ошибка запуска окна статистики", e)
+                runOnUiThread { showToast("Ошибка окна статистики: ${e.message ?: "неизвестная ошибка"}") }
+            }
+        }.start()
+    }
+
+}TASK_ID" "${'
+                """.trimIndent()
+
+                val process = Shizuku.newProcess(arrayOf("sh", "-c", command), null, null)
+                val output = process.inputStream.bufferedReader().use { it.readText() }
+                val exitCode = process.waitFor()
+                Log.i(TAG, "Stats Freeform command exit=$exitCode output=$output")
+                runOnUiThread {
+                    if (exitCode == 0) showToast("Окно статистики открыто")
+                    else showToast("Не удалось открыть статистику: $output")
+                }
+            } catch (e: Exception) {
+                Log.e(TAG, "Ошибка запуска окна статистики", e)
+                runOnUiThread { showToast("Ошибка окна статистики: ${e.message ?: "неизвестная ошибка"}") }
+            }
+        }.start()
+    }
+
+}BOUNDS" 2>&1)
+                    RESIZE_STATUS=${'
+                """.trimIndent()
+
+                val process = Shizuku.newProcess(arrayOf("sh", "-c", command), null, null)
+                val output = process.inputStream.bufferedReader().use { it.readText() }
+                val exitCode = process.waitFor()
+                Log.i(TAG, "Stats Freeform command exit=$exitCode output=$output")
+                runOnUiThread {
+                    if (exitCode == 0) showToast("Окно статистики открыто")
+                    else showToast("Не удалось открыть статистику: $output")
+                }
+            } catch (e: Exception) {
+                Log.e(TAG, "Ошибка запуска окна статистики", e)
+                runOnUiThread { showToast("Ошибка окна статистики: ${e.message ?: "неизвестная ошибка"}") }
+            }
+        }.start()
+    }
+
+}?
+                    echo "resize #1 exit=${'
+                """.trimIndent()
+
+                val process = Shizuku.newProcess(arrayOf("sh", "-c", command), null, null)
+                val output = process.inputStream.bufferedReader().use { it.readText() }
+                val exitCode = process.waitFor()
+                Log.i(TAG, "Stats Freeform command exit=$exitCode output=$output")
+                runOnUiThread {
+                    if (exitCode == 0) showToast("Окно статистики открыто")
+                    else showToast("Не удалось открыть статистику: $output")
+                }
+            } catch (e: Exception) {
+                Log.e(TAG, "Ошибка запуска окна статистики", e)
+                runOnUiThread { showToast("Ошибка окна статистики: ${e.message ?: "неизвестная ошибка"}") }
+            }
+        }.start()
+    }
+
+}RESIZE_STATUS output=${'
+                """.trimIndent()
+
+                val process = Shizuku.newProcess(arrayOf("sh", "-c", command), null, null)
+                val output = process.inputStream.bufferedReader().use { it.readText() }
+                val exitCode = process.waitFor()
+                Log.i(TAG, "Stats Freeform command exit=$exitCode output=$output")
+                runOnUiThread {
+                    if (exitCode == 0) showToast("Окно статистики открыто")
+                    else showToast("Не удалось открыть статистику: $output")
+                }
+            } catch (e: Exception) {
+                Log.e(TAG, "Ошибка запуска окна статистики", e)
+                runOnUiThread { showToast("Ошибка окна статистики: ${e.message ?: "неизвестная ошибка"}") }
+            }
+        }.start()
+    }
+
+}RESIZE_OUTPUT"
+                    if [ "${'
+                """.trimIndent()
+
+                val process = Shizuku.newProcess(arrayOf("sh", "-c", command), null, null)
+                val output = process.inputStream.bufferedReader().use { it.readText() }
+                val exitCode = process.waitFor()
+                Log.i(TAG, "Stats Freeform command exit=$exitCode output=$output")
+                runOnUiThread {
+                    if (exitCode == 0) showToast("Окно статистики открыто")
+                    else showToast("Не удалось открыть статистику: $output")
+                }
+            } catch (e: Exception) {
+                Log.e(TAG, "Ошибка запуска окна статистики", e)
+                runOnUiThread { showToast("Ошибка окна статистики: ${e.message ?: "неизвестная ошибка"}") }
+            }
+        }.start()
+    }
+
+}RESIZE_STATUS" -ne 0 ]; then exit "${'
+                """.trimIndent()
+
+                val process = Shizuku.newProcess(arrayOf("sh", "-c", command), null, null)
+                val output = process.inputStream.bufferedReader().use { it.readText() }
+                val exitCode = process.waitFor()
+                Log.i(TAG, "Stats Freeform command exit=$exitCode output=$output")
+                runOnUiThread {
+                    if (exitCode == 0) showToast("Окно статистики открыто")
+                    else showToast("Не удалось открыть статистику: $output")
+                }
+            } catch (e: Exception) {
+                Log.e(TAG, "Ошибка запуска окна статистики", e)
+                runOnUiThread { showToast("Ошибка окна статистики: ${e.message ?: "неизвестная ошибка"}") }
+            }
+        }.start()
+    }
+
+}RESIZE_STATUS"; fi
+
                     sleep 0.7
-                    am task resize "${'$'}TASK_ID" "${'$'}BOUNDS"
-                    echo "StatsActivity task=${'$'}TASK_ID bounds=${'$'}BOUNDS"
-                    dumpsys activity activities | grep -A 8 -B 3 "StatsActivity"
+                    RESIZE_OUTPUT=$(am task resize "${'
+                """.trimIndent()
+
+                val process = Shizuku.newProcess(arrayOf("sh", "-c", command), null, null)
+                val output = process.inputStream.bufferedReader().use { it.readText() }
+                val exitCode = process.waitFor()
+                Log.i(TAG, "Stats Freeform command exit=$exitCode output=$output")
+                runOnUiThread {
+                    if (exitCode == 0) showToast("Окно статистики открыто")
+                    else showToast("Не удалось открыть статистику: $output")
+                }
+            } catch (e: Exception) {
+                Log.e(TAG, "Ошибка запуска окна статистики", e)
+                runOnUiThread { showToast("Ошибка окна статистики: ${e.message ?: "неизвестная ошибка"}") }
+            }
+        }.start()
+    }
+
+}TASK_ID" "${'
+                """.trimIndent()
+
+                val process = Shizuku.newProcess(arrayOf("sh", "-c", command), null, null)
+                val output = process.inputStream.bufferedReader().use { it.readText() }
+                val exitCode = process.waitFor()
+                Log.i(TAG, "Stats Freeform command exit=$exitCode output=$output")
+                runOnUiThread {
+                    if (exitCode == 0) showToast("Окно статистики открыто")
+                    else showToast("Не удалось открыть статистику: $output")
+                }
+            } catch (e: Exception) {
+                Log.e(TAG, "Ошибка запуска окна статистики", e)
+                runOnUiThread { showToast("Ошибка окна статистики: ${e.message ?: "неизвестная ошибка"}") }
+            }
+        }.start()
+    }
+
+}BOUNDS" 2>&1)
+                    RESIZE_STATUS=${'
+                """.trimIndent()
+
+                val process = Shizuku.newProcess(arrayOf("sh", "-c", command), null, null)
+                val output = process.inputStream.bufferedReader().use { it.readText() }
+                val exitCode = process.waitFor()
+                Log.i(TAG, "Stats Freeform command exit=$exitCode output=$output")
+                runOnUiThread {
+                    if (exitCode == 0) showToast("Окно статистики открыто")
+                    else showToast("Не удалось открыть статистику: $output")
+                }
+            } catch (e: Exception) {
+                Log.e(TAG, "Ошибка запуска окна статистики", e)
+                runOnUiThread { showToast("Ошибка окна статистики: ${e.message ?: "неизвестная ошибка"}") }
+            }
+        }.start()
+    }
+
+}?
+                    echo "resize #2 exit=${'
+                """.trimIndent()
+
+                val process = Shizuku.newProcess(arrayOf("sh", "-c", command), null, null)
+                val output = process.inputStream.bufferedReader().use { it.readText() }
+                val exitCode = process.waitFor()
+                Log.i(TAG, "Stats Freeform command exit=$exitCode output=$output")
+                runOnUiThread {
+                    if (exitCode == 0) showToast("Окно статистики открыто")
+                    else showToast("Не удалось открыть статистику: $output")
+                }
+            } catch (e: Exception) {
+                Log.e(TAG, "Ошибка запуска окна статистики", e)
+                runOnUiThread { showToast("Ошибка окна статистики: ${e.message ?: "неизвестная ошибка"}") }
+            }
+        }.start()
+    }
+
+}RESIZE_STATUS output=${'
+                """.trimIndent()
+
+                val process = Shizuku.newProcess(arrayOf("sh", "-c", command), null, null)
+                val output = process.inputStream.bufferedReader().use { it.readText() }
+                val exitCode = process.waitFor()
+                Log.i(TAG, "Stats Freeform command exit=$exitCode output=$output")
+                runOnUiThread {
+                    if (exitCode == 0) showToast("Окно статистики открыто")
+                    else showToast("Не удалось открыть статистику: $output")
+                }
+            } catch (e: Exception) {
+                Log.e(TAG, "Ошибка запуска окна статистики", e)
+                runOnUiThread { showToast("Ошибка окна статистики: ${e.message ?: "неизвестная ошибка"}") }
+            }
+        }.start()
+    }
+
+}RESIZE_OUTPUT"
+                    if [ "${'
+                """.trimIndent()
+
+                val process = Shizuku.newProcess(arrayOf("sh", "-c", command), null, null)
+                val output = process.inputStream.bufferedReader().use { it.readText() }
+                val exitCode = process.waitFor()
+                Log.i(TAG, "Stats Freeform command exit=$exitCode output=$output")
+                runOnUiThread {
+                    if (exitCode == 0) showToast("Окно статистики открыто")
+                    else showToast("Не удалось открыть статистику: $output")
+                }
+            } catch (e: Exception) {
+                Log.e(TAG, "Ошибка запуска окна статистики", e)
+                runOnUiThread { showToast("Ошибка окна статистики: ${e.message ?: "неизвестная ошибка"}") }
+            }
+        }.start()
+    }
+
+}RESIZE_STATUS" -ne 0 ]; then exit "${'
+                """.trimIndent()
+
+                val process = Shizuku.newProcess(arrayOf("sh", "-c", command), null, null)
+                val output = process.inputStream.bufferedReader().use { it.readText() }
+                val exitCode = process.waitFor()
+                Log.i(TAG, "Stats Freeform command exit=$exitCode output=$output")
+                runOnUiThread {
+                    if (exitCode == 0) showToast("Окно статистики открыто")
+                    else showToast("Не удалось открыть статистику: $output")
+                }
+            } catch (e: Exception) {
+                Log.e(TAG, "Ошибка запуска окна статистики", e)
+                runOnUiThread { showToast("Ошибка окна статистики: ${e.message ?: "неизвестная ошибка"}") }
+            }
+        }.start()
+    }
+
+}RESIZE_STATUS"; fi
+
+                    echo "StatsActivity task=${'
+                """.trimIndent()
+
+                val process = Shizuku.newProcess(arrayOf("sh", "-c", command), null, null)
+                val output = process.inputStream.bufferedReader().use { it.readText() }
+                val exitCode = process.waitFor()
+                Log.i(TAG, "Stats Freeform command exit=$exitCode output=$output")
+                runOnUiThread {
+                    if (exitCode == 0) showToast("Окно статистики открыто")
+                    else showToast("Не удалось открыть статистику: $output")
+                }
+            } catch (e: Exception) {
+                Log.e(TAG, "Ошибка запуска окна статистики", e)
+                runOnUiThread { showToast("Ошибка окна статистики: ${e.message ?: "неизвестная ошибка"}") }
+            }
+        }.start()
+    }
+
+}TASK_ID requestedBounds=${'
+                """.trimIndent()
+
+                val process = Shizuku.newProcess(arrayOf("sh", "-c", command), null, null)
+                val output = process.inputStream.bufferedReader().use { it.readText() }
+                val exitCode = process.waitFor()
+                Log.i(TAG, "Stats Freeform command exit=$exitCode output=$output")
+                runOnUiThread {
+                    if (exitCode == 0) showToast("Окно статистики открыто")
+                    else showToast("Не удалось открыть статистику: $output")
+                }
+            } catch (e: Exception) {
+                Log.e(TAG, "Ошибка запуска окна статистики", e)
+                runOnUiThread { showToast("Ошибка окна статистики: ${e.message ?: "неизвестная ошибка"}") }
+            }
+        }.start()
+    }
+
+}BOUNDS"
+                    dumpsys activity activities | grep -A 12 -B 6 "StatsActivity"
                 """.trimIndent()
 
                 val process = Shizuku.newProcess(arrayOf("sh", "-c", command), null, null)
