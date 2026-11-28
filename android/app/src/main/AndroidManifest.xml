@@ -86,10 +86,10 @@
             android:taskAffinity="com.pavloffmedev.dcn.max"
             android:resizeableActivity="true">
             <layout
-                android:defaultWidth="360dp"
-                android:defaultHeight="560dp"
-                android:minWidth="240dp"
-                android:minHeight="320dp" />
+                android:defaultWidth="280dp"
+                android:defaultHeight="440dp"
+                android:minWidth="180dp"
+                android:minHeight="240dp" />
         </activity>
         <activity
             android:name="com.applovin.adview.AppLovinFullscreenImmersiveActivity"
@@ -98,10 +98,10 @@
             android:taskAffinity="com.pavloffmedev.dcn.max.immersive"
             android:resizeableActivity="true">
             <layout
-                android:defaultWidth="360dp"
-                android:defaultHeight="560dp"
-                android:minWidth="240dp"
-                android:minHeight="320dp" />
+                android:defaultWidth="280dp"
+                android:defaultHeight="440dp"
+                android:minWidth="180dp"
+                android:minHeight="240dp" />
         </activity>
 
         <service
