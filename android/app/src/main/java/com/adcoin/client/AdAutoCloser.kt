@@ -114,7 +114,8 @@ class AdAutoCloser(
             .putString(KEY_LAST_RESULT, "diagnostics stopped; no input was sent")
             .apply()
         adPackageName = null
-        adActivity = null
+        // Keep the last Activity reference until Android reports destruction.
+        // The 3-minute observer timeout can coincide with reward-timeout recovery.
     }
 
     fun dispose() {
