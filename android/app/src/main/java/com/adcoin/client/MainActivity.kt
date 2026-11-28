@@ -358,7 +358,6 @@ class MainActivity : ComponentActivity() {
                     am task resize "${'$'}TASK_ID" "${'$'}BOUNDS"
                     echo "StatsActivity task=${'$'}TASK_ID bounds=${'$'}BOUNDS"
                     dumpsys activity activities | grep -A 8 -B 3 "StatsActivity"
-                    echo "StatsActivity task=${'$'}TASK_ID bounds=${'$'}LEFT,0,${'$'}WIDTH,260"
                 """.trimIndent()
 
                 val process = Shizuku.newProcess(arrayOf("sh", "-c", command), null, null)
