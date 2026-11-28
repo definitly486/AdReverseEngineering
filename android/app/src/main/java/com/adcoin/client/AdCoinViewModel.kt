@@ -1,6 +1,7 @@
 package com.adcoin.client
 
 import android.app.Application
+import android.content.Intent
 import android.util.Log
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
@@ -35,6 +36,10 @@ data class ClientState(
 )
 
 class AdCoinViewModel(application: Application) : AndroidViewModel(application) {
+    private companion object {
+        const val INFINITE_REWARD_TIMEOUT_MS = 3 * 60 * 1000L
+    }
+
     private val store = SecureSessionStore(application)
     private val api = AdCoinApi(store)
     private val backgroundPrefs = application.getSharedPreferences(
@@ -42,6 +47,9 @@ class AdCoinViewModel(application: Application) : AndroidViewModel(application) 
     )
     private val serverStatsPrefs = application.getSharedPreferences(
         "adreverse_server_stats", Application.MODE_PRIVATE
+    )
+    private var lastConfirmedRewardAt = backgroundPrefs.getLong(
+        BackgroundViewingService.KEY_LAST_REWARD_AT, 0L
     )
 
     private fun persistServerStats(wallet: WalletSnapshot) {
@@ -72,9 +80,47 @@ class AdCoinViewModel(application: Application) : AndroidViewModel(application) 
     init {
         if (_state.value.infiniteMode && _state.value.tokenPresent) {
             // Restore only the user-visible session. MAX ad playback itself is Activity-bound.
+            if (lastConfirmedRewardAt <= 0L) {
+                lastConfirmedRewardAt = System.currentTimeMillis()
+                backgroundPrefs.edit()
+                    .putLong(BackgroundViewingService.KEY_LAST_REWARD_AT, lastConfirmedRewardAt)
+                    .apply()
+            }
             BackgroundViewingService.start(application)
         }
         if (_state.value.tokenPresent) refreshWallet()
+
+        // Stop a stalled infinite-view session even if MAX never sends its reward callback.
+        viewModelScope.launch {
+            while (true) {
+                delay(1_000)
+                if (!_state.value.infiniteMode) continue
+
+                val elapsed = System.currentTimeMillis() - lastConfirmedRewardAt
+                if (lastConfirmedRewardAt > 0L &&
+                    elapsed >= INFINITE_REWARD_TIMEOUT_MS
+                ) {
+                    Log.w(
+                        "AdCoin.Reward",
+                        "No server-confirmed reward for ${elapsed}ms; stopping playback"
+                    )
+                    stopInfiniteMode(
+                        "За 3 минуты новое начисление не подтверждено. Просмотр остановлен."
+                    )
+                    runCatching {
+                        application.startActivity(
+                            Intent(Intent.ACTION_MAIN).apply {
+                                addCategory(Intent.CATEGORY_HOME)
+                                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                            }
+                        )
+                    }.onFailure {
+                        Log.e("AdCoin.Reward", "Unable to return to the home screen", it)
+                    }
+                    break
+                }
+            }
+        }
     }
 
     fun setEmail(value: String) { _state.value = _state.value.copy(email = value, message = null) }
@@ -179,9 +225,11 @@ class AdCoinViewModel(application: Application) : AndroidViewModel(application) 
             _state.value = _state.value.copy(message = "Нет userId — бесконечный режим недоступен.")
             return
         }
+        lastConfirmedRewardAt = System.currentTimeMillis()
         backgroundPrefs.edit()
             .putBoolean(BackgroundViewingService.KEY_INFINITE_MODE, true)
             .putInt(BackgroundViewingService.KEY_VIDEOS_COMPLETED, 0)
+            .putLong(BackgroundViewingService.KEY_LAST_REWARD_AT, lastConfirmedRewardAt)
             .apply()
         BackgroundViewingService.start(getApplication())
         _state.value = _state.value.copy(
@@ -195,13 +243,13 @@ class AdCoinViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     /** Stop the cycle and cancel any further auto-prompts for the next video. */
-    fun stopInfiniteMode() {
+    fun stopInfiniteMode(message: String = "Бесконечный просмотр остановлен.") {
         backgroundPrefs.edit().putBoolean(BackgroundViewingService.KEY_INFINITE_MODE, false).apply()
         BackgroundViewingService.stop(getApplication())
         _state.value = _state.value.copy(
             infiniteMode = false,
             autoShowNext = false,
-            message = "Бесконечный просмотр остановлен."
+            message = message
         )
     }
 
@@ -288,6 +336,13 @@ class AdCoinViewModel(application: Application) : AndroidViewModel(application) 
                 } else {
                     Log.w("AdCoin.Reward", "AdCoin wallet refresh failed (attempt ${attempt + 1}/12)")
                 }
+            }
+
+            if (credited) {
+                lastConfirmedRewardAt = System.currentTimeMillis()
+                backgroundPrefs.edit()
+                    .putLong(BackgroundViewingService.KEY_LAST_REWARD_AT, lastConfirmedRewardAt)
+                    .apply()
             }
 
             val wasInfinite = _state.value.infiniteMode
