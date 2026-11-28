@@ -32,7 +32,9 @@ data class ClientState(
     val adReady: Boolean = false,
     val adHidden: Boolean = false,
     val rewardVerifiedForAd: Boolean = false,
-    val autoShowNext: Boolean = false
+    val autoShowNext: Boolean = false,
+    val retryPending: Boolean = false,
+    val recoverStalledAd: Boolean = false
 )
 
 class AdCoinViewModel(application: Application) : AndroidViewModel(application) {
@@ -104,13 +106,24 @@ class AdCoinViewModel(application: Application) : AndroidViewModel(application) 
                         "AdCoin.Reward",
                         "No server-confirmed reward for ${elapsed}ms; stopping playback"
                     )
-                    val reason =
-                        "За 3 минуты новая награда не подтверждена сервером AdCoin. " +
-                            "Просмотр рекламы остановлен, чтобы не продолжать цикл без начислений."
-                    stopInfiniteMode(reason)
+                    // Keep the infinite session alive. Ask MainActivity to finish the
+                    // stale MAX Activity, reload the rewarded placement and retry.
+                    lastConfirmedRewardAt = System.currentTimeMillis()
+                    backgroundPrefs.edit()
+                        .putLong(BackgroundViewingService.KEY_LAST_REWARD_AT, lastConfirmedRewardAt)
+                        .apply()
+                    _state.value = _state.value.copy(
+                        adReady = false,
+                        adHidden = false,
+                        rewardVerifiedForAd = false,
+                        rewardInFlight = false,
+                        checkingReward = false,
+                        autoShowNext = false,
+                        retryPending = true,
+                        recoverStalledAd = true,
+                        message = "За 3 минуты AdCoin не подтвердил начисление. Закрываем зависшее рекламное окно и перезапускаем просмотр…"
+                    )
 
-                    // Bring the app's own main screen forward (never Android HOME),
-                    // then show the stop reason in a separate floating Activity.
                     runCatching {
                         application.startActivity(
                             Intent(application, MainActivity::class.java).apply {
@@ -124,20 +137,7 @@ class AdCoinViewModel(application: Application) : AndroidViewModel(application) 
                     }.onFailure {
                         Log.e("AdCoin.Reward", "Unable to return to AdCoin main screen", it)
                     }
-
                     delay(450)
-
-                    runCatching {
-                        application.startActivity(
-                            Intent(application, StopReasonActivity::class.java).apply {
-                                putExtra(StopReasonActivity.EXTRA_REASON, reason)
-                                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                            }
-                        )
-                    }.onFailure {
-                        Log.e("AdCoin.Reward", "Unable to show stop reason window", it)
-                    }
-                    break
                 }
             }
         }
@@ -256,6 +256,8 @@ class AdCoinViewModel(application: Application) : AndroidViewModel(application) 
             infiniteMode = true,
             videosCompleted = 0,
             autoShowNext = false,
+            retryPending = false,
+            recoverStalledAd = false,
             adHidden = false,
             rewardVerifiedForAd = false,
             message = "Бесконечный просмотр включён. Нажмите «Смотреть первое видео», чтобы начать."
@@ -275,8 +277,18 @@ class AdCoinViewModel(application: Application) : AndroidViewModel(application) 
 
     /** MAX lifecycle callbacks coordinate the next impression. */
     fun onMaxAdLoaded() {
-        _state.value = _state.value.copy(adReady = true)
-        maybeScheduleNextAd()
+        val current = _state.value
+        if (current.infiniteMode && current.retryPending) {
+            _state.value = current.copy(
+                adReady = true,
+                retryPending = false,
+                autoShowNext = true,
+                message = "Рекламное окно перезапущено. Запускаем новый просмотр…"
+            )
+        } else {
+            _state.value = current.copy(adReady = true)
+            maybeScheduleNextAd()
+        }
     }
 
     fun onMaxAdDisplayed() {
@@ -307,6 +319,10 @@ class AdCoinViewModel(application: Application) : AndroidViewModel(application) 
 
     fun consumeAutoShowRequest() {
         _state.value = _state.value.copy(autoShowNext = false)
+    }
+
+    fun onStalledAdRecoveryStarted() {
+        _state.value = _state.value.copy(recoverStalledAd = false)
     }
 
     fun onRewarded(rewardLabel: String, rewardAmount: Int) {
