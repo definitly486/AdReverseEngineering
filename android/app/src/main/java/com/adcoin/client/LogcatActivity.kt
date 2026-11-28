@@ -16,10 +16,12 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
@@ -28,6 +30,8 @@ import rikka.shizuku.Shizuku
 
 class LogcatActivity : ComponentActivity() {
     private val logLines = mutableStateListOf<String>()
+    private val paused = mutableStateOf(false)
+    private val searchQuery = mutableStateOf("")
     @Volatile private var logcatProcess: Process? = null
     @Volatile private var readerThread: Thread? = null
 
@@ -36,10 +40,14 @@ class LogcatActivity : ComponentActivity() {
 
         setContent {
             val listState = rememberLazyListState()
+            val query = searchQuery.value
+            val visibleLines = logLines.filter {
+                query.isBlank() || it.contains(query, ignoreCase = true)
+            }
 
-            LaunchedEffect(logLines.size) {
-                if (logLines.isNotEmpty()) {
-                    listState.animateScrollToItem(logLines.lastIndex)
+            LaunchedEffect(logLines.size, query) {
+                if (visibleLines.isNotEmpty()) {
+                    listState.animateScrollToItem(visibleLines.lastIndex)
                 }
             }
 
@@ -53,42 +61,59 @@ class LogcatActivity : ComponentActivity() {
                         modifier = Modifier
                             .fillMaxSize()
                             .padding(10.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         Text(
-                            text = "Журнал AdReverse",
+                            text = "ADB Logcat",
                             style = MaterialTheme.typography.titleMedium
                         )
                         Text(
-                            text = "Logcat · AdCoin.Reward, AdCoin, AndroidRuntime",
+                            text = "Полный системный журнал устройства · последние 500 строк + новые сообщения",
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
+                        OutlinedTextField(
+                            value = query,
+                            onValueChange = { searchQuery.value = it },
+                            modifier = Modifier.fillMaxWidth(),
+                            singleLine = true,
+                            label = { Text("Поиск по журналу") },
+                            placeholder = { Text("Например: AdCoin, AndroidRuntime, error") }
+                        )
                         Row(
                             modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
                             OutlinedButton(onClick = { logLines.clear() }) {
                                 Text("Очистить")
+                            }
+                            OutlinedButton(onClick = { paused.value = !paused.value }) {
+                                Text(if (paused.value) "Продолжить" else "Пауза")
                             }
                             Button(onClick = { finish() }) {
                                 Text("Закрыть")
                             }
                         }
+                        Text(
+                            "Строк: ${visibleLines.size} / ${logLines.size}" +
+                                if (paused.value) " · пауза отображения" else " · поток активен",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
                         LazyColumn(
                             modifier = Modifier.weight(1f),
                             state = listState,
                             verticalArrangement = Arrangement.spacedBy(3.dp)
                         ) {
-                            if (logLines.isEmpty()) {
+                            if (visibleLines.isEmpty()) {
                                 item {
                                     Text(
-                                        "Ожидание сообщений Logcat…",
+                                        if (logLines.isEmpty()) "Ожидание сообщений ADB Logcat…" else "Совпадений нет",
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
                                 }
                             }
-                            items(logLines) { line ->
+                            items(visibleLines) { line ->
                                 Text(
                                     text = line,
                                     fontFamily = FontFamily.Monospace,
@@ -116,15 +141,12 @@ class LogcatActivity : ComponentActivity() {
                 }
 
                 val process = Shizuku.newProcess(
-                    arrayOf(
-                        "logcat", "-v", "time", "-s",
-                        "AdCoin.Reward:V", "AdCoin:V", "AndroidRuntime:E"
-                    ),
+                    arrayOf("logcat", "-v", "time", "-T", "500"),
                     null,
                     null
                 )
                 logcatProcess = process
-                appendLine("Подключено к Logcat через Shizuku.")
+                appendLine("Подключено к полному системному ADB Logcat через Shizuku.")
                 process.inputStream.bufferedReader().useLines { lines ->
                     lines.forEach { line ->
                         if (Thread.currentThread().isInterrupted) return@forEach
@@ -133,7 +155,7 @@ class LogcatActivity : ComponentActivity() {
                 }
                 if (!isFinishing) appendLine("Поток Logcat завершился.")
             } catch (e: Exception) {
-                Log.e("AdCoin.Logcat", "Не удалось читать Logcat через Shizuku", e)
+                Log.e("AdCoin.Logcat", "Не удалось читать ADB Logcat через Shizuku", e)
                 appendLine("ОШИБКА: ${e.message ?: e.javaClass.simpleName}")
             }
         }, "AdCoin-Logcat-Reader").apply {
@@ -144,11 +166,10 @@ class LogcatActivity : ComponentActivity() {
 
     private fun appendLine(line: String) {
         runOnUiThread {
-            if (isFinishing || isDestroyed) return@runOnUiThread
+            if (isFinishing || isDestroyed || paused.value) return@runOnUiThread
             logLines.add(line)
-            // Bound memory use during long-running log sessions.
-            if (logLines.size > 600) {
-                repeat(logLines.size - 600) { logLines.removeAt(0) }
+            if (logLines.size > 1200) {
+                repeat(logLines.size - 1200) { logLines.removeAt(0) }
             }
         }
     }
