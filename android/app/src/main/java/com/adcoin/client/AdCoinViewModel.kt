@@ -271,6 +271,8 @@ class AdCoinViewModel(application: Application) : AndroidViewModel(application) 
         _state.value = _state.value.copy(
             infiniteMode = false,
             autoShowNext = false,
+            retryPending = false,
+            recoverStalledAd = false,
             message = message
         )
     }
