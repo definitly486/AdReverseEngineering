@@ -261,7 +261,11 @@ class MainActivity : ComponentActivity() {
                 val command = """
                     settings put global enable_freeform_support 1
                     settings put global force_resizable_activities 1
-                    am start --windowingMode 5 -f 0x10000000 -n com.pavloffmedev.dcn/com.adcoin.client.StatsActivity
+                    SIZE=\$(wm size | tail -n 1 | sed 's/.*: //')
+                    WIDTH=\${SIZE%x*}
+                    LEFT=\$((WIDTH - 400))
+                    if [ "\$LEFT" -lt 0 ]; then LEFT=0; fi
+                    am start --windowingMode 5 --bounds "\$LEFT,0,\$WIDTH,260" -f 0x10000000 -n com.pavloffmedev.dcn/com.adcoin.client.StatsActivity
                 """.trimIndent()
                 val process = Shizuku.newProcess(arrayOf("sh", "-c", command), null, null)
                 val output = process.inputStream.bufferedReader().use { it.readText() }
