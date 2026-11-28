@@ -34,6 +34,7 @@ import java.io.File
 private const val TAG = "AdCoin"
 private const val SHIZUKU_REQUEST_CODE = 4107
 private const val SHIZUKU_STATS_REQUEST_CODE = 4108
+private const val SHIZUKU_LOGCAT_REQUEST_CODE = 4109
 
 class MainActivity : ComponentActivity() {
 
@@ -51,11 +52,15 @@ class MainActivity : ComponentActivity() {
     private val shizukuPermissionListener =
         Shizuku.OnRequestPermissionResultListener { requestCode, grantResult ->
             if (requestCode == SHIZUKU_REQUEST_CODE ||
-                requestCode == SHIZUKU_STATS_REQUEST_CODE
+                requestCode == SHIZUKU_STATS_REQUEST_CODE ||
+                requestCode == SHIZUKU_LOGCAT_REQUEST_CODE
             ) {
                 if (grantResult == PackageManager.PERMISSION_GRANTED) {
-                    if (requestCode == SHIZUKU_REQUEST_CODE) launchInFreeform()
-                    else launchStatsInFreeform()
+                    when (requestCode) {
+                        SHIZUKU_REQUEST_CODE -> launchInFreeform()
+                        SHIZUKU_STATS_REQUEST_CODE -> launchStatsInFreeform()
+                        SHIZUKU_LOGCAT_REQUEST_CODE -> launchLogcatWindow()
+                    }
                 } else {
                     showToast("Разрешение Shizuku не предоставлено")
                 }
@@ -86,6 +91,7 @@ class MainActivity : ComponentActivity() {
                 onDismissAccessibilityWarning = { showAccessibilityWarning.value = false },
                 onLaunchFreeform = ::requestFreeformLaunch,
                 onOpenStatsWindow = ::requestStatsWindow,
+                onOpenLogcatWindow = ::requestLogcatWindow,
                 vm = vm
             )
         }
@@ -247,6 +253,52 @@ class MainActivity : ComponentActivity() {
             Log.e(TAG, "Не удалось запросить Shizuku для окна статистики", e)
             showToast("Ошибка Shizuku: ${e.message ?: "неизвестная ошибка"}")
         }
+    }
+
+    private fun requestLogcatWindow() {
+        if (!Shizuku.pingBinder()) {
+            showToast("Для просмотра журнала запустите Shizuku")
+            return
+        }
+        try {
+            when (Shizuku.checkSelfPermission()) {
+                PackageManager.PERMISSION_GRANTED -> launchLogcatWindow()
+                else -> Shizuku.requestPermission(SHIZUKU_LOGCAT_REQUEST_CODE)
+            }
+        } catch (e: Exception) {
+            Log.e(TAG, "Не удалось запросить Shizuku для журнала", e)
+            showToast("Ошибка Shizuku: ${e.message ?: "неизвестная ошибка"}")
+        }
+    }
+
+    private fun launchLogcatWindow() {
+        Thread {
+            try {
+                if (!Shizuku.pingBinder() ||
+                    Shizuku.checkSelfPermission() != PackageManager.PERMISSION_GRANTED
+                ) {
+                    runOnUiThread { showToast("Shizuku отключён или разрешение отозвано") }
+                    return@Thread
+                }
+
+                val command = """
+                    settings put global enable_freeform_support 1
+                    settings put global force_resizable_activities 1
+                    am start --windowingMode 5 -f 0x10000000 -n com.pavloffmedev.dcn/com.adcoin.client.LogcatActivity
+                """.trimIndent()
+                val process = Shizuku.newProcess(arrayOf("sh", "-c", command), null, null)
+                val output = process.inputStream.bufferedReader().use { it.readText() }
+                val exitCode = process.waitFor()
+                Log.i(TAG, "Logcat Freeform command exit=$exitCode output=$output")
+                runOnUiThread {
+                    if (exitCode == 0) showToast("Окно журнала открыто")
+                    else showToast("Не удалось открыть журнал: $output")
+                }
+            } catch (e: Exception) {
+                Log.e(TAG, "Ошибка запуска окна журнала", e)
+                runOnUiThread { showToast("Ошибка журнала: ${e.message ?: "неизвестная ошибка"}") }
+            }
+        }.start()
     }
 
     private fun launchStatsInFreeform() {
@@ -423,6 +475,7 @@ private fun AdCoinApp(
     onDismissAccessibilityWarning: () -> Unit,
     onLaunchFreeform: () -> Unit,
     onOpenStatsWindow: () -> Unit,
+    onOpenLogcatWindow: () -> Unit,
     vm: AdCoinViewModel
 ) {
     val state by vm.state.collectAsState()
@@ -468,7 +521,8 @@ private fun AdCoinApp(
                 onExitPip = onExitPip,
                 isActivityResumed = isActivityResumed,
                 onLaunchFreeform = onLaunchFreeform,
-                onOpenStatsWindow = onOpenStatsWindow
+                onOpenStatsWindow = onOpenStatsWindow,
+                onOpenLogcatWindow = onOpenLogcatWindow
             )
         } else {
             LoginScreen(vm = vm)
@@ -522,7 +576,8 @@ private fun DashboardScreen(
     onExitPip: () -> Unit,
     isActivityResumed: Boolean,
     onLaunchFreeform: () -> Unit,
-    onOpenStatsWindow: () -> Unit
+    onOpenStatsWindow: () -> Unit,
+    onOpenLogcatWindow: () -> Unit
 ) {
     Column(
         modifier = Modifier
@@ -650,6 +705,15 @@ private fun DashboardScreen(
             modifier = Modifier.fillMaxWidth()
         ) {
             Text("Открыть окно статистики")
+        }
+
+        Spacer(modifier = Modifier.height(8.dp))
+
+        OutlinedButton(
+            onClick = onOpenLogcatWindow,
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Text("Открыть журнал событий (Shizuku)")
         }
 
         Spacer(modifier = Modifier.height(8.dp))
