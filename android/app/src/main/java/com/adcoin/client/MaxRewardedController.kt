@@ -38,6 +38,19 @@ class MaxRewardedController(
     fun isReady(): Boolean = rewardedAd.isReady
 
     /**
+     * Recover from a MAX fullscreen Activity that remained open without a
+     * server-confirmed AdCoin reward. Finish only that ad Activity, then reload.
+     */
+    fun recoverAfterTimeout() {
+        Log.w("AdCoin.MaxRewarded", "Recovering stalled MAX ad after reward timeout")
+        isShowing.set(false)
+        autoCloser?.forceCloseAdActivity()
+        android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({
+            load()
+        }, 700L)
+    }
+
+    /**
      * Ищет доступные приложению локальные видеофайлы.
      *
      * MAX не предоставляет публичный API для получения URL/потока рекламного
