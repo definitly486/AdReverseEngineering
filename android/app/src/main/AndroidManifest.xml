@@ -77,13 +77,29 @@
                 android:minHeight="80dp" />
         </activity>
 
-        <!-- MAX Activities remain resizable; windowing mode is controlled by Android. -->
+        <!-- Keep MAX fullscreen ads in their own task so AdReverse stays visible. -->
         <activity
             android:name="com.applovin.adview.AppLovinFullscreenActivity"
-            android:resizeableActivity="true" />
+            android:launchMode="singleTask"
+            android:taskAffinity="com.pavloffmedev.dcn.max"
+            android:resizeableActivity="true">
+            <layout
+                android:defaultWidth="360dp"
+                android:defaultHeight="560dp"
+                android:minWidth="240dp"
+                android:minHeight="320dp" />
+        </activity>
         <activity
             android:name="com.applovin.adview.AppLovinFullscreenImmersiveActivity"
-            android:resizeableActivity="true" />
+            android:launchMode="singleTask"
+            android:taskAffinity="com.pavloffmedev.dcn.max.immersive"
+            android:resizeableActivity="true">
+            <layout
+                android:defaultWidth="360dp"
+                android:defaultHeight="560dp"
+                android:minWidth="240dp"
+                android:minHeight="320dp" />
+        </activity>
 
         <service
             android:name=".BackgroundViewingService"
