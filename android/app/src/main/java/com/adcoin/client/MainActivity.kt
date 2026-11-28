@@ -270,13 +270,13 @@ class MainActivity : ComponentActivity() {
                     sleep 1
 
                     TASK_ID=$(dumpsys activity activities | awk '
-                        /Task\\{/ {
+                        /Task[{]/ {
                             taskId = ""
                             if (match($0, /#[0-9]+/)) {
                                 taskId = substr($0, RSTART + 1, RLENGTH - 1)
                             }
                         }
-                        /com\\.adcoin\\.client\\.StatsActivity/ && taskId != "" {
+                        /com[.]adcoin[.]client[.]StatsActivity/ && taskId != "" {
                             print taskId
                             exit
                         }
