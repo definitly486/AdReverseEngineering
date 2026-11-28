@@ -315,25 +315,25 @@ class MainActivity : ComponentActivity() {
                     settings put global enable_freeform_support 1
                     settings put global force_resizable_activities 1
 
-                    SIZE=\$(wm size | sed -n 's/.*: \\([0-9][0-9]*\\)x\\([0-9][0-9]*\\).*/\\1 \\2/p' | tail -n 1)
-                    set -- \$SIZE
-                    WIDTH=\$1
-                    if [ -z "\$WIDTH" ]; then
-                        echo "Не удалось определить ширину экрана: \$(wm size)"
+                    SIZE=${'$'}(wm size | sed -n 's/.*: \([0-9][0-9]*\)x\([0-9][0-9]*\).*/\1 \2/p' | tail -n 1)
+                    set -- ${'$'}SIZE
+                    WIDTH=${'$'}1
+                    if [ -z "${'$'}WIDTH" ]; then
+                        echo "Не удалось определить ширину экрана: ${'$'}(wm size)"
                         exit 1
                     fi
-                    LEFT=\$((WIDTH - 400))
-                    if [ "\$LEFT" -lt 0 ]; then LEFT=0; fi
+                    LEFT=${'$'}((WIDTH - 400))
+                    if [ "${'$'}LEFT" -lt 0 ]; then LEFT=0; fi
 
                     am start --windowingMode 5 -f 0x10000000 -n com.pavloffmedev.dcn/com.adcoin.client.StatsActivity
 
                     TASK_ID=""
-                    for attempt in \$(seq 1 20); do
-                        TASK_ID=\$(dumpsys activity activities | awk '
+                    for attempt in ${'$'}(seq 1 20); do
+                        TASK_ID=${'$'}(dumpsys activity activities | awk '
                             /Task[{]/ {
                                 taskId = ""
-                                if (match(\$0, /#[0-9]+/)) {
-                                    taskId = substr(\$0, RSTART + 1, RLENGTH - 1)
+                                if (match(${'$'}0, /#[0-9]+/)) {
+                                    taskId = substr(${'$'}0, RSTART + 1, RLENGTH - 1)
                                 }
                             }
                             /com[.]adcoin[.]client[.]StatsActivity/ && taskId != "" {
@@ -341,21 +341,21 @@ class MainActivity : ComponentActivity() {
                                 exit
                             }
                         ')
-                        if [ -n "\$TASK_ID" ]; then break; fi
+                        if [ -n "${'$'}TASK_ID" ]; then break; fi
                         sleep 0.25
                     done
 
-                    if [ -z "\$TASK_ID" ]; then
+                    if [ -z "${'$'}TASK_ID" ]; then
                         echo "Не удалось определить TASK_ID для StatsActivity"
                         dumpsys activity activities | grep -A 8 -B 8 'StatsActivity'
                         exit 1
                     fi
 
-                    am task resizeable "\$TASK_ID" 2
-                    am task resize "\$TASK_ID" "\$LEFT" 0 "\$WIDTH" 260
+                    am task resizeable "${'$'}TASK_ID" 2
+                    am task resize "${'$'}TASK_ID" "${'$'}LEFT" 0 "${'$'}WIDTH" 260
                     sleep 0.7
-                    am task resize "\$TASK_ID" "\$LEFT" 0 "\$WIDTH" 260
-                    echo "StatsActivity task=\$TASK_ID bounds=\$LEFT,0,\$WIDTH,260"
+                    am task resize "${'$'}TASK_ID" "${'$'}LEFT" 0 "${'$'}WIDTH" 260
+                    echo "StatsActivity task=${'$'}TASK_ID bounds=${'$'}LEFT,0,${'$'}WIDTH,260"
                 """.trimIndent()
 
                 val process = Shizuku.newProcess(arrayOf("sh", "-c", command), null, null)
