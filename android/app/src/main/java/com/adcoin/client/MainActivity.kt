@@ -358,7 +358,6 @@ class MainActivity : ComponentActivity() {
                     am task resize "${'$'}TASK_ID" "${'$'}BOUNDS"
                     echo "StatsActivity task=${'$'}TASK_ID bounds=${'$'}BOUNDS"
                     dumpsys activity activities | grep -A 8 -B 3 "StatsActivity"
-                    am task resize "${'$'}TASK_ID" "${'$'}LEFT" 0 "${'$'}WIDTH" 260
                     echo "StatsActivity task=${'$'}TASK_ID bounds=${'$'}LEFT,0,${'$'}WIDTH,260"
                 """.trimIndent()
 
