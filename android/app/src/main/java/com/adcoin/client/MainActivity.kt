@@ -261,8 +261,32 @@ class MainActivity : ComponentActivity() {
                 val command = """
                     settings put global enable_freeform_support 1
                     settings put global force_resizable_activities 1
-                    SIZE=${'
-                """.trimIndent()
+                    SIZE=${'$'}(wm size | tail -n 1 | sed 's/.*: //')
+                    WIDTH=${'$'}{SIZE%x*}
+                    LEFT=${'$'}((WIDTH - 400))
+                    if [ "${'$'}LEFT" -lt 0 ]; then LEFT=0; fi
+
+                    am start --windowingMode 5 -f 0x10000000 -n com.pavloffmedev.dcn/com.adcoin.client.StatsActivity
+                    sleep 1
+
+                    TASK_ID=$(dumpsys activity activities | awk '
+                        /Task\\{/ {
+                            taskId = ""
+                            if (match($0, /#[0-9]+/)) {
+                                taskId = substr($0, RSTART + 1, RLENGTH - 1)
+                            }
+                        }
+                        /com\\.adcoin\\.client\\.StatsActivity/ && taskId != "" {
+                            print taskId
+                            exit
+                        }
+                    ')
+                    if [ -n "${'$'}TASK_ID" ]; then
+                        am task resize "${'$'}TASK_ID" "${'$'}LEFT,0,${'$'}WIDTH,260"
+                    else
+                        echo "Не удалось определить TASK_ID для StatsActivity"
+                        exit 1
+                    fi                """.trimIndent()
                 val process = Shizuku.newProcess(arrayOf("sh", "-c", command), null, null)
                 val output = process.inputStream.bufferedReader().use { it.readText() }
                 val exitCode = process.waitFor()
