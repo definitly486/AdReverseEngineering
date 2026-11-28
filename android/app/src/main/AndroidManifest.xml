@@ -45,6 +45,14 @@
         </activity>
 
         <activity
+            android:name=".StopReasonActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:finishOnTaskLaunch="false"
+            android:theme="@android:style/Theme.Material.Light.Dialog.Alert"
+            android:resizeableActivity="true" />
+
+        <activity
             android:name=".StatsActivity"
             android:exported="true"
             android:launchMode="singleTask"
