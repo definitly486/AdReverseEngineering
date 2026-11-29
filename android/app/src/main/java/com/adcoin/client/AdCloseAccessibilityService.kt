@@ -1,7 +1,13 @@
 package com.adcoin.client
 
 import android.accessibilityservice.AccessibilityService
+import android.graphics.Bitmap
+import android.graphics.Color
 import android.graphics.Rect
+import android.graphics.ColorSpace
+import android.graphics.Path
+import android.os.Build
+import android.view.GestureDescription
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
@@ -22,6 +28,7 @@ class AdCloseAccessibilityService : AccessibilityService() {
 
     private var lastTreeDumpAt = 0L
     private var armedAt = 0L
+    private var lastVisualScanAt = 0L
     private val mainHandler = Handler(Looper.getMainLooper())
 
     override fun onServiceConnected() {
@@ -126,7 +133,151 @@ class AdCloseAccessibilityService : AccessibilityService() {
             }
         }
 
-        Log.v(TAG, "armed; nothing clickable yet")
+        // Keep the existing Accessibility-node search above. If it cannot see
+        // the graphic X, add a screenshot-based scan as a second independent path.
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R &&
+            now - lastVisualScanAt >= VISUAL_SCAN_INTERVAL_MS
+        ) {
+            lastVisualScanAt = now
+            scanForGraphicCloseX(roots)
+        }
+
+        Log.v(TAG, "armed; no Accessibility target; visual X scan requested")
+    }
+
+    /**
+     * Supplemental path for MAX creatives that draw the close X into a WebView
+     * or Surface and expose no useful Accessibility node. The scan is relative
+     * to each MAX window's screen bounds, so the window may be anywhere.
+     */
+    private fun scanForGraphicCloseX(roots: List<AccessibilityNodeInfo>) {
+        if (roots.isEmpty()) return
+        runCatching {
+            takeScreenshot(
+                android.view.Display.DEFAULT_DISPLAY,
+                mainHandler.asExecutor(),
+                object : TakeScreenshotCallback {
+                    override fun onSuccess(result: ScreenshotResult) {
+                        val buffer = result.hardwareBuffer
+                        try {
+                            val bitmap = Bitmap.wrapHardwareBuffer(buffer, result.colorSpace)
+                                ?: return
+                            try {
+                                for (root in roots) {
+                                    val windowRect = Rect().also(root::getBoundsInScreen)
+                                    val center = findGraphicX(bitmap, windowRect) ?: continue
+                                    Log.i(TAG, "VISUAL_X found center=$center window=$windowRect")
+                                    dispatchTap(center.first.toFloat(), center.second.toFloat())
+                                    return
+                                }
+                            } finally {
+                                bitmap.recycle()
+                            }
+                        } finally {
+                            buffer.close()
+                        }
+                    }
+
+                    override fun onFailure(errorCode: Int) {
+                        Log.w(TAG, "visual X screenshot failed: code=$errorCode")
+                    }
+                }
+            )
+        }.onFailure { Log.w(TAG, "visual X scan could not start", it) }
+    }
+
+    /**
+     * Looks for two bright diagonal strokes forming an X in the upper-right
+     * portion of the MAX content window. No fixed screen coordinates are used.
+     */
+    private fun findGraphicX(bitmap: Bitmap, window: Rect): Pair<Int, Int>? {
+        val left = window.left.coerceAtLeast(0)
+        val top = window.top.coerceAtLeast(0)
+        val right = window.right.coerceAtMost(bitmap.width)
+        val bottom = window.bottom.coerceAtMost(bitmap.height)
+        val width = right - left
+        val height = bottom - top
+        if (width < 80 || height < 80) return null
+
+        val minRadius = 7
+        val maxRadius = (minOf(width, height) * 0.12f).toInt().coerceAtMost(34)
+        if (maxRadius < minRadius) return null
+
+        // Search the top-right area of this window, not the top-right of the display.
+        val startX = left + (width * 0.55f).toInt()
+        val endX = right - maxRadius - 2
+        val startY = top + maxRadius + 2
+        val endY = top + (height * 0.40f).toInt()
+        if (endX <= startX || endY <= startY) return null
+
+        for (radius in minRadius..maxRadius step 2) {
+            val step = 3
+            var cy = startY
+            while (cy <= endY) {
+                var cx = startX
+                while (cx <= endX) {
+                    if (matchesBrightX(bitmap, cx, cy, radius)) return cx to cy
+                    cx += step
+                }
+                cy += step
+            }
+        }
+        return null
+    }
+
+    private fun matchesBrightX(bitmap: Bitmap, cx: Int, cy: Int, radius: Int): Boolean {
+        var diagA = 0
+        var diagB = 0
+        val samples = 7
+        for (i in 0 until samples) {
+            val t = (i - (samples - 1) / 2f) / ((samples - 1) / 2f) * 0.72f
+            if (isBright(bitmap.getPixel(cx + (t * radius).toInt(), cy + (t * radius).toInt()))) diagA++
+            if (isBright(bitmap.getPixel(cx + (t * radius).toInt(), cy - (t * radius).toInt()))) diagB++
+        }
+        if (diagA < 5 || diagB < 5) return false
+
+        // Reject a solid bright square/circle: the four cardinal points around
+        // a thin X should remain substantially darker than its diagonal strokes.
+        val offset = (radius * 0.68f).toInt().coerceAtLeast(3)
+        val darkPoints = listOf(
+            bitmap.getPixel(cx - offset, cy),
+            bitmap.getPixel(cx + offset, cy),
+            bitmap.getPixel(cx, cy - offset),
+            bitmap.getPixel(cx, cy + offset)
+        ).count { !isBright(it) }
+        return darkPoints >= 3
+    }
+
+    private fun isBright(pixel: Int): Boolean {
+        val r = Color.red(pixel)
+        val g = Color.green(pixel)
+        val b = Color.blue(pixel)
+        return r > 155 && g > 155 && b > 155
+    }
+
+    private fun dispatchTap(x: Float, y: Float) {
+        val path = Path().apply {
+            moveTo(x, y)
+            lineTo(x + 1f, y + 1f)
+        }
+        val gesture = GestureDescription.Builder()
+            .addStroke(GestureDescription.StrokeDescription(path, 0L, 70L))
+            .build()
+        val accepted = dispatchGesture(gesture, object : GestureResultCallback() {
+            override fun onCompleted(gestureDescription: GestureDescription?) {
+                val now = SystemClock.elapsedRealtime()
+                getSharedPreferences(AdAutoCloser.PREFS, MODE_PRIVATE).edit()
+                    .putLong(AdAutoCloser.KEY_LAST_CLICK, now)
+                    .putString(AdAutoCloser.KEY_LAST_RESULT, "type=VISUAL_X x=$x y=$y dispatched=true")
+                    .apply()
+                Log.i(TAG, "visual X tap completed at ($x,$y)")
+            }
+
+            override fun onCancelled(gestureDescription: GestureDescription?) {
+                Log.w(TAG, "visual X tap cancelled at ($x,$y)")
+            }
+        }, mainHandler)
+        Log.i(TAG, "visual X tap dispatch accepted=$accepted at ($x,$y)")
     }
 
     private fun dumpTree(root: AccessibilityNodeInfo) {
@@ -364,6 +515,7 @@ class AdCloseAccessibilityService : AccessibilityService() {
         private const val TAG = "AdCoin.AccessClose"
         private const val CLICK_COOLDOWN_MS = 800L
         private const val TREE_DUMP_INTERVAL_MS = 2000L
+        private const val VISUAL_SCAN_INTERVAL_MS = 1200L
         private const val MAX_DIAGNOSTIC_NODES = 80
         private const val AGGRESSIVE_AFTER_MS = 12_000L
         private const val KEY_ARMED_AT = "armed_at"
