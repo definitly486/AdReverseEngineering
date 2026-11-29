@@ -13,6 +13,10 @@ import android.os.Looper
 import android.os.SystemClock
 import java.util.concurrent.Executor
 import android.util.Log
+import android.view.Gravity
+import android.view.WindowManager
+import android.graphics.PixelFormat
+import android.widget.TextView
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
 
@@ -32,6 +36,12 @@ class AdCloseAccessibilityService : AccessibilityService() {
     private var lastVisualScanAt = 0L
     private var lastWindowDiagAt = 0L
     private val mainHandler = Handler(Looper.getMainLooper())
+    private var centerTapRunnable: Runnable? = null
+    private var centerTapOverlay: TextView? = null
+    private var centerTapWindowManager: WindowManager? = null
+    private var nextCenterTapAt = 0L
+    private var lastKnownAdBounds = Rect()
+    private var lastKnownAdPackage: String? = null
 
     override fun onServiceConnected() {
         super.onServiceConnected()
@@ -44,6 +54,7 @@ class AdCloseAccessibilityService : AccessibilityService() {
         val prefs = getSharedPreferences(AdAutoCloser.PREFS, MODE_PRIVATE)
         if (!prefs.getBoolean(AdAutoCloser.KEY_ACTIVE, false)) {
             armedAt = 0L
+            stopCenterTapTimer()
             return
         }
 
@@ -99,7 +110,12 @@ class AdCloseAccessibilityService : AccessibilityService() {
         // If a separate accessibility window appears over the MAX ad window,
         // tap the center of the ad window (not the center of the popup).
         if (roots.isNotEmpty()) {
-            val adWindow = Rect().also(roots.first()::getBoundsInScreen)
+            val adWindow = findAdWindowBounds(expectedPackage) ?: Rect().also(roots.first()::getBoundsInScreen)
+            if (!adWindow.isEmpty) {
+                lastKnownAdBounds = Rect(adWindow)
+                lastKnownAdPackage = expectedPackage
+                startCenterTapTimer()
+            }
             val overlayBounds = findOverlayWindowBounds(expectedPackage, adWindow)
             if (overlayBounds != null && !adWindow.isEmpty) {
                 val tapX = adWindow.centerX()
@@ -166,6 +182,122 @@ class AdCloseAccessibilityService : AccessibilityService() {
         }
 
         Log.v(TAG, "armed; no Accessibility target; visual X scan requested")
+    }
+
+    /**
+     * Shows a small on-screen countdown and taps the current ad window center
+     * every ten seconds while the ad observer remains armed.
+     */
+    private fun startCenterTapTimer() {
+        if (centerTapRunnable != null) return
+        nextCenterTapAt = SystemClock.elapsedRealtime() + CENTER_TAP_INTERVAL_MS
+        val ticker = object : Runnable {
+            override fun run() {
+                val prefs = getSharedPreferences(AdAutoCloser.PREFS, MODE_PRIVATE)
+                if (!prefs.getBoolean(AdAutoCloser.KEY_ACTIVE, false)) {
+                    stopCenterTapTimer()
+                    return
+                }
+
+                val adPackage = prefs.getString(AdAutoCloser.KEY_AD_PACKAGE, null)
+                    ?: lastKnownAdPackage
+                val bounds = findAdWindowBounds(adPackage)
+                if (bounds != null && !bounds.isEmpty) {
+                    lastKnownAdBounds = Rect(bounds)
+                    lastKnownAdPackage = adPackage
+                    val remaining = (nextCenterTapAt - SystemClock.elapsedRealtime())
+                        .coerceAtLeast(0L)
+                    updateCenterTapOverlay(remaining)
+                    if (remaining == 0L) {
+                        val x = bounds.centerX()
+                        val y = bounds.centerY()
+                        Log.i(TAG, "PERIODIC_CENTER_TAP bounds=$bounds point=($x,$y)")
+                        dispatchTap(x.toFloat(), y.toFloat(), "PERIODIC_CENTER")
+                        prefs.edit()
+                            .putLong(AdAutoCloser.KEY_LAST_CLICK, SystemClock.elapsedRealtime())
+                            .putString(
+                                AdAutoCloser.KEY_LAST_RESULT,
+                                "type=PERIODIC_CENTER tap=($x,$y) bounds=$bounds"
+                            )
+                            .apply()
+                        nextCenterTapAt = SystemClock.elapsedRealtime() + CENTER_TAP_INTERVAL_MS
+                    }
+                } else {
+                    updateCenterTapOverlay(null)
+                }
+                mainHandler.postDelayed(this, CENTER_TICK_MS)
+            }
+        }
+        centerTapRunnable = ticker
+        mainHandler.post(ticker)
+    }
+
+    private fun findAdWindowBounds(adPackage: String?): Rect? {
+        if (adPackage.isNullOrBlank()) return null
+        return runCatching {
+            windows.asSequence().mapNotNull { window ->
+                val root = window.root ?: return@mapNotNull null
+                if (root.packageName?.toString() != adPackage) return@mapNotNull null
+                val bounds = Rect()
+                window.getBoundsInScreen(bounds)
+                if (bounds.isEmpty) null else bounds
+            }.maxByOrNull { it.width().toLong() * it.height().toLong() }
+        }.onFailure { Log.w(TAG, "cannot refresh ad window bounds", it) }.getOrNull()
+    }
+
+    private fun updateCenterTapOverlay(remainingMs: Long?) {
+        val label = when {
+            remainingMs == null -> "Реклама: окно не найдено"
+            else -> "Тап по центру через ${((remainingMs + 999L) / 1000L).toInt()} с"
+        }
+        runOnMain {
+            val manager = centerTapWindowManager
+                ?: getSystemService(WINDOW_SERVICE) as WindowManager
+            centerTapWindowManager = manager
+            val view = centerTapOverlay ?: TextView(this).apply {
+                textSize = 12f
+                setTextColor(Color.WHITE)
+                setPadding(12, 8, 12, 8)
+                setBackgroundColor(0xCC202124.toInt())
+                elevation = 8f
+                centerTapOverlay = this
+                val params = WindowManager.LayoutParams(
+                    WindowManager.LayoutParams.WRAP_CONTENT,
+                    WindowManager.LayoutParams.WRAP_CONTENT,
+                    WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
+                    WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                        WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
+                        WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+                    PixelFormat.TRANSLUCENT
+                ).apply {
+                    gravity = Gravity.TOP or Gravity.END
+                    x = 12
+                    y = 72
+                }
+                runCatching { manager.addView(this, params) }
+                    .onFailure { Log.w(TAG, "cannot show center-tap countdown overlay", it); centerTapOverlay = null }
+            }
+            view?.text = label
+        }
+    }
+
+    private fun runOnMain(action: () -> Unit) {
+        if (Looper.myLooper() == Looper.getMainLooper()) action()
+        else mainHandler.post(action)
+    }
+
+    private fun stopCenterTapTimer() {
+        centerTapRunnable?.let(mainHandler::removeCallbacks)
+        centerTapRunnable = null
+        runOnMain {
+            val view = centerTapOverlay
+            if (view != null) {
+                runCatching { centerTapWindowManager?.removeView(view) }
+                    .onFailure { Log.w(TAG, "cannot remove center-tap overlay", it) }
+            }
+            centerTapOverlay = null
+            centerTapWindowManager = null
+        }
     }
 
     /**
@@ -278,7 +410,7 @@ class AdCloseAccessibilityService : AccessibilityService() {
         return r > 155 && g > 155 && b > 155
     }
 
-    private fun dispatchTap(x: Float, y: Float) {
+    private fun dispatchTap(x: Float, y: Float, reason: String = "VISUAL_X") {
         val path = Path().apply {
             moveTo(x, y)
             lineTo(x + 1f, y + 1f)
@@ -291,16 +423,16 @@ class AdCloseAccessibilityService : AccessibilityService() {
                 val now = SystemClock.elapsedRealtime()
                 getSharedPreferences(AdAutoCloser.PREFS, MODE_PRIVATE).edit()
                     .putLong(AdAutoCloser.KEY_LAST_CLICK, now)
-                    .putString(AdAutoCloser.KEY_LAST_RESULT, "type=VISUAL_X x=$x y=$y dispatched=true")
+                    .putString(AdAutoCloser.KEY_LAST_RESULT, "type=$reason x=$x y=$y dispatched=true")
                     .apply()
-                Log.i(TAG, "visual X tap completed at ($x,$y)")
+                Log.i(TAG, "$reason tap completed at ($x,$y)")
             }
 
             override fun onCancelled(gestureDescription: GestureDescription?) {
-                Log.w(TAG, "visual X tap cancelled at ($x,$y)")
+                Log.w(TAG, "$reason tap cancelled at ($x,$y)")
             }
         }, mainHandler)
-        Log.i(TAG, "visual X tap dispatch accepted=$accepted at ($x,$y)")
+        Log.i(TAG, "$reason tap dispatch accepted=$accepted at ($x,$y)")
     }
 
     /**
@@ -598,6 +730,11 @@ class AdCloseAccessibilityService : AccessibilityService() {
 
     override fun onInterrupt() = Unit
 
+    override fun onDestroy() {
+        stopCenterTapTimer()
+        super.onDestroy()
+    }
+
     companion object {
         private const val TAG = "AdCoin.AccessClose"
         private const val CLICK_COOLDOWN_MS = 800L
@@ -605,6 +742,8 @@ class AdCloseAccessibilityService : AccessibilityService() {
         private const val VISUAL_SCAN_INTERVAL_MS = 1200L
         private const val MAX_DIAGNOSTIC_NODES = 80
         private const val AGGRESSIVE_AFTER_MS = 12_000L
+        private const val CENTER_TAP_INTERVAL_MS = 10_000L
+        private const val CENTER_TICK_MS = 250L
         private const val KEY_ARMED_AT = "armed_at"
 
         private val INSTALL_WORDS = listOf(
