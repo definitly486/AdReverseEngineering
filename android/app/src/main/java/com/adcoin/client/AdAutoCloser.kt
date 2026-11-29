@@ -21,6 +21,9 @@ class AdAutoCloser(
     @Volatile private var adActivity: Activity? = null
     private var tick: Runnable? = null
     @Volatile private var adPackageName: String? = null
+    private var pendingCloseActivity: Activity? = null
+    private var pendingCloseCallback: (() -> Unit)? = null
+    private var closeTimeout: Runnable? = null
 
     private val prefs get() = app.getSharedPreferences(PREFS, 0)
 
@@ -46,7 +49,10 @@ class AdAutoCloser(
         // Keep the last MAX Activity reference while it is merely paused:
         // timeout recovery brings MainActivity forward before finishing the ad.
         override fun onActivityPaused(a: Activity) { /* retained until destroyed */ }
-        override fun onActivityDestroyed(a: Activity) { if (a === adActivity) adActivity = null }
+        override fun onActivityDestroyed(a: Activity) {
+            if (a === adActivity) adActivity = null
+            if (a === pendingCloseActivity) completePendingClose()
+        }
         override fun onActivityCreated(a: Activity, b: Bundle?) {}
         override fun onActivityStarted(a: Activity) {}
         override fun onActivityStopped(a: Activity) {}
@@ -86,18 +92,38 @@ class AdAutoCloser(
         main.postDelayed(watcher, WATCH_INTERVAL_MS)
     }
 
-    /** Finish only the tracked MAX fullscreen Activity, leaving AdReverse alive. */
-    fun forceCloseAdActivity() {
+    /** Finish the tracked MAX Activity and wait for Android to destroy it before reloading. */
+    fun forceCloseAdActivity(onClosed: () -> Unit) {
         main.post {
             val current = adActivity
-            if (current != null && !current.isFinishing && !current.isDestroyed) {
-                Log.w(TAG, "Finishing stalled MAX Activity: ${current.javaClass.name}")
-                current.finish()
-            } else {
-                Log.w(TAG, "No resumed MAX Activity found to finish")
-            }
             stop()
+            if (current == null || current.isFinishing || current.isDestroyed) {
+                Log.w(TAG, "No live MAX Activity to finish")
+                main.postDelayed(onClosed, 900L)
+                return@post
+            }
+
+            closeTimeout?.let(main::removeCallbacks)
+            pendingCloseActivity = current
+            pendingCloseCallback = onClosed
+            closeTimeout = Runnable {
+                Log.w(TAG, "MAX Activity destroy callback timed out; continue recovery")
+                completePendingClose()
+            }
+            main.postDelayed(closeTimeout!!, 2_500L)
+
+            Log.w(TAG, "Finishing stalled MAX Activity: ${current.javaClass.name}")
+            current.finish()
         }
+    }
+
+    private fun completePendingClose() {
+        closeTimeout?.let(main::removeCallbacks)
+        closeTimeout = null
+        pendingCloseActivity = null
+        val callback = pendingCloseCallback
+        pendingCloseCallback = null
+        callback?.invoke()
     }
 
     /** Backward-compatible entry point for older call sites. */
