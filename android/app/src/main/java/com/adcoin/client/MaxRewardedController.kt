@@ -79,7 +79,7 @@ class MaxRewardedController(
         loadRetry = null
         loadInFlight.set(false)
 
-        val reload = {
+        val reload: () -> Unit = {
             main.postDelayed({
                 if (rewardedAd.isReady) {
                     recovering.set(false)
@@ -89,6 +89,7 @@ class MaxRewardedController(
                     requestLoad()
                 }
             }, 900L)
+            Unit
         }
 
         if (autoCloser != null) {
