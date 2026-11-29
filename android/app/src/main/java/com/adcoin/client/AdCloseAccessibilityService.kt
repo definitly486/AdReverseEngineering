@@ -95,25 +95,24 @@ class AdCloseAccessibilityService : AccessibilityService() {
             return
         }
 
-        // Android's "Open with app" resolver belongs to the system package,
-        // not the MAX ad package. Detect it in all visible accessibility windows.
-        val chooserBounds = findOpenWithChooserBounds()
-        if (chooserBounds != null && roots.isNotEmpty()) {
+        // If a separate accessibility window appears over the MAX ad window,
+        // tap the center of the ad window (not the center of the popup).
+        if (roots.isNotEmpty()) {
             val adWindow = Rect().also(roots.first()::getBoundsInScreen)
-            val tapPoint = findVisibleAdWindowCenter(adWindow, chooserBounds)
-            if (tapPoint != null) {
-                Log.i(TAG, "OPEN_WITH_CHOOSER detected bounds=$chooserBounds adWindow=$adWindow tap=$tapPoint")
-                dispatchTap(tapPoint.first.toFloat(), tapPoint.second.toFloat())
+            val overlayBounds = findOverlayWindowBounds(expectedPackage, adWindow)
+            if (overlayBounds != null && !adWindow.isEmpty) {
+                val tapX = adWindow.centerX()
+                val tapY = adWindow.centerY()
+                Log.i(TAG, "AD_OVERLAY_WINDOW detected bounds=$overlayBounds adWindow=$adWindow tap=($tapX,$tapY)")
+                dispatchTap(tapX.toFloat(), tapY.toFloat())
                 prefs.edit()
                     .putLong(AdAutoCloser.KEY_LAST_CLICK, now)
                     .putString(
                         AdAutoCloser.KEY_LAST_RESULT,
-                        "type=OPEN_WITH_CHOOSER_OUTSIDE_DIALOG tap=$tapPoint adWindow=$adWindow dialog=$chooserBounds"
+                        "type=AD_OVERLAY_WINDOW_CENTER tap=($tapX,$tapY) adWindow=$adWindow overlay=$overlayBounds"
                     )
                     .apply()
                 return
-            } else {
-                Log.w(TAG, "OPEN_WITH_CHOOSER detected but no safe point in MAX window outside dialog: dialog=$chooserBounds adWindow=$adWindow")
             }
         }
 
@@ -304,65 +303,48 @@ class AdCloseAccessibilityService : AccessibilityService() {
     }
 
     /**
-     * Finds Android's app resolver sheet by its heading. Search all windows
-     * because the chooser is owned by Android, not by the MAX SDK package.
+     * Finds a separate visible accessibility window overlapping the MAX ad.
+     * System bars and tiny transient windows are ignored by size thresholds.
      */
-    private fun findOpenWithChooserBounds(): Rect? {
-        val rootsToInspect = ArrayList<AccessibilityNodeInfo>()
-        rootInActiveWindow?.let(rootsToInspect::add)
-        runCatching {
-            windows.forEach { window -> window.root?.let(rootsToInspect::add) }
-        }.onFailure { Log.w(TAG, "cannot inspect system chooser windows", it) }
+    private fun findOverlayWindowBounds(
+        adPackage: String?,
+        adWindow: Rect
+    ): Rect? {
+        if (adPackage.isNullOrBlank() || adWindow.isEmpty) return null
+        val adArea = adWindow.width().toLong() * adWindow.height().toLong()
+        if (adArea <= 0L) return null
 
-        for (root in rootsToInspect) {
-            val queue = ArrayDeque<AccessibilityNodeInfo>()
-            queue.add(root)
-            while (queue.isNotEmpty()) {
-                val node = queue.removeFirst()
-                val label = listOfNotNull(
-                    node.text?.toString(),
-                    node.contentDescription?.toString()
-                ).joinToString(" ").lowercase()
-                val isOpenWithHeading =
-                    label.contains("открыть с помощью приложения") ||
-                    label.contains("открыть с помощью") ||
-                    label.contains("open with")
-                if (node.isVisibleToUser && isOpenWithHeading) {
-                    return Rect().also(root::getBoundsInScreen).takeUnless { it.isEmpty }
+        return runCatching {
+            windows.asSequence()
+                .mapNotNull { window ->
+                    val root = window.root ?: return@mapNotNull null
+                    if (!root.isVisibleToUser ||
+                        root.packageName?.toString() == adPackage ||
+                        root.packageName?.toString() == packageName
+                    ) return@mapNotNull null
+
+                    val bounds = Rect().also(root::getBoundsInScreen)
+                    if (bounds.isEmpty) return@mapNotNull null
+
+                    val intersection = Rect(bounds)
+                    if (!intersection.intersect(adWindow)) return@mapNotNull null
+
+                    val overlayArea = intersection.width().toLong() * intersection.height().toLong()
+                    val widthRatio = intersection.width().toFloat() / adWindow.width().coerceAtLeast(1)
+                    val heightRatio = intersection.height().toFloat() / adWindow.height().coerceAtLeast(1)
+                    // Ignore status/navigation bars and near-fullscreen windows.
+                    if (overlayArea < adArea * 0.03 ||
+                        overlayArea > adArea * 0.90 ||
+                        widthRatio < 0.25f ||
+                        heightRatio < 0.12f
+                    ) return@mapNotNull null
+
+                    intersection
                 }
-                for (i in 0 until node.childCount) {
-                    node.getChild(i)?.let(queue::add)
-                }
-            }
-        }
-        return null
-    }
-
-    /**
-     * Returns the center of the largest visible part of the ad window that is
-     * not covered by the resolver sheet. This dismisses the chooser without
-     * tapping either app option ("RuStore" / "Aurora Store").
-     */
-    private fun findVisibleAdWindowCenter(adWindow: Rect, dialog: Rect): Pair<Int, Int>? {
-        if (adWindow.isEmpty) return null
-        val visibleParts = ArrayList<Rect>()
-        val overlap = Rect(adWindow)
-        if (!overlap.intersect(dialog)) {
-            return adWindow.centerX() to adWindow.centerY()
-        }
-
-        // The resolver typically covers a lower central section. Consider
-        // all four uncovered strips and tap the center of the largest one.
-        val candidates = listOf(
-            Rect(adWindow.left, adWindow.top, adWindow.right, overlap.top),
-            Rect(adWindow.left, overlap.bottom, adWindow.right, adWindow.bottom),
-            Rect(adWindow.left, overlap.top, overlap.left, overlap.bottom),
-            Rect(overlap.right, overlap.top, adWindow.right, overlap.bottom)
-        )
-        candidates.filterTo(visibleParts) { it.width() >= 24 && it.height() >= 24 }
-        val best = visibleParts.maxByOrNull { it.width().toLong() * it.height().toLong() }
-            ?: return null
-        return best.centerX() to best.centerY()
+                .maxByOrNull { it.width().toLong() * it.height().toLong() }
+        }.onFailure {
+            Log.w(TAG, "cannot inspect overlay windows", it)
+        }.getOrNull()
     }
 
     private fun dumpTree(root: AccessibilityNodeInfo) {
