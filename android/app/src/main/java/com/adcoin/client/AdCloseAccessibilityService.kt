@@ -30,6 +30,7 @@ class AdCloseAccessibilityService : AccessibilityService() {
     private var lastTreeDumpAt = 0L
     private var armedAt = 0L
     private var lastVisualScanAt = 0L
+    private var lastChooserDismissAt = 0L
     private val mainHandler = Handler(Looper.getMainLooper())
 
     override fun onServiceConnected() {
@@ -98,23 +99,21 @@ class AdCloseAccessibilityService : AccessibilityService() {
         // Android's "Open with app" resolver belongs to the system package,
         // not the MAX ad package. Detect it in all visible accessibility windows.
         val chooserBounds = findOpenWithChooserBounds()
-        if (chooserBounds != null && roots.isNotEmpty()) {
-            val adWindow = Rect().also(roots.first()::getBoundsInScreen)
-            val tapPoint = findVisibleAdWindowCenter(adWindow, chooserBounds)
-            if (tapPoint != null) {
-                Log.i(TAG, "OPEN_WITH_CHOOSER detected bounds=$chooserBounds adWindow=$adWindow tap=$tapPoint")
-                dispatchTap(tapPoint.first.toFloat(), tapPoint.second.toFloat())
+        if (chooserBounds != null) {
+            // Dismiss Android's resolver directly instead of tapping behind it.
+            // This avoids selecting an app or sending an accidental tap to the ad.
+            if (now - lastChooserDismissAt >= CHOOSER_DISMISS_COOLDOWN_MS) {
+                lastChooserDismissAt = now
+                val dismissed = performGlobalAction(GLOBAL_ACTION_BACK)
+                Log.i(TAG, "OPEN_WITH_CHOOSER detected bounds=$chooserBounds dismissBack=$dismissed")
                 prefs.edit()
-                    .putLong(AdAutoCloser.KEY_LAST_CLICK, now)
                     .putString(
                         AdAutoCloser.KEY_LAST_RESULT,
-                        "type=OPEN_WITH_CHOOSER_OUTSIDE_DIALOG tap=$tapPoint adWindow=$adWindow dialog=$chooserBounds"
+                        "type=OPEN_WITH_CHOOSER_DISMISSED back=$dismissed bounds=$chooserBounds"
                     )
                     .apply()
-                return
-            } else {
-                Log.w(TAG, "OPEN_WITH_CHOOSER detected but no safe point in MAX window outside dialog: dialog=$chooserBounds adWindow=$adWindow")
             }
+            return
         }
 
         if (now - lastTreeDumpAt >= TREE_DUMP_INTERVAL_MS) {
@@ -601,6 +600,7 @@ class AdCloseAccessibilityService : AccessibilityService() {
         private const val CLICK_COOLDOWN_MS = 800L
         private const val TREE_DUMP_INTERVAL_MS = 2000L
         private const val VISUAL_SCAN_INTERVAL_MS = 1200L
+        private const val CHOOSER_DISMISS_COOLDOWN_MS = 1200L
         private const val MAX_DIAGNOSTIC_NODES = 80
         private const val AGGRESSIVE_AFTER_MS = 12_000L
         private const val KEY_ARMED_AT = "armed_at"
