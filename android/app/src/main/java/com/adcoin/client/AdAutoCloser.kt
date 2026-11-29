@@ -7,6 +7,7 @@ import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
 import android.util.Log
+import java.lang.ref.WeakReference
 
 /**
  * Tracks the MAX ad Activity and exposes its package to the AccessibilityService.
@@ -28,6 +29,9 @@ class AdAutoCloser(
         override fun onActivityResumed(a: Activity) {
             if (a.javaClass.name.startsWith("com.applovin.adview.AppLovinFullscreen")) {
                 adActivity = a
+                synchronized(trackedActivityLock) {
+                    trackedMaxActivity = WeakReference(a)
+                }
                 if (prefs.getBoolean(KEY_ACTIVE, false)) {
                     val expectedPackage = adPackageName
                     if (expectedPackage == null || a.packageName == expectedPackage) {
@@ -46,7 +50,12 @@ class AdAutoCloser(
         // Keep the last MAX Activity reference while it is merely paused:
         // timeout recovery brings MainActivity forward before finishing the ad.
         override fun onActivityPaused(a: Activity) { /* retained until destroyed */ }
-        override fun onActivityDestroyed(a: Activity) { if (a === adActivity) adActivity = null }
+        override fun onActivityDestroyed(a: Activity) {
+            if (a === adActivity) adActivity = null
+            synchronized(trackedActivityLock) {
+                if (trackedMaxActivity?.get() === a) trackedMaxActivity = null
+            }
+        }
         override fun onActivityCreated(a: Activity, b: Bundle?) {}
         override fun onActivityStarted(a: Activity) {}
         override fun onActivityStopped(a: Activity) {}
@@ -64,6 +73,10 @@ class AdAutoCloser(
             .putLong("armed_at", SystemClock.elapsedRealtime())
             .putLong(KEY_LAST_CLICK, 0L)
             .putBoolean("close_control_clicked", false)
+            .putBoolean("black_screen_detected", false)
+            .putFloat("black_screen_ratio", 0f)
+            .putBoolean("black_screen_recovery_attempted", false)
+            .remove("black_screen_detected_at")
             .putString(KEY_AD_PACKAGE, adPackageName)
             .putString(KEY_LAST_RESULT, "ad control inspection active; only explicit close controls may be clicked")
             .apply()
@@ -124,6 +137,42 @@ class AdAutoCloser(
     }
 
     companion object {
+        private val trackedActivityLock = Any()
+        private var trackedMaxActivity: WeakReference<Activity>? = null
+
+        /**
+         * Close only the currently tracked AppLovin fullscreen Activity after a
+         * confirmed black creative. This is intentionally narrower than BACK or
+         * a global task dismissal and leaves AdReverse's own Activity untouched.
+         */
+        fun forceCloseTrackedActivity(expectedPackage: String, reason: String): Boolean {
+            val target = synchronized(trackedActivityLock) { trackedMaxActivity?.get() }
+                ?: run {
+                    Log.w(TAG, "black-screen recovery skipped: no tracked MAX Activity")
+                    return false
+                }
+            if (target.packageName != expectedPackage ||
+                !target.javaClass.name.startsWith("com.applovin.adview.AppLovinFullscreen")
+            ) {
+                Log.w(TAG, "black-screen recovery skipped: tracked Activity/package mismatch")
+                return false
+            }
+
+            Handler(Looper.getMainLooper()).post {
+                if (!target.isFinishing && !target.isDestroyed) {
+                    Log.w(TAG, "closing stalled MAX Activity: ${target.javaClass.name}; reason=$reason")
+                    target.finish()
+                }
+                target.getSharedPreferences(PREFS, 0).edit()
+                    .putBoolean(KEY_ACTIVE, false)
+                    .remove(KEY_AD_PACKAGE)
+                    .putString(KEY_LAST_RESULT, "black-screen recovery: $reason")
+                    .putBoolean("black_screen_recovery_attempted", true)
+                    .apply()
+            }
+            return true
+        }
+
         const val PREFS = "ad_auto_close"
         const val KEY_ACTIVE = "waiting_for_close"
         const val KEY_LAST_CLICK = "last_accessibility_click"
