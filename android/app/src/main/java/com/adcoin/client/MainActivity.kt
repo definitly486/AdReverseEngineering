@@ -271,11 +271,17 @@ class MainActivity : ComponentActivity() {
                             }
                         ')
                         if [ -n "${'$'}TASK_ID" ]; then
-                        am task resize "${'$'}TASK_ID" "${'$'}LEFT,0,${'$'}WIDTH,${'$'}HEIGHT" 2>&1 || echo TASK_RESIZE_FAILED
-                    else
-                        echo MAIN_TASK_NOT_FOUND
+                            am task resize "${'$'}TASK_ID" "0,0,${'$'}RIGHT,${'$'}BOTTOM"
+                            echo "MAX_FREEFORM attempt=${'$'}ATTEMPT task=${'$'}TASK_ID"
+                        fi
+                        ATTEMPT=${'$'}((ATTEMPT + 1))
+                        sleep 0.25
+                    done
+                    if [ -z "${'$'}TASK_ID" ]; then
+                        echo "MAX_TASK_NOT_FOUND"
+                        exit 2
                     fi
-                    exit 0
+                    dumpsys activity activities | grep -A 12 -B 2 "AppLovinFullscreen"
                 """.trimIndent()
                 val process = Shizuku.newProcess(arrayOf("sh", "-c", command), null, null)
                 val output = process.inputStream.bufferedReader().use { it.readText() }
@@ -525,145 +531,7 @@ class MainActivity : ComponentActivity() {
                 val command = """
                     settings put global enable_freeform_support 1
                     settings put global force_resizable_activities 1
-                    am start --windowingMode 5 --activity-reorder-to-front -n com.pavloffmedev.dcn/com.adcoin.client.MainActivity
-                    sleep 1
-                    SIZE=${'$'}(wm size | tail -n 1 | sed 's/.*: //')
-                    WIDTH=${'$'}{SIZE%x*}
-                    HEIGHT=${'$'}{SIZE#*x}
-                    LEFT=${'$'}((WIDTH / 2))
-                    TASK_ID=${'$'}(dumpsys activity activities | awk '
-                        /Task[{]/ {
-                            taskId = ""
-                            if (match(${'$'}0, /#[0-9]+/)) {
-                                taskId = substr(${'$'}0, RSTART + 1, RLENGTH - 1)
-                            }
-                        }
-                        /com[.]adcoin[.]client[.]MainActivity/ && taskId != "" {
-                            print taskId
-                            exit
-                        }
-                    ')
-                    if [ -n "${'
-                """.trimIndent()
-                val process = Shizuku.newProcess(arrayOf("sh", "-c", command), null, null)
-                val output = process.inputStream.bufferedReader().use { it.readText() }
-                val exitCode = process.waitFor()
-
-                Log.i(TAG, "Shizuku Freeform command exit=$exitCode output=$output")
-                runOnUiThread {
-                    if (exitCode == 0) {
-                        if (onComplete != null) onComplete() else showToast("Запуск AdReverse в Freeform выполнен")
-                    } else {
-                        showToast("Не удалось запустить Freeform: $output")
-                    }
-                }
-            } catch (e: Exception) {
-                Log.e(TAG, "Ошибка запуска Freeform через Shizuku", e)
-                runOnUiThread {
-                    showToast("Ошибка Shizuku: ${e.message ?: "неизвестная ошибка"}")
-                }
-            }
-        }.start()
-    }
-
-}TASK_ID" ]; then
-                        am task resize "${'
-                """.trimIndent()
-                val process = Shizuku.newProcess(arrayOf("sh", "-c", command), null, null)
-                val output = process.inputStream.bufferedReader().use { it.readText() }
-                val exitCode = process.waitFor()
-
-                Log.i(TAG, "Shizuku Freeform command exit=$exitCode output=$output")
-                runOnUiThread {
-                    if (exitCode == 0) {
-                        if (onComplete != null) onComplete() else showToast("Запуск AdReverse в Freeform выполнен")
-                    } else {
-                        showToast("Не удалось запустить Freeform: $output")
-                    }
-                }
-            } catch (e: Exception) {
-                Log.e(TAG, "Ошибка запуска Freeform через Shizuku", e)
-                runOnUiThread {
-                    showToast("Ошибка Shizuku: ${e.message ?: "неизвестная ошибка"}")
-                }
-            }
-        }.start()
-    }
-
-}TASK_ID" "${'
-                """.trimIndent()
-                val process = Shizuku.newProcess(arrayOf("sh", "-c", command), null, null)
-                val output = process.inputStream.bufferedReader().use { it.readText() }
-                val exitCode = process.waitFor()
-
-                Log.i(TAG, "Shizuku Freeform command exit=$exitCode output=$output")
-                runOnUiThread {
-                    if (exitCode == 0) {
-                        if (onComplete != null) onComplete() else showToast("Запуск AdReverse в Freeform выполнен")
-                    } else {
-                        showToast("Не удалось запустить Freeform: $output")
-                    }
-                }
-            } catch (e: Exception) {
-                Log.e(TAG, "Ошибка запуска Freeform через Shizuku", e)
-                runOnUiThread {
-                    showToast("Ошибка Shizuku: ${e.message ?: "неизвестная ошибка"}")
-                }
-            }
-        }.start()
-    }
-
-}LEFT,0,${'
-                """.trimIndent()
-                val process = Shizuku.newProcess(arrayOf("sh", "-c", command), null, null)
-                val output = process.inputStream.bufferedReader().use { it.readText() }
-                val exitCode = process.waitFor()
-
-                Log.i(TAG, "Shizuku Freeform command exit=$exitCode output=$output")
-                runOnUiThread {
-                    if (exitCode == 0) {
-                        if (onComplete != null) onComplete() else showToast("Запуск AdReverse в Freeform выполнен")
-                    } else {
-                        showToast("Не удалось запустить Freeform: $output")
-                    }
-                }
-            } catch (e: Exception) {
-                Log.e(TAG, "Ошибка запуска Freeform через Shizuku", e)
-                runOnUiThread {
-                    showToast("Ошибка Shizuku: ${e.message ?: "неизвестная ошибка"}")
-                }
-            }
-        }.start()
-    }
-
-}WIDTH,${'
-                """.trimIndent()
-                val process = Shizuku.newProcess(arrayOf("sh", "-c", command), null, null)
-                val output = process.inputStream.bufferedReader().use { it.readText() }
-                val exitCode = process.waitFor()
-
-                Log.i(TAG, "Shizuku Freeform command exit=$exitCode output=$output")
-                runOnUiThread {
-                    if (exitCode == 0) {
-                        if (onComplete != null) onComplete() else showToast("Запуск AdReverse в Freeform выполнен")
-                    } else {
-                        showToast("Не удалось запустить Freeform: $output")
-                    }
-                }
-            } catch (e: Exception) {
-                Log.e(TAG, "Ошибка запуска Freeform через Shizuku", e)
-                runOnUiThread {
-                    showToast("Ошибка Shizuku: ${e.message ?: "неизвестная ошибка"}")
-                }
-            }
-        }.start()
-    }
-
-}HEIGHT" 2>&1 || echo TASK_RESIZE_FAILED
-                    else
-                        echo MAIN_TASK_NOT_FOUND
-                    fi
-                    exit 0
+                    am start --windowingMode 5 --activity-reorder-to-front -n com.pavloffmedev.dcn/com.adcoin.client.MainActivity 2>&1
                 """.trimIndent()
                 val process = Shizuku.newProcess(arrayOf("sh", "-c", command), null, null)
                 val output = process.inputStream.bufferedReader().use { it.readText() }
