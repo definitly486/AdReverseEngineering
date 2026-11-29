@@ -82,11 +82,22 @@ class AdCoinViewModel(application: Application) : AndroidViewModel(application) 
     init {
         if (_state.value.infiniteMode && _state.value.tokenPresent) {
             // Restore only the user-visible session. MAX ad playback itself is Activity-bound.
-            if (lastConfirmedRewardAt <= 0L) {
-                lastConfirmedRewardAt = System.currentTimeMillis()
+            val now = System.currentTimeMillis()
+            val elapsedSinceCredit = now - lastConfirmedRewardAt
+            if (lastConfirmedRewardAt <= 0L || elapsedSinceCredit >= INFINITE_REWARD_TIMEOUT_MS) {
+                lastConfirmedRewardAt = now
                 backgroundPrefs.edit()
                     .putLong(BackgroundViewingService.KEY_LAST_REWARD_AT, lastConfirmedRewardAt)
                     .apply()
+
+                if (elapsedSinceCredit >= INFINITE_REWARD_TIMEOUT_MS) {
+                    _state.value = _state.value.copy(
+                        retryPending = true,
+                        recoverStalledAd = true,
+                        message = "Истёк таймаут начисления. Восстанавливаем рекламную сессию…"
+                    )
+                    Log.w("AdCoin.Reward", "Expired reward timer restored during app startup")
+                }
             }
             BackgroundViewingService.start(application)
         }
