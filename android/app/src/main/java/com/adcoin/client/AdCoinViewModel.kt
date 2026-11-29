@@ -39,7 +39,7 @@ data class ClientState(
 
 class AdCoinViewModel(application: Application) : AndroidViewModel(application) {
     private companion object {
-        const val INFINITE_REWARD_TIMEOUT_MS = 2 * 60 * 1000L
+        const val INFINITE_REWARD_TIMEOUT_MS = 90 * 1000L
     }
 
     private val store = SecureSessionStore(application)
@@ -104,7 +104,7 @@ class AdCoinViewModel(application: Application) : AndroidViewModel(application) 
                 ) {
                     Log.w(
                         "AdCoin.Reward",
-                        "No server-confirmed reward for ${elapsed}ms; stopping playback"
+                        "No server-confirmed reward for ${elapsed}ms; closing MAX ad"
                     )
                     // Keep the infinite session alive. Ask MainActivity to finish the
                     // stale MAX Activity, reload the rewarded placement and retry.
@@ -121,7 +121,7 @@ class AdCoinViewModel(application: Application) : AndroidViewModel(application) 
                         autoShowNext = false,
                         retryPending = true,
                         recoverStalledAd = true,
-                        message = "За 3 минуты AdCoin не подтвердил начисление. Закрываем зависшее рекламное окно и перезапускаем просмотр…"
+                        message = "Таймер истёк: AdCoin не подтвердил начисление за 90 секунд. Закрываем рекламное окно…"
                     )
 
                     runCatching {
