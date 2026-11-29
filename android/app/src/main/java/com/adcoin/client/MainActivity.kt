@@ -262,8 +262,8 @@ class MainActivity : ComponentActivity() {
                     SIZE=${'$'}(wm size | tail -n 1 | sed 's/.*: //')
                     WIDTH=${'$'}{SIZE%x*}
                     HEIGHT=${'$'}{SIZE#*x}
-                   RIGHT=${'$'}((WIDTH * 60 / 100))
-BOTTOM=${'$'}((HEIGHT * 30 / 100))
+                   RIGHT=${'$'}((WIDTH * 40 / 100))
+BOTTOM=${'$'}((HEIGHT * 20 / 100))
                     TASK_ID=${'$'}(dumpsys activity activities | awk '
                         /Task[{]/ {
                             taskId = ""
