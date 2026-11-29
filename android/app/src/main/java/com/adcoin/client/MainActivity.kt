@@ -704,6 +704,12 @@ private fun AdCoinApp(
 
             val activeController = controller
 
+            if (activeController?.isShowing() == true) {
+                vm.consumeAutoShowRequest()
+                Log.i(TAG, "Automatic Watch ad check: ad is already opening/showing")
+                return@LaunchedEffect
+            }
+
             if (activeController == null ||
                 !activeController.isReady()
             ) {
