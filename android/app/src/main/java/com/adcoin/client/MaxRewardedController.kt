@@ -2,6 +2,8 @@ package com.adcoin.client
 
 import android.app.Activity
 import android.util.Log
+import android.os.Handler
+import android.os.Looper
 import com.applovin.mediation.MaxAd
 import com.applovin.mediation.MaxError
 import com.applovin.mediation.MaxReward
@@ -23,6 +25,17 @@ class MaxRewardedController(
 
     private val rewardedAd: MaxRewardedAd = MaxRewardedAd.getInstance(adUnitId, activity)
     private val isShowing = AtomicBoolean(false)
+    private val retryHandler = Handler(Looper.getMainLooper())
+    private var loadRetryAttempt = 0
+    private var retryScheduled = false
+
+    private val loadRetryRunnable = Runnable {
+        retryScheduled = false
+        if (!rewardedAd.isReady) {
+            Log.i("AdCoin.MaxRewarded", "Retrying ad load (attempt ${loadRetryAttempt + 1})")
+            rewardedAd.loadAd()
+        }
+    }
 
     init {
         rewardedAd.setListener(this)
@@ -30,9 +43,36 @@ class MaxRewardedController(
     }
 
     fun load() {
-        if (!rewardedAd.isReady) {
-            rewardedAd.loadAd()
+        if (rewardedAd.isReady) {
+            cancelLoadRetry()
+            return
         }
+        if (!retryScheduled) rewardedAd.loadAd()
+    }
+
+    private fun scheduleLoadRetry(reason: String) {
+        if (rewardedAd.isReady || retryScheduled) return
+        loadRetryAttempt++
+        val delayMs = when (loadRetryAttempt) {
+            1 -> 2_000L
+            2 -> 5_000L
+            3 -> 10_000L
+            4 -> 20_000L
+            else -> 30_000L
+        }
+        retryScheduled = true
+        Log.w(
+            "AdCoin.MaxRewarded",
+            "Scheduling ad load retry in ${delayMs}ms; reason=$reason attempt=$loadRetryAttempt"
+        )
+        retryHandler.removeCallbacks(loadRetryRunnable)
+        retryHandler.postDelayed(loadRetryRunnable, delayMs)
+    }
+
+    private fun cancelLoadRetry() {
+        retryHandler.removeCallbacks(loadRetryRunnable)
+        retryScheduled = false
+        loadRetryAttempt = 0
     }
 
     fun isReady(): Boolean = rewardedAd.isReady
@@ -188,12 +228,14 @@ class MaxRewardedController(
 
     override fun onAdLoaded(ad: MaxAd) {
         Log.i("AdCoin.MaxRewarded", "Ad loaded")
+        cancelLoadRetry()
         onAdLoaded()
     }
 
     override fun onAdLoadFailed(adUnitId: String, error: MaxError) {
         Log.e("AdCoin.MaxRewarded", "Ad load failed: ${error.message}")
         isShowing.set(false)
+        scheduleLoadRetry(error.message)
     }
 
     override fun onAdDisplayed(ad: MaxAd) {
@@ -206,6 +248,7 @@ class MaxRewardedController(
         isShowing.set(false)
         autoCloser?.stop() // Исправлено: было disarm()
         onAdHidden()
+        scheduleLoadRetry("ad display failed: ${error.message}")
     }
 
     override fun onAdHidden(ad: MaxAd) {
@@ -213,7 +256,7 @@ class MaxRewardedController(
         isShowing.set(false)
         autoCloser?.stop() // Исправлено: было disarm()
         onAdHidden()
-        rewardedAd.loadAd()
+        load()
     }
 
     override fun onAdClicked(ad: MaxAd) {
