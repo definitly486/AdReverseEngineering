@@ -365,7 +365,6 @@ class AdCoinViewModel(application: Application) : AndroidViewModel(application) 
             // Query immediately, then allow the AdCoin backend time to process
             // its MAX server-side reward callback. Never manufacture a balance.
             for (attempt in 0 until 12) {
-                if (attempt > 0) delay(5_000)
                 val result = runCatching { api.wallet() }.getOrNull()
                 if (result != null) {
                     lastRefreshSucceeded = true
@@ -386,8 +385,17 @@ class AdCoinViewModel(application: Application) : AndroidViewModel(application) 
                         break
                     }
                 } else {
-                    Log.w("AdCoin.Reward", "AdCoin wallet refresh failed (attempt ${attempt + 1}/12)")
+                    Log.w(
+                        "AdCoin.Reward",
+                        "AdCoin wallet refresh failed (attempt ${attempt + 1}/12); " +
+                            "stopping balance polling so the ad button is not blocked by a network outage"
+                    )
+                    // A transport/API failure cannot become a credit confirmation.
+                    // Stop immediately; MAX loading/retry is handled independently.
+                    break
                 }
+                // Wait only when AdCoin is reachable but has not posted the reward yet.
+                if (!credited && attempt < 11) delay(5_000)
             }
 
             if (credited) {
