@@ -1075,7 +1075,7 @@ private fun LoginScreen(vm: AdCoinViewModel) {
         }
     }
 }}TASK_ID" ]; then
-                        if ! am task resize "${'
+                        am task resize "${'
                 """.trimIndent()
                 val process = Shizuku.newProcess(arrayOf("sh", "-c", command), null, null)
                 val output = process.inputStream.bufferedReader().use { it.readText() }
@@ -3175,11 +3175,9 @@ private fun LoginScreen(vm: AdCoinViewModel) {
             )
         }
     }
-}}HEIGHT" 2>&1; then
-                            echo "TASK_RESIZE_FAILED (Freeform launch already requested)"
-                        fi
+}}HEIGHT" 2>&1 || echo "TASK_RESIZE_FAILED"
                     else
-                        echo "MAIN_TASK_NOT_FOUND (Freeform launch already requested)"
+                        echo "MAIN_TASK_NOT_FOUND"
                     fi
                     exit 0
                 """.trimIndent()
