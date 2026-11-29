@@ -68,7 +68,6 @@
         <activity
             android:name=".TimerActivity"
             android:exported="true"
-            android:launchMode="singleTask"
             android:taskAffinity="com.pavloffmedev.dcn.timer"
             android:resizeableActivity="true">
             <layout
@@ -81,7 +80,6 @@
         <activity
             android:name=".StatsActivity"
             android:exported="true"
-            android:launchMode="singleTask"
             android:taskAffinity="com.pavloffmedev.dcn.stats"
             android:resizeableActivity="true">
             <layout
@@ -95,7 +93,6 @@
         <activity
             android:name="com.applovin.adview.AppLovinFullscreenActivity"
             android:taskAffinity="com.pavloffmedev.dcn.ads"
-            android:launchMode="singleTask"
             android:resizeableActivity="true">
             <layout
                 android:defaultWidth="280dp"
@@ -106,7 +103,6 @@
         <activity
             android:name="com.applovin.adview.AppLovinFullscreenImmersiveActivity"
             android:taskAffinity="com.pavloffmedev.dcn.ads"
-            android:launchMode="singleTask"
             android:resizeableActivity="true">
             <layout
                 android:defaultWidth="280dp"
