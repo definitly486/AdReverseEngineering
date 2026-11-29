@@ -91,9 +91,11 @@
                 android:minHeight="80dp" />
         </activity>
 
-        <!-- Keep MAX ads in the caller's task so they inherit its Freeform window mode. -->
+        <!-- Keep MAX fullscreen activities in a task separate from MainActivity. -->
         <activity
             android:name="com.applovin.adview.AppLovinFullscreenActivity"
+            android:taskAffinity="com.pavloffmedev.dcn.ads"
+            android:launchMode="singleTask"
             android:resizeableActivity="true">
             <layout
                 android:defaultWidth="280dp"
@@ -103,6 +105,8 @@
         </activity>
         <activity
             android:name="com.applovin.adview.AppLovinFullscreenImmersiveActivity"
+            android:taskAffinity="com.pavloffmedev.dcn.ads"
+            android:launchMode="singleTask"
             android:resizeableActivity="true">
             <layout
                 android:defaultWidth="280dp"
