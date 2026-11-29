@@ -119,17 +119,14 @@ class AdCloseAccessibilityService : AccessibilityService() {
             }
             val overlayBounds = findOverlayWindowBounds(expectedPackage, adWindow)
             if (overlayBounds != null && !adWindow.isEmpty) {
-                val tapX = adWindow.centerX()
-                val tapY = adWindow.centerY()
-                Log.i(TAG, "AD_OVERLAY_WINDOW detected bounds=$overlayBounds adWindow=$adWindow tap=($tapX,$tapY)")
-                dispatchTap(tapX.toFloat(), tapY.toFloat())
-                prefs.edit()
-                    .putLong(AdAutoCloser.KEY_LAST_CLICK, now)
-                    .putString(
-                        AdAutoCloser.KEY_LAST_RESULT,
-                        "type=AD_OVERLAY_WINDOW_CENTER tap=($tapX,$tapY) adWindow=$adWindow overlay=$overlayBounds"
-                    )
-                    .apply()
+                val tapPoint = findUncoveredAdTapPoint(expectedPackage, adWindow)
+                if (tapPoint != null) {
+                    val (tapX, tapY) = tapPoint
+                    Log.i(TAG, "AD_OVERLAY_WINDOW detected bounds=$overlayBounds adWindow=$adWindow safeTap=($tapX,$tapY)")
+                    dispatchTap(tapX.toFloat(), tapY.toFloat(), "AD_OVERLAY_SAFE_POINT")
+                } else {
+                    Log.w(TAG, "AD_OVERLAY_BLOCKS_AD: no uncovered point inside ad window=$adWindow overlay=$overlayBounds")
+                }
                 return
             }
         }
@@ -208,19 +205,17 @@ class AdCloseAccessibilityService : AccessibilityService() {
                     lastKnownAdPackage = adPackage
                     val remaining = (nextCenterTapAt - SystemClock.elapsedRealtime())
                         .coerceAtLeast(0L)
-                    updateCenterTapOverlay(remaining)
-                    if (remaining == 0L) {
-                        val x = bounds.centerX()
-                        val y = bounds.centerY()
-                        Log.i(TAG, "PERIODIC_CENTER_TAP bounds=$bounds point=($x,$y)")
+                    val tapPoint = if (remaining == 0L) {
+                        findUncoveredAdTapPoint(adPackage, bounds)
+                    } else null
+                    updateCenterTapOverlay(
+                        if (remaining == 0L && tapPoint == null) null else remaining,
+                        blocked = remaining == 0L && tapPoint == null
+                    )
+                    if (remaining == 0L && tapPoint != null) {
+                        val (x, y) = tapPoint
+                        Log.i(TAG, "PERIODIC_CENTER_TAP bounds=$bounds safePoint=($x,$y)")
                         dispatchTap(x.toFloat(), y.toFloat(), "PERIODIC_CENTER")
-                        prefs.edit()
-                            .putLong(AdAutoCloser.KEY_LAST_CLICK, SystemClock.elapsedRealtime())
-                            .putString(
-                                AdAutoCloser.KEY_LAST_RESULT,
-                                "type=PERIODIC_CENTER tap=($x,$y) bounds=$bounds"
-                            )
-                            .apply()
                         nextCenterTapAt = SystemClock.elapsedRealtime() + CENTER_TAP_INTERVAL_MS
                     }
                 } else {
@@ -246,8 +241,65 @@ class AdCloseAccessibilityService : AccessibilityService() {
         }.onFailure { Log.w(TAG, "cannot refresh ad window bounds", it) }.getOrNull()
     }
 
-    private fun updateCenterTapOverlay(remainingMs: Long?) {
+    /**
+     * Finds the point inside the ad window closest to its center that is not
+     * covered by another accessibility window. A gesture cannot be routed
+     * through a system chooser, so never report a tap at a covered coordinate.
+     */
+    private fun findUncoveredAdTapPoint(adPackage: String?, adBounds: Rect): Pair<Int, Int>? {
+        if (adPackage.isNullOrBlank() || adBounds.isEmpty) return null
+
+        val blockers = runCatching {
+            windows.mapNotNull { window ->
+                val rootPackage = window.root?.packageName?.toString()
+                if (rootPackage == adPackage || rootPackage == packageName) return@mapNotNull null
+                val bounds = Rect()
+                window.getBoundsInScreen(bounds)
+                if (bounds.isEmpty || !bounds.intersect(adBounds)) null else bounds
+            }
+        }.onFailure { Log.w(TAG, "cannot inspect blocking windows", it) }.getOrDefault(emptyList())
+
+        val centerX = adBounds.centerX()
+        val centerY = adBounds.centerY()
+        fun isFree(x: Int, y: Int): Boolean =
+            x in adBounds.left + 2..adBounds.right - 2 &&
+                y in adBounds.top + 2..adBounds.bottom - 2 &&
+                blockers.none { it.contains(x, y) }
+
+        if (isFree(centerX, centerY)) return centerX to centerY
+
+        // Search inward from the center. The nearest available grid point wins.
+        val insetX = (adBounds.width() * 0.08f).toInt().coerceAtLeast(8)
+        val insetY = (adBounds.height() * 0.08f).toInt().coerceAtLeast(8)
+        val left = adBounds.left + insetX
+        val right = adBounds.right - insetX
+        val top = adBounds.top + insetY
+        val bottom = adBounds.bottom - insetY
+        if (left >= right || top >= bottom) return null
+
+        var best: Pair<Int, Int>? = null
+        var bestDistance = Long.MAX_VALUE
+        for (row in 0..12) {
+            val y = top + (bottom - top) * row / 12
+            for (column in 0..12) {
+                val x = left + (right - left) * column / 12
+                if (!isFree(x, y)) continue
+                val dx = (x - centerX).toLong()
+                val dy = (y - centerY).toLong()
+                val distance = dx * dx + dy * dy
+                if (distance < bestDistance) {
+                    bestDistance = distance
+                    best = x to y
+                }
+            }
+        }
+        Log.i(TAG, "AD_SAFE_TAP_POINT center=($centerX,$centerY) result=$best blockers=${blockers.size}")
+        return best
+    }
+
+    private fun updateCenterTapOverlay(remainingMs: Long?, blocked: Boolean = false) {
         val label = when {
+            blocked -> "Системное окно перекрывает рекламу"
             remainingMs == null -> "Реклама: окно не найдено"
             else -> "Тап по центру через ${((remainingMs + 999L) / 1000L).toInt()} с"
         }
