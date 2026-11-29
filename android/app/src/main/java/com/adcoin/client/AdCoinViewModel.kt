@@ -323,6 +323,8 @@ class AdCoinViewModel(application: Application) : AndroidViewModel(application) 
             adHidden = true,
             manualClosePaused = manuallyClosed,
             autoShowNext = if (manuallyClosed) false else _state.value.autoShowNext,
+            retryPending = if (manuallyClosed) false else _state.value.retryPending,
+            recoverStalledAd = if (manuallyClosed) false else _state.value.recoverStalledAd,
             message = if (manuallyClosed) {
                 "Рекламное окно закрыто вручную. Автозапуск остановлен; нажмите «Смотреть рекламу», чтобы продолжить."
             } else _state.value.message
