@@ -687,46 +687,45 @@ private fun AdCoinApp(
         }
     }
 
+    // Автоматически нажимаем основную кнопку «Смотреть рекламу»,
+    // когда MAX готов, Activity на переднем плане и проверка награды завершена.
+    // Это работает и вне бесконечного режима; повторный показ блокируется
+    // состоянием контроллера, пока реклама открывается или проигрывается.
     LaunchedEffect(
-        state.autoShowNext,
-        state.infiniteMode,
         state.adReady,
+        state.checkingReward,
+        state.tokenPresent,
         isActivityResumed,
         controller
     ) {
-        if (state.autoShowNext && state.infiniteMode) {
-            if (!isActivityResumed) {
-                vm.setMessage(
-                    "Награда подтверждена. Вернитесь в приложение."
-                )
-                return@LaunchedEffect
-            }
+        val activeController = controller
+        val watchButtonAvailable =
+            state.tokenPresent &&
+            state.adReady &&
+            !state.checkingReward &&
+            isActivityResumed &&
+            activeController != null &&
+            activeController.isReady()
 
-            val activeController = controller
+        if (!watchButtonAvailable) return@LaunchedEffect
 
-            if (activeController?.isShowing() == true) {
-                vm.consumeAutoShowRequest()
-                Log.i(TAG, "Automatic Watch ad check: ad is already opening/showing")
-                return@LaunchedEffect
-            }
+        if (activeController!!.isShowing()) {
+            Log.i(TAG, "Automatic Watch ad check: ad is already opening/showing")
+            if (state.autoShowNext) vm.consumeAutoShowRequest()
+            return@LaunchedEffect
+        }
 
-            if (activeController == null ||
-                !activeController.isReady()
-            ) {
-                vm.setMessage("Ожидание готовности рекламного SDK...")
-                return@LaunchedEffect
-            }
+        if (state.autoShowNext) vm.consumeAutoShowRequest()
 
-            vm.consumeAutoShowRequest()
+        Log.i(TAG, "Watch ad button became available; starting MAX automatically")
+        // Не переводим MainActivity в PiP перед показом рекламы:
+        // PiP перекрывает рекламное Activity и перехватывает нажатия.
+        val shown = activeController.show()
 
-            // Не переводим MainActivity в PiP перед показом рекламы:
-            // PiP перекрывает рекламное Activity и перехватывает нажатия.
-            val shown = activeController.show()
-
-            if (!shown) {
-                vm.setMessage(
-                    "Следующий ролик пока не готов. Ожидание MAX."
-                )
+        if (!shown) {
+            Log.w(TAG, "Automatic Watch ad press failed; MAX is not ready or already showing")
+            if (state.infiniteMode) {
+                vm.setMessage("Следующий ролик пока не готов. Ожидание MAX.")
             }
         }
     }
