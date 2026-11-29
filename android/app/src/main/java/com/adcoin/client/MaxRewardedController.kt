@@ -10,6 +10,8 @@ import com.applovin.mediation.ads.MaxRewardedAd
 import java.io.File
 import java.util.ArrayDeque
 import java.util.concurrent.atomic.AtomicBoolean
+import android.os.Handler
+import android.os.Looper
 
 class MaxRewardedController(
     private val activity: Activity,
@@ -23,16 +25,41 @@ class MaxRewardedController(
 
     private val rewardedAd: MaxRewardedAd = MaxRewardedAd.getInstance(adUnitId, activity)
     private val isShowing = AtomicBoolean(false)
+    private val loadInFlight = AtomicBoolean(false)
+    private val recovering = AtomicBoolean(false)
+    private val main = Handler(Looper.getMainLooper())
+    private var loadRetryAttempt = 0
+    private var loadRetry: Runnable? = null
 
     init {
         rewardedAd.setListener(this)
-        rewardedAd.loadAd()
+        requestLoad()
     }
 
     fun load() {
-        if (!rewardedAd.isReady) {
-            rewardedAd.loadAd()
+        main.post { requestLoad() }
+    }
+
+    private fun requestLoad() {
+        if (rewardedAd.isReady) {
+            loadInFlight.set(false)
+            return
         }
+        if (!loadInFlight.compareAndSet(false, true)) {
+            Log.d("AdCoin.MaxRewarded", "Load already in progress; skip duplicate request")
+            return
+        }
+        Log.i("AdCoin.MaxRewarded", "Requesting rewarded ad load")
+        rewardedAd.loadAd()
+    }
+
+    private fun scheduleLoadRetry(reason: String) {
+        loadRetry?.let(main::removeCallbacks)
+        loadRetryAttempt = (loadRetryAttempt + 1).coerceAtMost(5)
+        val delayMs = longArrayOf(2_000L, 4_000L, 8_000L, 15_000L, 30_000L)[loadRetryAttempt - 1]
+        Log.w("AdCoin.MaxRewarded", "Retry ad load in ${delayMs}ms: $reason")
+        loadRetry = Runnable { requestLoad() }
+        main.postDelayed(loadRetry!!, delayMs)
     }
 
     fun isReady(): Boolean = rewardedAd.isReady
@@ -42,12 +69,33 @@ class MaxRewardedController(
      * server-confirmed AdCoin reward. Finish only that ad Activity, then reload.
      */
     fun recoverAfterTimeout() {
+        if (!recovering.compareAndSet(false, true)) {
+            Log.w("AdCoin.MaxRewarded", "Recovery already in progress; ignore duplicate request")
+            return
+        }
         Log.w("AdCoin.MaxRewarded", "Recovering stalled MAX ad after reward timeout")
         isShowing.set(false)
-        autoCloser?.forceCloseAdActivity()
-        android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({
-            load()
-        }, 700L)
+        loadRetry?.let(main::removeCallbacks)
+        loadRetry = null
+        loadInFlight.set(false)
+
+        val reload = {
+            main.postDelayed({
+                if (rewardedAd.isReady) {
+                    recovering.set(false)
+                    Log.i("AdCoin.MaxRewarded", "Rewarded ad already ready after Activity close")
+                    onAdLoaded()
+                } else {
+                    requestLoad()
+                }
+            }, 900L)
+        }
+
+        if (autoCloser != null) {
+            autoCloser.forceCloseAdActivity(reload)
+        } else {
+            reload()
+        }
     }
 
     /**
@@ -177,9 +225,8 @@ class MaxRewardedController(
     }
 
     fun show(): Boolean {
-        if (rewardedAd.isReady) {
-            isShowing.set(true)
-            autoCloser?.startWatchingForClose() // Исправлено: было arm()
+        if (rewardedAd.isReady && isShowing.compareAndSet(false, true)) {
+            autoCloser?.startWatchingForClose()
             rewardedAd.showAd()
             return true
         }
@@ -188,12 +235,17 @@ class MaxRewardedController(
 
     override fun onAdLoaded(ad: MaxAd) {
         Log.i("AdCoin.MaxRewarded", "Ad loaded")
+        loadInFlight.set(false)
+        loadRetryAttempt = 0
+        recovering.set(false)
         onAdLoaded()
     }
 
     override fun onAdLoadFailed(adUnitId: String, error: MaxError) {
         Log.e("AdCoin.MaxRewarded", "Ad load failed: ${error.message}")
+        loadInFlight.set(false)
         isShowing.set(false)
+        scheduleLoadRetry(error.message ?: "unknown load error")
     }
 
     override fun onAdDisplayed(ad: MaxAd) {
@@ -211,9 +263,9 @@ class MaxRewardedController(
     override fun onAdHidden(ad: MaxAd) {
         Log.i("AdCoin.MaxRewarded", "Ad hidden")
         isShowing.set(false)
-        autoCloser?.stop() // Исправлено: было disarm()
+        autoCloser?.stop()
         onAdHidden()
-        rewardedAd.loadAd()
+        requestLoad()
     }
 
     override fun onAdClicked(ad: MaxAd) {
