@@ -30,6 +30,7 @@ class AdCloseAccessibilityService : AccessibilityService() {
     private var lastTreeDumpAt = 0L
     private var armedAt = 0L
     private var lastVisualScanAt = 0L
+    private var lastWindowDiagAt = 0L
     private val mainHandler = Handler(Looper.getMainLooper())
 
     override fun onServiceConnected() {
@@ -317,13 +318,27 @@ class AdCloseAccessibilityService : AccessibilityService() {
         return runCatching {
             windows.asSequence()
                 .mapNotNull { window ->
-                    val root = window.root ?: return@mapNotNull null
-                    if (!root.isVisibleToUser ||
-                        root.packageName?.toString() == adPackage ||
-                        root.packageName?.toString() == packageName
-                    ) return@mapNotNull null
+                    val root = window.root
+                    val rootPackage = root?.packageName?.toString()
+                    val bounds = Rect()
+                    // Use the actual window frame, not the accessibility root's
+                    // content bounds: dialogs often expose a smaller/empty root.
+                    window.getBoundsInScreen(bounds)
 
-                    val bounds = Rect().also(root::getBoundsInScreen)
+                    val now = SystemClock.elapsedRealtime()
+                    if (now - lastWindowDiagAt >= 1500L) {
+                        Log.i(
+                            TAG,
+                            "WINDOW_DIAG type=${window.type} active=${window.isActive} " +
+                                "focused=${window.isFocused} package=$rootPackage " +
+                                "visible=${root?.isVisibleToUser} bounds=$bounds"
+                        )
+                        lastWindowDiagAt = now
+                    }
+
+                    if (rootPackage == adPackage || rootPackage == packageName) {
+                        return@mapNotNull null
+                    }
                     if (bounds.isEmpty) return@mapNotNull null
 
                     val intersection = Rect(bounds)
@@ -332,13 +347,18 @@ class AdCloseAccessibilityService : AccessibilityService() {
                     val overlayArea = intersection.width().toLong() * intersection.height().toLong()
                     val widthRatio = intersection.width().toFloat() / adWindow.width().coerceAtLeast(1)
                     val heightRatio = intersection.height().toFloat() / adWindow.height().coerceAtLeast(1)
-                    // Ignore status/navigation bars and near-fullscreen windows.
-                    if (overlayArea < adArea * 0.03 ||
-                        overlayArea > adArea * 0.90 ||
-                        widthRatio < 0.25f ||
-                        heightRatio < 0.12f
+                    // Be permissive: system chooser/dialog windows can be relatively small.
+                    if (overlayArea < adArea * 0.01 ||
+                        overlayArea > adArea * 0.98 ||
+                        widthRatio < 0.12f ||
+                        heightRatio < 0.06f
                     ) return@mapNotNull null
 
+                    Log.i(
+                        TAG,
+                        "OVERLAY_CANDIDATE package=$rootPackage type=${window.type} " +
+                            "window=$bounds intersection=$intersection ad=$adWindow"
+                    )
                     intersection
                 }
                 .maxByOrNull { it.width().toLong() * it.height().toLong() }
