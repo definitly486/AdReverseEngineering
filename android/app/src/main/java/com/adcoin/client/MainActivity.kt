@@ -591,6 +591,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onDestroy() {
         Shizuku.removeRequestPermissionResultListener(shizukuPermissionListener)
+        controllerState.value?.dispose()
         controllerState.value = null
         adCoinViewModel = null
         super.onDestroy()
