@@ -34,7 +34,8 @@ data class ClientState(
     val rewardVerifiedForAd: Boolean = false,
     val autoShowNext: Boolean = false,
     val retryPending: Boolean = false,
-    val recoverStalledAd: Boolean = false
+    val recoverStalledAd: Boolean = false,
+    val manualClosePaused: Boolean = false
 )
 
 class AdCoinViewModel(application: Application) : AndroidViewModel(application) {
@@ -107,7 +108,7 @@ class AdCoinViewModel(application: Application) : AndroidViewModel(application) 
         viewModelScope.launch {
             while (true) {
                 delay(1_000)
-                if (!_state.value.infiniteMode) continue
+                if (!_state.value.infiniteMode || _state.value.manualClosePaused) continue
 
                 val elapsed = System.currentTimeMillis() - lastConfirmedRewardAt
                 if (lastConfirmedRewardAt > 0L &&
@@ -269,6 +270,7 @@ class AdCoinViewModel(application: Application) : AndroidViewModel(application) 
             autoShowNext = false,
             retryPending = false,
             recoverStalledAd = false,
+            manualClosePaused = false,
             adHidden = false,
             rewardVerifiedForAd = false,
             message = "Бесконечный просмотр включён. Нажмите «Смотреть первое видео», чтобы начать."
@@ -311,18 +313,26 @@ class AdCoinViewModel(application: Application) : AndroidViewModel(application) 
         // server-confirmed AdCoin credit (or session start), not impression start.
         _state.value = _state.value.copy(
             adReady = false, adHidden = false,
-            rewardVerifiedForAd = false, autoShowNext = false
+            rewardVerifiedForAd = false, autoShowNext = false,
+            manualClosePaused = false
         )
     }
 
-    fun onMaxAdHidden() {
-        _state.value = _state.value.copy(adHidden = true)
-        maybeScheduleNextAd()
+    fun onMaxAdHidden(manuallyClosed: Boolean = false) {
+        _state.value = _state.value.copy(
+            adHidden = true,
+            manualClosePaused = manuallyClosed,
+            autoShowNext = if (manuallyClosed) false else _state.value.autoShowNext,
+            message = if (manuallyClosed) {
+                "Рекламное окно закрыто вручную. Автозапуск остановлен; нажмите «Смотреть рекламу», чтобы продолжить."
+            } else _state.value.message
+        )
+        if (!manuallyClosed) maybeScheduleNextAd()
     }
 
     private fun maybeScheduleNextAd() {
         val s = _state.value
-        if (s.infiniteMode && s.adHidden && s.adReady &&
+        if (s.infiniteMode && !s.manualClosePaused && s.adHidden && s.adReady &&
             s.rewardVerifiedForAd && !s.rewardInFlight && !s.checkingReward &&
             !s.autoShowNext
         ) {
