@@ -38,6 +38,7 @@ class AdCloseAccessibilityService : AccessibilityService() {
     private val mainHandler = Handler(Looper.getMainLooper())
     private var centerTapRunnable: Runnable? = null
     private var centerTapOverlay: TextView? = null
+    private var tapMarkerOverlay: TextView? = null
     private var centerTapWindowManager: WindowManager? = null
     private var nextCenterTapAt = 0L
     private var lastKnownAdBounds = Rect()
@@ -281,6 +282,56 @@ class AdCloseAccessibilityService : AccessibilityService() {
         }
     }
 
+    /** Briefly draws a visible target exactly where the gesture completed. */
+    private fun showTapMarker(x: Int, y: Int) {
+        runOnMain {
+            val manager = centerTapWindowManager
+                ?: getSystemService(WINDOW_SERVICE) as WindowManager
+            centerTapWindowManager = manager
+
+            val marker = tapMarkerOverlay ?: TextView(this).apply {
+                text = "⊙"
+                textSize = 42f
+                setTextColor(Color.YELLOW)
+                setShadowLayer(8f, 0f, 0f, Color.BLACK)
+                gravity = Gravity.CENTER
+                tapMarkerOverlay = this
+            }
+            val density = resources.displayMetrics.density
+            val size = (48f * density).toInt()
+            val params = WindowManager.LayoutParams(
+                size,
+                size,
+                WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
+                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                    WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
+                    WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+                PixelFormat.TRANSLUCENT
+            ).apply {
+                gravity = Gravity.TOP or Gravity.LEFT
+                this.x = x - size / 2
+                this.y = y - size / 2
+            }
+
+            runCatching {
+                if (marker.parent == null) manager.addView(marker, params)
+                else manager.updateViewLayout(marker, params)
+            }.onFailure { Log.w(TAG, "cannot display tap marker", it) }
+
+            mainHandler.removeCallbacks(removeTapMarkerRunnable)
+            mainHandler.postDelayed(removeTapMarkerRunnable, TAP_MARKER_DURATION_MS)
+        }
+    }
+
+    private val removeTapMarkerRunnable = Runnable {
+        val marker = tapMarkerOverlay
+        if (marker != null) {
+            runCatching { centerTapWindowManager?.removeView(marker) }
+                .onFailure { Log.w(TAG, "cannot remove tap marker", it) }
+            tapMarkerOverlay = null
+        }
+    }
+
     private fun runOnMain(action: () -> Unit) {
         if (Looper.myLooper() == Looper.getMainLooper()) action()
         else mainHandler.post(action)
@@ -289,7 +340,14 @@ class AdCloseAccessibilityService : AccessibilityService() {
     private fun stopCenterTapTimer() {
         centerTapRunnable?.let(mainHandler::removeCallbacks)
         centerTapRunnable = null
+        mainHandler.removeCallbacks(removeTapMarkerRunnable)
         runOnMain {
+            val marker = tapMarkerOverlay
+            if (marker != null) {
+                runCatching { centerTapWindowManager?.removeView(marker) }
+                    .onFailure { Log.w(TAG, "cannot remove tap marker", it) }
+            }
+            tapMarkerOverlay = null
             val view = centerTapOverlay
             if (view != null) {
                 runCatching { centerTapWindowManager?.removeView(view) }
@@ -425,6 +483,7 @@ class AdCloseAccessibilityService : AccessibilityService() {
                     .putLong(AdAutoCloser.KEY_LAST_CLICK, now)
                     .putString(AdAutoCloser.KEY_LAST_RESULT, "type=$reason x=$x y=$y dispatched=true")
                     .apply()
+                showTapMarker(x.toInt(), y.toInt())
                 Log.i(TAG, "$reason tap completed at ($x,$y)")
             }
 
@@ -744,6 +803,7 @@ class AdCloseAccessibilityService : AccessibilityService() {
         private const val AGGRESSIVE_AFTER_MS = 12_000L
         private const val CENTER_TAP_INTERVAL_MS = 10_000L
         private const val CENTER_TICK_MS = 250L
+        private const val TAP_MARKER_DURATION_MS = 900L
         private const val KEY_ARMED_AT = "armed_at"
 
         private val INSTALL_WORDS = listOf(
