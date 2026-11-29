@@ -247,19 +247,19 @@ class MainActivity : ComponentActivity() {
                 val command = """
                     settings put global enable_freeform_support 1
                     settings put global force_resizable_activities 1
-                    SIZE=$(wm size | tail -n 1 | sed 's/.*: //')
-                    WIDTH=${'$'}{SIZE%x*}
-                    HEIGHT=${'$'}{SIZE#*x}
-                    RIGHT=$((WIDTH / 2))
-                    BOTTOM=$((HEIGHT * 9 / 10))
+                    SIZE=${'(wm size | tail -n 1 | sed 's/.*: //')
+                    WIDTH=@@DOLLAR@@{SIZE%x*}
+                    HEIGHT=@@DOLLAR@@{SIZE#*x}
+                    RIGHT=@@DOLLAR@@((WIDTH / 2))
+                    BOTTOM=@@DOLLAR@@((HEIGHT * 9 / 10))
                     TASK_ID=""
                     ATTEMPT=0
-                    while [ "${'$'}ATTEMPT" -lt 20 ]; do
-                        TASK_ID=$(dumpsys activity activities | awk '
+                    while [ "@@DOLLAR@@ATTEMPT" -lt 20 ]; do
+                        TASK_ID=@@DOLLAR@@(dumpsys activity activities | awk '
                             /Task[{]/ {
                                 taskId = ""
-                                if (match($0, /#[0-9]+/)) {
-                                    taskId = substr($0, RSTART + 1, RLENGTH - 1)
+                                if (match(@@DOLLAR@@0, /#[0-9]+/)) {
+                                    taskId = substr(@@DOLLAR@@0, RSTART + 1, RLENGTH - 1)
                                 }
                             }
                             /AppLovinFullscreen(Activity|ImmersiveActivity)/ && taskId != "" {
@@ -267,14 +267,14 @@ class MainActivity : ComponentActivity() {
                                 exit
                             }
                         ')
-                        if [ -n "${'$'}TASK_ID" ]; then
-                            am task resize "${'$'}TASK_ID" "0,0,${'$'}RIGHT,${'$'}BOTTOM"
-                            echo "MAX_FREEFORM attempt=${'$'}ATTEMPT task=${'$'}TASK_ID"
+                        if [ -n "@@DOLLAR@@TASK_ID" ]; then
+                            am task resize "@@DOLLAR@@TASK_ID" "0,0,@@DOLLAR@@RIGHT,@@DOLLAR@@BOTTOM"
+                            echo "MAX_FREEFORM attempt=@@DOLLAR@@ATTEMPT task=@@DOLLAR@@TASK_ID"
                         fi
-                        ATTEMPT=$((ATTEMPT + 1))
+                        ATTEMPT=@@DOLLAR@@((ATTEMPT + 1))
                         sleep 0.25
                     done
-                    if [ -z "${'$'}TASK_ID" ]; then
+                    if [ -z "@@DOLLAR@@TASK_ID" ]; then
                         echo "MAX_TASK_NOT_FOUND"
                         exit 2
                     fi
@@ -289,798 +289,62 @@ class MainActivity : ComponentActivity() {
             }
         }.start()
     }
-    private fun requestFreeformLaunch() {
-        if (!Shizuku.pingBinder()) {
-            showToast("Shizuku не запущен. Запустите сервер Shizuku и повторите попытку.")
-            return
-        }
 
-        try {
-            when (Shizuku.checkSelfPermission()) {
-                PackageManager.PERMISSION_GRANTED -> launchInFreeform()
-                else -> Shizuku.requestPermission(SHIZUKU_REQUEST_CODE)
-            }
-        } catch (e: Exception) {
-            Log.e(TAG, "Не удалось запросить разрешение Shizuku", e)
-            showToast("Ошибка доступа Shizuku: ${e.message ?: "неизвестная ошибка"}")
-        }
-    }
-
-    private fun requestStatsWindow() {
-        if (!Shizuku.pingBinder()) {
-            showToast("Для отдельного окна статистики нужен запущенный Shizuku")
-            return
-        }
-        try {
-            when (Shizuku.checkSelfPermission()) {
-                PackageManager.PERMISSION_GRANTED -> launchStatsInFreeform()
-                else -> Shizuku.requestPermission(SHIZUKU_STATS_REQUEST_CODE)
-            }
-        } catch (e: Exception) {
-            Log.e(TAG, "Не удалось запросить Shizuku для окна статистики", e)
-            showToast("Ошибка Shizuku: ${e.message ?: "неизвестная ошибка"}")
-        }
-    }
-
-    private fun requestTimerWindow() {
-        if (!Shizuku.pingBinder()) {
-            showToast("Для отдельного окна таймера нужен запущенный Shizuku")
-            return
-        }
-        try {
-            when (Shizuku.checkSelfPermission()) {
-                PackageManager.PERMISSION_GRANTED -> launchTimerInFreeform()
-                else -> Shizuku.requestPermission(SHIZUKU_TIMER_REQUEST_CODE)
-            }
-        } catch (e: Exception) {
-            Log.e(TAG, "Не удалось запросить Shizuku для окна таймера", e)
-            showToast("Ошибка Shizuku: ${e.message ?: "неизвестная ошибка"}")
-        }
-    }
-
-    private fun launchTimerInFreeform() {
-        Thread {
-            try {
-                if (!Shizuku.pingBinder() ||
-                    Shizuku.checkSelfPermission() != PackageManager.PERMISSION_GRANTED
-                ) {
-                    runOnUiThread { showToast("Shizuku отключён или разрешение отозвано") }
-                    return@Thread
-                }
-                val command = """
-                    settings put global enable_freeform_support 1
-                    settings put global force_resizable_activities 1
-                    SIZE=$(wm size | tail -n 1 | sed 's/.*: //')
-                    WIDTH=${'$'}{SIZE%x*}
-                    RIGHT=${'$'}((WIDTH / 2))
-                    BOTTOM=190
-                    am start --windowingMode 5 -f 0x10000000 -n com.pavloffmedev.dcn/com.adcoin.client.TimerActivity
-                    sleep 1
-                    TASK_ID=${'$'}(dumpsys activity activities | awk '
-                        /Task[{]/ {
-                            taskId = ""
-                            if (match(${'$'}0, /#[0-9]+/)) {
-                                taskId = substr(${'$'}0, RSTART + 1, RLENGTH - 1)
+}(wm size | tail -n 1 | sed 's/.*: //')
+                    WIDTH=${'{SIZE%x*}
+                    HEIGHT=@@DOLLAR@@{SIZE#*x}
+                    RIGHT=@@DOLLAR@@((WIDTH / 2))
+                    BOTTOM=@@DOLLAR@@((HEIGHT * 9 / 10))
+                    TASK_ID=""
+                    ATTEMPT=0
+                    while [ "@@DOLLAR@@ATTEMPT" -lt 20 ]; do
+                        TASK_ID=@@DOLLAR@@(dumpsys activity activities | awk '
+                            /Task[{]/ {
+                                taskId = ""
+                                if (match(@@DOLLAR@@0, /#[0-9]+/)) {
+                                    taskId = substr(@@DOLLAR@@0, RSTART + 1, RLENGTH - 1)
+                                }
                             }
-                        }
-                        /com[.]adcoin[.]client[.]TimerActivity/ && taskId != "" {
-                            print taskId
-                            exit
-                        }
-                    ')
-                    if [ -n "${'$'}TASK_ID" ]; then
-                        am task resize "${'$'}TASK_ID" "0,0,${'$'}RIGHT,${'$'}BOTTOM"
-                    else
-                        echo "Не удалось определить TASK_ID для TimerActivity"
-                        exit 1
-                    fi
-                """.trimIndent()
-                val process = Shizuku.newProcess(arrayOf("sh", "-c", command), null, null)
-                val output = process.inputStream.bufferedReader().use { it.readText() }
-                val exitCode = process.waitFor()
-                Log.i(TAG, "Timer Freeform command exit=$exitCode output=$output")
-                runOnUiThread {
-                    if (exitCode == 0) showToast("Окно таймера открыто")
-                    else showToast("Не удалось открыть таймер: $output")
-                }
-            } catch (e: Exception) {
-                Log.e(TAG, "Ошибка запуска окна таймера", e)
-                runOnUiThread {
-                    showToast("Ошибка окна таймера: ${e.message ?: "неизвестная ошибка"}")
-                }
-            }
-        }.start()
-    }
-
-    private fun requestLogcatWindow() {
-        if (!Shizuku.pingBinder()) {
-            showToast("Для просмотра ADB логов нужен запущенный Shizuku")
-            return
-        }
-        try {
-            when (Shizuku.checkSelfPermission()) {
-                PackageManager.PERMISSION_GRANTED -> launchLogcatInFreeform()
-                else -> Shizuku.requestPermission(SHIZUKU_LOGCAT_REQUEST_CODE)
-            }
-        } catch (e: Exception) {
-            Log.e(TAG, "Не удалось запросить Shizuku для ADB Logcat", e)
-            showToast("Ошибка Shizuku: ${e.message ?: "неизвестная ошибка"}")
-        }
-    }
-
-    private fun launchLogcatInFreeform() {
-        Thread {
-            try {
-                if (!Shizuku.pingBinder() ||
-                    Shizuku.checkSelfPermission() != PackageManager.PERMISSION_GRANTED
-                ) {
-                    runOnUiThread { showToast("Shizuku отключён или разрешение отозвано") }
-                    return@Thread
-                }
-                val command = """
-                    settings put global enable_freeform_support 1
-                    settings put global force_resizable_activities 1
-                    am start --windowingMode 5 -f 0x10000000 -n com.pavloffmedev.dcn/com.adcoin.client.LogcatActivity
-                """.trimIndent()
-                val process = Shizuku.newProcess(arrayOf("sh", "-c", command), null, null)
-                val output = process.inputStream.bufferedReader().use { it.readText() }
-                val exitCode = process.waitFor()
-                Log.i(TAG, "Logcat Freeform command exit=$exitCode output=$output")
-                runOnUiThread {
-                    if (exitCode == 0) showToast("Окно ADB Logcat открыто")
-                    else showToast("Не удалось открыть ADB Logcat: $output")
-                }
-            } catch (e: Exception) {
-                Log.e(TAG, "Ошибка запуска окна ADB Logcat", e)
-                runOnUiThread {
-                    showToast("Ошибка запуска ADB Logcat: ${e.message ?: "неизвестная ошибка"}")
-                }
-            }
-        }.start()
-    }
-
-    private fun launchStatsInFreeform() {
-        Thread {
-            try {
-                if (!Shizuku.pingBinder() ||
-                    Shizuku.checkSelfPermission() != PackageManager.PERMISSION_GRANTED
-                ) {
-                    runOnUiThread { showToast("Shizuku отключён или разрешение отозвано") }
-                    return@Thread
-                }
-                val command = """
-                    settings put global enable_freeform_support 1
-                    settings put global force_resizable_activities 1
-                    SIZE=${'$'}(wm size | tail -n 1 | sed 's/.*: //')
-                    WIDTH=${'$'}{SIZE%x*}
-                    LEFT=${'$'}((WIDTH - 400))
-                    if [ "${'$'}LEFT" -lt 0 ]; then LEFT=0; fi
-
-                    am start --windowingMode 5 -f 0x10000000 -n com.pavloffmedev.dcn/com.adcoin.client.StatsActivity
-                    sleep 1
-
-                    TASK_ID=$(dumpsys activity activities | awk '
-                        /Task[{]/ {
-                            taskId = ""
-                            if (match($0, /#[0-9]+/)) {
-                                taskId = substr($0, RSTART + 1, RLENGTH - 1)
+                            /AppLovinFullscreen(Activity|ImmersiveActivity)/ && taskId != "" {
+                                print taskId
+                                exit
                             }
-                        }
-                        /com[.]adcoin[.]client[.]StatsActivity/ && taskId != "" {
-                            print taskId
-                            exit
-                        }
-                    ')
-                    if [ -n "${'$'}TASK_ID" ]; then
-                        am task resize "${'$'}TASK_ID" "${'$'}LEFT,0,${'$'}WIDTH,260"
-                    else
-                        echo "Не удалось определить TASK_ID для StatsActivity"
-                        exit 1
-                    fi
-                """.trimIndent()
-                val process = Shizuku.newProcess(arrayOf("sh", "-c", command), null, null)
-                val output = process.inputStream.bufferedReader().use { it.readText() }
-                val exitCode = process.waitFor()
-                Log.i(TAG, "Stats Freeform command exit=$exitCode output=$output")
-                runOnUiThread {
-                    if (exitCode == 0) showToast("Окно статистики открыто")
-                    else showToast("Не удалось открыть статистику: $output")
-                }
-            } catch (e: Exception) {
-                Log.e(TAG, "Ошибка запуска окна статистики", e)
-                runOnUiThread { showToast("Ошибка окна статистики: ${e.message ?: "неизвестная ошибка"}") }
-            }
-        }.start()
-    }
-
-    private fun launchInFreeform() {
-        Thread {
-            try {
-                if (!Shizuku.pingBinder() ||
-                    Shizuku.checkSelfPermission() != PackageManager.PERMISSION_GRANTED
-                ) {
-                    runOnUiThread { showToast("Shizuku отключён или разрешение отозвано") }
-                    return@Thread
-                }
-
-                val command = """
-                    settings put global enable_freeform_support 1
-                    settings put global force_resizable_activities 1
-                    am start --windowingMode 5 --activity-reorder-to-front -n com.pavloffmedev.dcn/com.adcoin.client.MainActivity
-                    sleep 1
-                    SIZE=${'$'}(wm size | tail -n 1 | sed 's/.*: //')
-                    WIDTH=${'$'}{SIZE%x*}
-                    HEIGHT=${'$'}{SIZE#*x}
-                    LEFT=${'$'}((WIDTH / 2))
-                    TASK_ID=${'$'}(dumpsys activity activities | awk '
-                        /Task[{]/ {
-                            taskId = ""
-                            if (match(${'$'}0, /#[0-9]+/)) {
-                                taskId = substr(${'$'}0, RSTART + 1, RLENGTH - 1)
-                            }
-                        }
-                        /com[.]adcoin[.]client[.]MainActivity/ && taskId != "" {
-                            print taskId
-                            exit
-                        }
-                    ')
-                    if [ -n "${'$'}TASK_ID" ]; then
-                        am task resize "${'$'}TASK_ID" "${'$'}LEFT,0,${'$'}WIDTH,${'$'}HEIGHT"
-                    else
-                        echo "MAIN_TASK_NOT_FOUND"
+                        ')
+                        if [ -n "@@DOLLAR@@TASK_ID" ]; then
+                            am task resize "@@DOLLAR@@TASK_ID" "0,0,@@DOLLAR@@RIGHT,@@DOLLAR@@BOTTOM"
+                            echo "MAX_FREEFORM attempt=@@DOLLAR@@ATTEMPT task=@@DOLLAR@@TASK_ID"
+                        fi
+                        ATTEMPT=@@DOLLAR@@((ATTEMPT + 1))
+                        sleep 0.25
+                    done
+                    if [ -z "@@DOLLAR@@TASK_ID" ]; then
+                        echo "MAX_TASK_NOT_FOUND"
                         exit 2
                     fi
+                    dumpsys activity activities | grep -A 12 -B 2 "AppLovinFullscreen"
                 """.trimIndent()
                 val process = Shizuku.newProcess(arrayOf("sh", "-c", command), null, null)
                 val output = process.inputStream.bufferedReader().use { it.readText() }
                 val exitCode = process.waitFor()
-
-                Log.i(TAG, "Shizuku Freeform command exit=$exitCode output=$output")
-                runOnUiThread {
-                    if (exitCode == 0) {
-                        showToast("Запуск AdReverse в Freeform выполнен")
-                    } else {
-                        showToast("Не удалось запустить Freeform: $output")
-                    }
-                }
+                Log.i(TAG, "MAX Freeform enforcement exit=$exitCode output=$output")
             } catch (e: Exception) {
-                Log.e(TAG, "Ошибка запуска Freeform через Shizuku", e)
-                runOnUiThread {
-                    showToast("Ошибка Shizuku: ${e.message ?: "неизвестная ошибка"}")
-                }
+                Log.e(TAG, "Не удалось перевести MAX в Freeform-окно", e)
             }
         }.start()
     }
 
-    private fun showToast(message: String) {
-        Toast.makeText(this, message, Toast.LENGTH_LONG).show()
-    }
-
-    override fun onPause() {
-        isActivityResumed.value = false
-        super.onPause()
-    }
-
-    private fun exitAppPictureInPicture() {
-        val intent = Intent(this, MainActivity::class.java).apply {
-            addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT)
-        }
-        startActivity(intent)
-    }
-
-    private fun enterAppPictureInPicture(videoFile: File?) {
-        pipVideoFile.value = videoFile
-
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            val params = PictureInPictureParams.Builder()
-                .setAspectRatio(Rational(16, 9))
-                .build()
-            enterPictureInPictureMode(params)
-        } else {
-            enterPictureInPictureMode()
-        }
-    }
-
-    override fun onPictureInPictureModeChanged(
-        isInPictureInPictureMode: Boolean,
-        newConfig: Configuration
-    ) {
-        super.onPictureInPictureModeChanged(
-            isInPictureInPictureMode,
-            newConfig
-        )
-
-        pipMode.value = isInPictureInPictureMode
-
-        if (!isInPictureInPictureMode) {
-            pipVideoFile.value = null
-        }
-    }
-
-    override fun onDestroy() {
-        Shizuku.removeRequestPermissionResultListener(shizukuPermissionListener)
-        controllerState.value = null
-        adCoinViewModel = null
-        super.onDestroy()
-    }
-}
-
-@Composable
-private fun AdCoinApp(
-    isInPip: Boolean,
-    pipVideoFile: File?,
-    onEnterPip: (File?) -> Unit,
-    onExitPip: () -> Unit,
-    controller: MaxRewardedController?,
-    isActivityResumed: Boolean,
-    accessibilityServiceEnabled: Boolean,
-    showAccessibilityWarning: Boolean,
-    onOpenAccessibilitySettings: () -> Unit,
-    onDismissAccessibilityWarning: () -> Unit,
-    onLaunchFreeform: () -> Unit,
-    onOpenStatsWindow: () -> Unit,
-    onOpenTimerWindow: () -> Unit,
-    onOpenLogcatWindow: () -> Unit,
-    onRecoverStalledAd: () -> Unit,
-    vm: AdCoinViewModel
-) {
-    val state by vm.state.collectAsState()
-
-    if (!isInPip && showAccessibilityWarning && !accessibilityServiceEnabled) {
-        AlertDialog(
-            onDismissRequest = onDismissAccessibilityWarning,
-            title = { Text("Требуется специальное разрешение") },
-            text = {
-                Text(
-                    "Для автоматического закрытия рекламы необходимо включить " +
-                        "службу специальных возможностей AdReverse. " +
-                        "Без неё автоматическое нажатие кнопки закрытия работать не будет."
-                )
-            },
-            confirmButton = {
-                TextButton(onClick = onOpenAccessibilitySettings) {
-                    Text("Открыть настройки")
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = onDismissAccessibilityWarning) {
-                    Text("Позже")
-                }
-            }
-        )
-    }
-
-    if (isInPip) {
-        PipStatus(
-            infiniteMode = state.infiniteMode,
-            videosCompleted = state.videosCompleted,
-            videoFile = pipVideoFile,
-            balance = state.balance?.toString() ?: "—"
-        )
-    } else {
-        if (state.tokenPresent) {
-            DashboardScreen(
-                state = state,
-                vm = vm,
-                controller = controller,
-                onEnterPip = onEnterPip,
-                onExitPip = onExitPip,
-                isActivityResumed = isActivityResumed,
-                onLaunchFreeform = onLaunchFreeform,
-                onOpenStatsWindow = onOpenStatsWindow,
-                onOpenTimerWindow = onOpenTimerWindow,
-                onOpenLogcatWindow = onOpenLogcatWindow
-            )
-        } else {
-            LoginScreen(vm = vm)
-        }
-    }
-
-    LaunchedEffect(state.recoverStalledAd) {
-        if (state.recoverStalledAd) {
-            onRecoverStalledAd()
-            vm.onStalledAdRecoveryStarted()
-        }
-    }
-
-    LaunchedEffect(
-        state.autoShowNext,
-        state.infiniteMode,
-        isActivityResumed,
-        controller
-    ) {
-        if (state.autoShowNext && state.infiniteMode) {
-            if (!isActivityResumed) {
-                vm.setMessage(
-                    "Награда подтверждена. Вернитесь в приложение."
-                )
-                return@LaunchedEffect
-            }
-
-            val activeController = controller
-
-            if (activeController == null ||
-                !activeController.isReady()
-            ) {
-                vm.setMessage("Ожидание готовности рекламного SDK...")
-                return@LaunchedEffect
-            }
-
-            vm.consumeAutoShowRequest()
-
-            // Не переводим MainActivity в PiP перед показом рекламы:
-            // PiP перекрывает рекламное Activity и перехватывает нажатия.
-            val shown = activeController.show()
-
-            if (!shown) {
-                vm.setMessage(
-                    "Следующий ролик пока не готов. Ожидание MAX."
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun DashboardScreen(
-    state: ClientState,
-    vm: AdCoinViewModel,
-    controller: MaxRewardedController?,
-    onEnterPip: (File?) -> Unit,
-    onExitPip: () -> Unit,
-    isActivityResumed: Boolean,
-    onLaunchFreeform: () -> Unit,
-    onOpenStatsWindow: () -> Unit,
-    onOpenTimerWindow: () -> Unit,
-    onOpenLogcatWindow: () -> Unit
-) {
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .padding(16.dp)
-            .verticalScroll(rememberScrollState()),
-        verticalArrangement = Arrangement.Center,
-        horizontalAlignment = Alignment.CenterHorizontally
-    ) {
-        Text(
-            "Баланс: ${state.balance ?: "Загрузка..."}",
-            style = MaterialTheme.typography.headlineMedium
-        )
-
-        Spacer(modifier = Modifier.height(16.dp))
-
-        Text(
-            "Просмотрено роликов: ${state.videosCompleted}",
-            style = MaterialTheme.typography.bodyLarge
-        )
-
-        Spacer(modifier = Modifier.height(10.dp))
-
-        Text(
-            "Работа при выключении экрана",
-            style = MaterialTheme.typography.labelLarge
-        )
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            if (state.screenMode == BackgroundViewingService.SCREEN_MODE_DIM) {
-                Button(
-                    onClick = { vm.setScreenMode(BackgroundViewingService.SCREEN_MODE_DIM) },
-                    modifier = Modifier.weight(1f)
-                ) { Text("Тусклый экран") }
-            } else {
-                OutlinedButton(
-                    onClick = { vm.setScreenMode(BackgroundViewingService.SCREEN_MODE_DIM) },
-                    modifier = Modifier.weight(1f)
-                ) { Text("Тусклый экран") }
-            }
-
-            if (state.screenMode == BackgroundViewingService.SCREEN_MODE_OFF) {
-                Button(
-                    onClick = { vm.setScreenMode(BackgroundViewingService.SCREEN_MODE_OFF) },
-                    modifier = Modifier.weight(1f)
-                ) { Text("Экран гаснет") }
-            } else {
-                OutlinedButton(
-                    onClick = { vm.setScreenMode(BackgroundViewingService.SCREEN_MODE_OFF) },
-                    modifier = Modifier.weight(1f)
-                ) { Text("Экран гаснет") }
-            }
-        }
-        Text(
-            if (state.screenMode == BackgroundViewingService.SCREEN_MODE_DIM) {
-                "Дисплей остаётся включённым и затемняется; MAX может продолжать показ."
-            } else {
-                "Экран выключается обычным способом. Сервис удерживает CPU, но MAX может приостановить рекламу до разблокировки."
-            },
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
-
-        Spacer(modifier = Modifier.height(10.dp))
-
-        if (!state.message.isNullOrEmpty()) {
-            Text(
-                state.message ?: "",
-                color = MaterialTheme.colorScheme.error
-            )
-            Spacer(modifier = Modifier.height(16.dp))
-        }
-
-        OutlinedButton(
-            onClick = { onEnterPip(controller?.getLatestVideoFile()) },
-            enabled = isActivityResumed,
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            Text("Мини-окно приложения")
-        }
-
-        Spacer(modifier = Modifier.height(8.dp))
-
-        Button(
-            onClick = {
-                val activeController = controller ?: return@Button
-
-                // Не открываем PiP поверх рекламного Activity MAX:
-                // иначе касания по перекрытой области не попадут в рекламу.
-                val shown = activeController.show()
-
-                if (!shown) {
-                    Log.w(TAG, "Не удалось показать рекламу")
-                }
-            },
-            enabled = controller?.isReady() == true &&
-                isActivityResumed &&
-                !state.checkingReward,
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            Text(
-                if (controller == null) {
-                    "Инициализация рекламы..."
-                } else {
-                    "Смотреть рекламу"
-                }
-            )
-        }
-
-        Spacer(modifier = Modifier.height(8.dp))
-
-        OutlinedButton(
-            onClick = onLaunchFreeform,
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            Text("Запустить в Freeform")
-        }
-
-        Spacer(modifier = Modifier.height(8.dp))
-
-        OutlinedButton(
-            onClick = onOpenStatsWindow,
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            Text("Открыть окно статистики")
-        }
-
-        Spacer(modifier = Modifier.height(8.dp))
-
-        OutlinedButton(
-            onClick = onOpenTimerWindow,
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            Text("Открыть окно таймера")
-        }
-
-        Spacer(modifier = Modifier.height(8.dp))
-
-        OutlinedButton(
-            onClick = onOpenLogcatWindow,
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            Text("Просмотр ADB логов")
-        }
-
-        Spacer(modifier = Modifier.height(8.dp))
-
-        OutlinedButton(
-            onClick = {
-                if (state.infiniteMode) {
-                    vm.stopInfiniteMode()
-                } else {
-                    vm.startInfiniteMode()
-                }
-            },
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            Text(
-                if (state.infiniteMode) {
-                    "Остановить бесконечный просмотр"
-                } else {
-                    "Запустить бесконечный просмотр"
-                }
-            )
-        }
-
-        Spacer(modifier = Modifier.height(20.dp))
-        BuildInfo()
-    }
-}
-
-@Composable
-private fun BuildInfo() {
-    val shortCommit = BuildConfig.BUILD_COMMIT.take(7)
-    Text(
-        text = "Сборка: ${BuildConfig.BUILD_TIME} · Ветка: ${BuildConfig.BUILD_BRANCH} · Коммит: $shortCommit",
-        style = MaterialTheme.typography.labelSmall,
-        color = MaterialTheme.colorScheme.onSurfaceVariant
-    )
-}
-
-@Composable
-private fun PipStatus(
-    infiniteMode: Boolean,
-    videosCompleted: Int,
-    videoFile: File?,
-    balance: String
-) {
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .padding(8.dp),
-        verticalArrangement = Arrangement.spacedBy(4.dp)
-    ) {
-        Text(
-            "AdReverse",
-            fontWeight = FontWeight.Bold,
-            color = Color(0xFF8BDAA8),
-            style = MaterialTheme.typography.titleSmall
-        )
-
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween
-        ) {
-            Text(
-                "Баланс: $balance",
-                color = Color.LightGray,
-                style = MaterialTheme.typography.labelSmall
-            )
-            Text(
-                "Роликов: $videosCompleted",
-                color = Color.LightGray,
-                style = MaterialTheme.typography.labelSmall
-            )
-        }
-
-        if (videoFile != null && videoFile.exists() && videoFile.length() > 0L) {
-            AndroidView(
-                factory = { ctx ->
-                    android.widget.VideoView(ctx).apply {
-                        setVideoPath(videoFile.absolutePath)
-                        setOnPreparedListener { player ->
-                            player.isLooping = false
-                            start()
-                        }
-                        setOnErrorListener { _, what, extra ->
-                            Log.e(TAG, "PiP video error: $what / $extra")
-                            true
-                        }
-                    }
-                },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .weight(1f)
-            )
-        } else {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .weight(1f),
-                verticalArrangement = Arrangement.Center,
-                horizontalAlignment = Alignment.CenterHorizontally
-            ) {
-                Text(
-                    if (infiniteMode) "Просмотр активен" else "Приложение работает",
-                    fontWeight = FontWeight.SemiBold,
-                    color = Color.White
-                )
-                Text(
-                    "Ожидание рекламного видео",
-                    color = Color.LightGray,
-                    style = MaterialTheme.typography.bodySmall
-                )
-            }
-        }
-
-        Text(
-            if (infiniteMode) "Автопросмотр включён · $videosCompleted" else "Мини-окно приложения",
-            color = Color.LightGray,
-            style = MaterialTheme.typography.labelSmall
-        )
-    }
-}
-
-@Composable
-private fun LoginScreen(vm: AdCoinViewModel) {
-    val state by vm.state.collectAsState()
-
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .padding(16.dp),
-        verticalArrangement = Arrangement.Center
-    ) {
-        OutlinedTextField(
-            value = state.email,
-            onValueChange = vm::setEmail,
-            label = { Text("Email") },
-            modifier = Modifier.fillMaxWidth(),
-            enabled = !state.loading && !state.codeSent
-        )
-
-        Spacer(modifier = Modifier.height(8.dp))
-
-        if (!state.codeSent) {
-            Button(
-                onClick = { vm.sendCode() },
-                enabled = !state.loading,
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Text("Отправить код")
-            }
-        } else {
-            OutlinedTextField(
-                value = state.code,
-                onValueChange = vm::setCode,
-                label = { Text("Код из письма") },
-                modifier = Modifier.fillMaxWidth(),
-                enabled = !state.loading
-            )
-
-            Spacer(modifier = Modifier.height(8.dp))
-
-            Button(
-                onClick = { vm.login() },
-                enabled = !state.loading,
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Text("Войти")
-            }
-        }
-
-        if (state.loading) {
-            Spacer(modifier = Modifier.height(8.dp))
-
-            CircularProgressIndicator(
-                modifier = Modifier.align(Alignment.CenterHorizontally)
-            )
-        }
-
-        if (!state.message.isNullOrEmpty()) {
-            Spacer(modifier = Modifier.height(8.dp))
-
-            Text(
-                state.message ?: "",
-                color = MaterialTheme.colorScheme.error
-            )
-        }
-    }
-}
 }{SIZE%x*}
-                    HEIGHT=\${SIZE#*x}
-                    RIGHT=\$((WIDTH / 2))
-                    BOTTOM=\$((HEIGHT * 9 / 10))
+                    HEIGHT=${'{SIZE#*x}
+                    RIGHT=@@DOLLAR@@((WIDTH / 2))
+                    BOTTOM=@@DOLLAR@@((HEIGHT * 9 / 10))
                     TASK_ID=""
-
-                    # MAX may finish creating its fullscreen task a little after
-                    # the onAdDisplayed callback. Wait for it instead of giving up.
                     ATTEMPT=0
-                    while [ "\${'$'}ATTEMPT" -lt 20 ]; do
-                        TASK_ID=\$(dumpsys activity activities | awk '
+                    while [ "@@DOLLAR@@ATTEMPT" -lt 20 ]; do
+                        TASK_ID=@@DOLLAR@@(dumpsys activity activities | awk '
                             /Task[{]/ {
                                 taskId = ""
-                                if (match(\$0, /#[0-9]+/)) {
-                                    taskId = substr(\$0, RSTART + 1, RLENGTH - 1)
+                                if (match(@@DOLLAR@@0, /#[0-9]+/)) {
+                                    taskId = substr(@@DOLLAR@@0, RSTART + 1, RLENGTH - 1)
                                 }
                             }
                             /AppLovinFullscreen(Activity|ImmersiveActivity)/ && taskId != "" {
@@ -1088,23 +352,17 @@ private fun LoginScreen(vm: AdCoinViewModel) {
                                 exit
                             }
                         ')
-
-                        if [ -n "\${'$'}TASK_ID" ]; then
-                            am task resize "\${'$'}TASK_ID" "0,0,\${'$'}RIGHT,\$BOTTOM"
-                            sleep 0.25
-                            STATE=\$(dumpsys activity activities | grep -E "Task\{.*#\${'$'}TASK_ID|windowingMode=5|mWindowingMode=5" | head -n 8)
-                            echo "MAX_FREEFORM attempt=\${'$'}ATTEMPT task=\${'$'}TASK_ID state=\$STATE"
+                        if [ -n "@@DOLLAR@@TASK_ID" ]; then
+                            am task resize "@@DOLLAR@@TASK_ID" "0,0,@@DOLLAR@@RIGHT,@@DOLLAR@@BOTTOM"
+                            echo "MAX_FREEFORM attempt=@@DOLLAR@@ATTEMPT task=@@DOLLAR@@TASK_ID"
                         fi
-
-                        ATTEMPT=\$((ATTEMPT + 1))
+                        ATTEMPT=@@DOLLAR@@((ATTEMPT + 1))
                         sleep 0.25
                     done
-
-                    if [ -z "\${'$'}TASK_ID" ]; then
+                    if [ -z "@@DOLLAR@@TASK_ID" ]; then
                         echo "MAX_TASK_NOT_FOUND"
                         exit 2
                     fi
-
                     dumpsys activity activities | grep -A 12 -B 2 "AppLovinFullscreen"
                 """.trimIndent()
                 val process = Shizuku.newProcess(arrayOf("sh", "-c", command), null, null)
@@ -1117,797 +375,17 @@ private fun LoginScreen(vm: AdCoinViewModel) {
         }.start()
     }
 
-    private fun requestFreeformLaunch() {
-        if (!Shizuku.pingBinder()) {
-            showToast("Shizuku не запущен. Запустите сервер Shizuku и повторите попытку.")
-            return
-        }
-
-        try {
-            when (Shizuku.checkSelfPermission()) {
-                PackageManager.PERMISSION_GRANTED -> launchInFreeform()
-                else -> Shizuku.requestPermission(SHIZUKU_REQUEST_CODE)
-            }
-        } catch (e: Exception) {
-            Log.e(TAG, "Не удалось запросить разрешение Shizuku", e)
-            showToast("Ошибка доступа Shizuku: ${e.message ?: "неизвестная ошибка"}")
-        }
-    }
-
-    private fun requestStatsWindow() {
-        if (!Shizuku.pingBinder()) {
-            showToast("Для отдельного окна статистики нужен запущенный Shizuku")
-            return
-        }
-        try {
-            when (Shizuku.checkSelfPermission()) {
-                PackageManager.PERMISSION_GRANTED -> launchStatsInFreeform()
-                else -> Shizuku.requestPermission(SHIZUKU_STATS_REQUEST_CODE)
-            }
-        } catch (e: Exception) {
-            Log.e(TAG, "Не удалось запросить Shizuku для окна статистики", e)
-            showToast("Ошибка Shizuku: ${e.message ?: "неизвестная ошибка"}")
-        }
-    }
-
-    private fun requestTimerWindow() {
-        if (!Shizuku.pingBinder()) {
-            showToast("Для отдельного окна таймера нужен запущенный Shizuku")
-            return
-        }
-        try {
-            when (Shizuku.checkSelfPermission()) {
-                PackageManager.PERMISSION_GRANTED -> launchTimerInFreeform()
-                else -> Shizuku.requestPermission(SHIZUKU_TIMER_REQUEST_CODE)
-            }
-        } catch (e: Exception) {
-            Log.e(TAG, "Не удалось запросить Shizuku для окна таймера", e)
-            showToast("Ошибка Shizuku: ${e.message ?: "неизвестная ошибка"}")
-        }
-    }
-
-    private fun launchTimerInFreeform() {
-        Thread {
-            try {
-                if (!Shizuku.pingBinder() ||
-                    Shizuku.checkSelfPermission() != PackageManager.PERMISSION_GRANTED
-                ) {
-                    runOnUiThread { showToast("Shizuku отключён или разрешение отозвано") }
-                    return@Thread
-                }
-                val command = """
-                    settings put global enable_freeform_support 1
-                    settings put global force_resizable_activities 1
-                    SIZE=$(wm size | tail -n 1 | sed 's/.*: //')
-                    WIDTH=${'$'}{SIZE%x*}
-                    RIGHT=${'$'}((WIDTH / 2))
-                    BOTTOM=190
-                    am start --windowingMode 5 -f 0x10000000 -n com.pavloffmedev.dcn/com.adcoin.client.TimerActivity
-                    sleep 1
-                    TASK_ID=${'$'}(dumpsys activity activities | awk '
-                        /Task[{]/ {
-                            taskId = ""
-                            if (match(${'$'}0, /#[0-9]+/)) {
-                                taskId = substr(${'$'}0, RSTART + 1, RLENGTH - 1)
-                            }
-                        }
-                        /com[.]adcoin[.]client[.]TimerActivity/ && taskId != "" {
-                            print taskId
-                            exit
-                        }
-                    ')
-                    if [ -n "${'$'}TASK_ID" ]; then
-                        am task resize "${'$'}TASK_ID" "0,0,${'$'}RIGHT,${'$'}BOTTOM"
-                    else
-                        echo "Не удалось определить TASK_ID для TimerActivity"
-                        exit 1
-                    fi
-                """.trimIndent()
-                val process = Shizuku.newProcess(arrayOf("sh", "-c", command), null, null)
-                val output = process.inputStream.bufferedReader().use { it.readText() }
-                val exitCode = process.waitFor()
-                Log.i(TAG, "Timer Freeform command exit=$exitCode output=$output")
-                runOnUiThread {
-                    if (exitCode == 0) showToast("Окно таймера открыто")
-                    else showToast("Не удалось открыть таймер: $output")
-                }
-            } catch (e: Exception) {
-                Log.e(TAG, "Ошибка запуска окна таймера", e)
-                runOnUiThread {
-                    showToast("Ошибка окна таймера: ${e.message ?: "неизвестная ошибка"}")
-                }
-            }
-        }.start()
-    }
-
-    private fun requestLogcatWindow() {
-        if (!Shizuku.pingBinder()) {
-            showToast("Для просмотра ADB логов нужен запущенный Shizuku")
-            return
-        }
-        try {
-            when (Shizuku.checkSelfPermission()) {
-                PackageManager.PERMISSION_GRANTED -> launchLogcatInFreeform()
-                else -> Shizuku.requestPermission(SHIZUKU_LOGCAT_REQUEST_CODE)
-            }
-        } catch (e: Exception) {
-            Log.e(TAG, "Не удалось запросить Shizuku для ADB Logcat", e)
-            showToast("Ошибка Shizuku: ${e.message ?: "неизвестная ошибка"}")
-        }
-    }
-
-    private fun launchLogcatInFreeform() {
-        Thread {
-            try {
-                if (!Shizuku.pingBinder() ||
-                    Shizuku.checkSelfPermission() != PackageManager.PERMISSION_GRANTED
-                ) {
-                    runOnUiThread { showToast("Shizuku отключён или разрешение отозвано") }
-                    return@Thread
-                }
-                val command = """
-                    settings put global enable_freeform_support 1
-                    settings put global force_resizable_activities 1
-                    am start --windowingMode 5 -f 0x10000000 -n com.pavloffmedev.dcn/com.adcoin.client.LogcatActivity
-                """.trimIndent()
-                val process = Shizuku.newProcess(arrayOf("sh", "-c", command), null, null)
-                val output = process.inputStream.bufferedReader().use { it.readText() }
-                val exitCode = process.waitFor()
-                Log.i(TAG, "Logcat Freeform command exit=$exitCode output=$output")
-                runOnUiThread {
-                    if (exitCode == 0) showToast("Окно ADB Logcat открыто")
-                    else showToast("Не удалось открыть ADB Logcat: $output")
-                }
-            } catch (e: Exception) {
-                Log.e(TAG, "Ошибка запуска окна ADB Logcat", e)
-                runOnUiThread {
-                    showToast("Ошибка запуска ADB Logcat: ${e.message ?: "неизвестная ошибка"}")
-                }
-            }
-        }.start()
-    }
-
-    private fun launchStatsInFreeform() {
-        Thread {
-            try {
-                if (!Shizuku.pingBinder() ||
-                    Shizuku.checkSelfPermission() != PackageManager.PERMISSION_GRANTED
-                ) {
-                    runOnUiThread { showToast("Shizuku отключён или разрешение отозвано") }
-                    return@Thread
-                }
-                val command = """
-                    settings put global enable_freeform_support 1
-                    settings put global force_resizable_activities 1
-                    SIZE=${'$'}(wm size | tail -n 1 | sed 's/.*: //')
-                    WIDTH=${'$'}{SIZE%x*}
-                    LEFT=${'$'}((WIDTH - 400))
-                    if [ "${'$'}LEFT" -lt 0 ]; then LEFT=0; fi
-
-                    am start --windowingMode 5 -f 0x10000000 -n com.pavloffmedev.dcn/com.adcoin.client.StatsActivity
-                    sleep 1
-
-                    TASK_ID=$(dumpsys activity activities | awk '
-                        /Task[{]/ {
-                            taskId = ""
-                            if (match($0, /#[0-9]+/)) {
-                                taskId = substr($0, RSTART + 1, RLENGTH - 1)
-                            }
-                        }
-                        /com[.]adcoin[.]client[.]StatsActivity/ && taskId != "" {
-                            print taskId
-                            exit
-                        }
-                    ')
-                    if [ -n "${'$'}TASK_ID" ]; then
-                        am task resize "${'$'}TASK_ID" "${'$'}LEFT,0,${'$'}WIDTH,260"
-                    else
-                        echo "Не удалось определить TASK_ID для StatsActivity"
-                        exit 1
-                    fi
-                """.trimIndent()
-                val process = Shizuku.newProcess(arrayOf("sh", "-c", command), null, null)
-                val output = process.inputStream.bufferedReader().use { it.readText() }
-                val exitCode = process.waitFor()
-                Log.i(TAG, "Stats Freeform command exit=$exitCode output=$output")
-                runOnUiThread {
-                    if (exitCode == 0) showToast("Окно статистики открыто")
-                    else showToast("Не удалось открыть статистику: $output")
-                }
-            } catch (e: Exception) {
-                Log.e(TAG, "Ошибка запуска окна статистики", e)
-                runOnUiThread { showToast("Ошибка окна статистики: ${e.message ?: "неизвестная ошибка"}") }
-            }
-        }.start()
-    }
-
-    private fun launchInFreeform() {
-        Thread {
-            try {
-                if (!Shizuku.pingBinder() ||
-                    Shizuku.checkSelfPermission() != PackageManager.PERMISSION_GRANTED
-                ) {
-                    runOnUiThread { showToast("Shizuku отключён или разрешение отозвано") }
-                    return@Thread
-                }
-
-                val command = """
-                    settings put global enable_freeform_support 1
-                    settings put global force_resizable_activities 1
-                    am start --windowingMode 5 --activity-reorder-to-front -n com.pavloffmedev.dcn/com.adcoin.client.MainActivity
-                    sleep 1
-                    SIZE=${'$'}(wm size | tail -n 1 | sed 's/.*: //')
-                    WIDTH=${'$'}{SIZE%x*}
-                    HEIGHT=${'$'}{SIZE#*x}
-                    LEFT=${'$'}((WIDTH / 2))
-                    TASK_ID=${'$'}(dumpsys activity activities | awk '
-                        /Task[{]/ {
-                            taskId = ""
-                            if (match(${'$'}0, /#[0-9]+/)) {
-                                taskId = substr(${'$'}0, RSTART + 1, RLENGTH - 1)
-                            }
-                        }
-                        /com[.]adcoin[.]client[.]MainActivity/ && taskId != "" {
-                            print taskId
-                            exit
-                        }
-                    ')
-                    if [ -n "${'$'}TASK_ID" ]; then
-                        am task resize "${'$'}TASK_ID" "${'$'}LEFT,0,${'$'}WIDTH,${'$'}HEIGHT"
-                    else
-                        echo "MAIN_TASK_NOT_FOUND"
-                        exit 2
-                    fi
-                """.trimIndent()
-                val process = Shizuku.newProcess(arrayOf("sh", "-c", command), null, null)
-                val output = process.inputStream.bufferedReader().use { it.readText() }
-                val exitCode = process.waitFor()
-
-                Log.i(TAG, "Shizuku Freeform command exit=$exitCode output=$output")
-                runOnUiThread {
-                    if (exitCode == 0) {
-                        showToast("Запуск AdReverse в Freeform выполнен")
-                    } else {
-                        showToast("Не удалось запустить Freeform: $output")
-                    }
-                }
-            } catch (e: Exception) {
-                Log.e(TAG, "Ошибка запуска Freeform через Shizuku", e)
-                runOnUiThread {
-                    showToast("Ошибка Shizuku: ${e.message ?: "неизвестная ошибка"}")
-                }
-            }
-        }.start()
-    }
-
-    private fun showToast(message: String) {
-        Toast.makeText(this, message, Toast.LENGTH_LONG).show()
-    }
-
-    override fun onPause() {
-        isActivityResumed.value = false
-        super.onPause()
-    }
-
-    private fun exitAppPictureInPicture() {
-        val intent = Intent(this, MainActivity::class.java).apply {
-            addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT)
-        }
-        startActivity(intent)
-    }
-
-    private fun enterAppPictureInPicture(videoFile: File?) {
-        pipVideoFile.value = videoFile
-
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            val params = PictureInPictureParams.Builder()
-                .setAspectRatio(Rational(16, 9))
-                .build()
-            enterPictureInPictureMode(params)
-        } else {
-            enterPictureInPictureMode()
-        }
-    }
-
-    override fun onPictureInPictureModeChanged(
-        isInPictureInPictureMode: Boolean,
-        newConfig: Configuration
-    ) {
-        super.onPictureInPictureModeChanged(
-            isInPictureInPictureMode,
-            newConfig
-        )
-
-        pipMode.value = isInPictureInPictureMode
-
-        if (!isInPictureInPictureMode) {
-            pipVideoFile.value = null
-        }
-    }
-
-    override fun onDestroy() {
-        Shizuku.removeRequestPermissionResultListener(shizukuPermissionListener)
-        controllerState.value = null
-        adCoinViewModel = null
-        super.onDestroy()
-    }
-}
-
-@Composable
-private fun AdCoinApp(
-    isInPip: Boolean,
-    pipVideoFile: File?,
-    onEnterPip: (File?) -> Unit,
-    onExitPip: () -> Unit,
-    controller: MaxRewardedController?,
-    isActivityResumed: Boolean,
-    accessibilityServiceEnabled: Boolean,
-    showAccessibilityWarning: Boolean,
-    onOpenAccessibilitySettings: () -> Unit,
-    onDismissAccessibilityWarning: () -> Unit,
-    onLaunchFreeform: () -> Unit,
-    onOpenStatsWindow: () -> Unit,
-    onOpenTimerWindow: () -> Unit,
-    onOpenLogcatWindow: () -> Unit,
-    onRecoverStalledAd: () -> Unit,
-    vm: AdCoinViewModel
-) {
-    val state by vm.state.collectAsState()
-
-    if (!isInPip && showAccessibilityWarning && !accessibilityServiceEnabled) {
-        AlertDialog(
-            onDismissRequest = onDismissAccessibilityWarning,
-            title = { Text("Требуется специальное разрешение") },
-            text = {
-                Text(
-                    "Для автоматического закрытия рекламы необходимо включить " +
-                        "службу специальных возможностей AdReverse. " +
-                        "Без неё автоматическое нажатие кнопки закрытия работать не будет."
-                )
-            },
-            confirmButton = {
-                TextButton(onClick = onOpenAccessibilitySettings) {
-                    Text("Открыть настройки")
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = onDismissAccessibilityWarning) {
-                    Text("Позже")
-                }
-            }
-        )
-    }
-
-    if (isInPip) {
-        PipStatus(
-            infiniteMode = state.infiniteMode,
-            videosCompleted = state.videosCompleted,
-            videoFile = pipVideoFile,
-            balance = state.balance?.toString() ?: "—"
-        )
-    } else {
-        if (state.tokenPresent) {
-            DashboardScreen(
-                state = state,
-                vm = vm,
-                controller = controller,
-                onEnterPip = onEnterPip,
-                onExitPip = onExitPip,
-                isActivityResumed = isActivityResumed,
-                onLaunchFreeform = onLaunchFreeform,
-                onOpenStatsWindow = onOpenStatsWindow,
-                onOpenTimerWindow = onOpenTimerWindow,
-                onOpenLogcatWindow = onOpenLogcatWindow
-            )
-        } else {
-            LoginScreen(vm = vm)
-        }
-    }
-
-    LaunchedEffect(state.recoverStalledAd) {
-        if (state.recoverStalledAd) {
-            onRecoverStalledAd()
-            vm.onStalledAdRecoveryStarted()
-        }
-    }
-
-    LaunchedEffect(
-        state.autoShowNext,
-        state.infiniteMode,
-        isActivityResumed,
-        controller
-    ) {
-        if (state.autoShowNext && state.infiniteMode) {
-            if (!isActivityResumed) {
-                vm.setMessage(
-                    "Награда подтверждена. Вернитесь в приложение."
-                )
-                return@LaunchedEffect
-            }
-
-            val activeController = controller
-
-            if (activeController == null ||
-                !activeController.isReady()
-            ) {
-                vm.setMessage("Ожидание готовности рекламного SDK...")
-                return@LaunchedEffect
-            }
-
-            vm.consumeAutoShowRequest()
-
-            // Не переводим MainActivity в PiP перед показом рекламы:
-            // PiP перекрывает рекламное Activity и перехватывает нажатия.
-            val shown = activeController.show()
-
-            if (!shown) {
-                vm.setMessage(
-                    "Следующий ролик пока не готов. Ожидание MAX."
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun DashboardScreen(
-    state: ClientState,
-    vm: AdCoinViewModel,
-    controller: MaxRewardedController?,
-    onEnterPip: (File?) -> Unit,
-    onExitPip: () -> Unit,
-    isActivityResumed: Boolean,
-    onLaunchFreeform: () -> Unit,
-    onOpenStatsWindow: () -> Unit,
-    onOpenTimerWindow: () -> Unit,
-    onOpenLogcatWindow: () -> Unit
-) {
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .padding(16.dp)
-            .verticalScroll(rememberScrollState()),
-        verticalArrangement = Arrangement.Center,
-        horizontalAlignment = Alignment.CenterHorizontally
-    ) {
-        Text(
-            "Баланс: ${state.balance ?: "Загрузка..."}",
-            style = MaterialTheme.typography.headlineMedium
-        )
-
-        Spacer(modifier = Modifier.height(16.dp))
-
-        Text(
-            "Просмотрено роликов: ${state.videosCompleted}",
-            style = MaterialTheme.typography.bodyLarge
-        )
-
-        Spacer(modifier = Modifier.height(10.dp))
-
-        Text(
-            "Работа при выключении экрана",
-            style = MaterialTheme.typography.labelLarge
-        )
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            if (state.screenMode == BackgroundViewingService.SCREEN_MODE_DIM) {
-                Button(
-                    onClick = { vm.setScreenMode(BackgroundViewingService.SCREEN_MODE_DIM) },
-                    modifier = Modifier.weight(1f)
-                ) { Text("Тусклый экран") }
-            } else {
-                OutlinedButton(
-                    onClick = { vm.setScreenMode(BackgroundViewingService.SCREEN_MODE_DIM) },
-                    modifier = Modifier.weight(1f)
-                ) { Text("Тусклый экран") }
-            }
-
-            if (state.screenMode == BackgroundViewingService.SCREEN_MODE_OFF) {
-                Button(
-                    onClick = { vm.setScreenMode(BackgroundViewingService.SCREEN_MODE_OFF) },
-                    modifier = Modifier.weight(1f)
-                ) { Text("Экран гаснет") }
-            } else {
-                OutlinedButton(
-                    onClick = { vm.setScreenMode(BackgroundViewingService.SCREEN_MODE_OFF) },
-                    modifier = Modifier.weight(1f)
-                ) { Text("Экран гаснет") }
-            }
-        }
-        Text(
-            if (state.screenMode == BackgroundViewingService.SCREEN_MODE_DIM) {
-                "Дисплей остаётся включённым и затемняется; MAX может продолжать показ."
-            } else {
-                "Экран выключается обычным способом. Сервис удерживает CPU, но MAX может приостановить рекламу до разблокировки."
-            },
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
-
-        Spacer(modifier = Modifier.height(10.dp))
-
-        if (!state.message.isNullOrEmpty()) {
-            Text(
-                state.message ?: "",
-                color = MaterialTheme.colorScheme.error
-            )
-            Spacer(modifier = Modifier.height(16.dp))
-        }
-
-        OutlinedButton(
-            onClick = { onEnterPip(controller?.getLatestVideoFile()) },
-            enabled = isActivityResumed,
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            Text("Мини-окно приложения")
-        }
-
-        Spacer(modifier = Modifier.height(8.dp))
-
-        Button(
-            onClick = {
-                val activeController = controller ?: return@Button
-
-                // Не открываем PiP поверх рекламного Activity MAX:
-                // иначе касания по перекрытой области не попадут в рекламу.
-                val shown = activeController.show()
-
-                if (!shown) {
-                    Log.w(TAG, "Не удалось показать рекламу")
-                }
-            },
-            enabled = controller?.isReady() == true &&
-                isActivityResumed &&
-                !state.checkingReward,
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            Text(
-                if (controller == null) {
-                    "Инициализация рекламы..."
-                } else {
-                    "Смотреть рекламу"
-                }
-            )
-        }
-
-        Spacer(modifier = Modifier.height(8.dp))
-
-        OutlinedButton(
-            onClick = onLaunchFreeform,
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            Text("Запустить в Freeform")
-        }
-
-        Spacer(modifier = Modifier.height(8.dp))
-
-        OutlinedButton(
-            onClick = onOpenStatsWindow,
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            Text("Открыть окно статистики")
-        }
-
-        Spacer(modifier = Modifier.height(8.dp))
-
-        OutlinedButton(
-            onClick = onOpenTimerWindow,
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            Text("Открыть окно таймера")
-        }
-
-        Spacer(modifier = Modifier.height(8.dp))
-
-        OutlinedButton(
-            onClick = onOpenLogcatWindow,
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            Text("Просмотр ADB логов")
-        }
-
-        Spacer(modifier = Modifier.height(8.dp))
-
-        OutlinedButton(
-            onClick = {
-                if (state.infiniteMode) {
-                    vm.stopInfiniteMode()
-                } else {
-                    vm.startInfiniteMode()
-                }
-            },
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            Text(
-                if (state.infiniteMode) {
-                    "Остановить бесконечный просмотр"
-                } else {
-                    "Запустить бесконечный просмотр"
-                }
-            )
-        }
-
-        Spacer(modifier = Modifier.height(20.dp))
-        BuildInfo()
-    }
-}
-
-@Composable
-private fun BuildInfo() {
-    val shortCommit = BuildConfig.BUILD_COMMIT.take(7)
-    Text(
-        text = "Сборка: ${BuildConfig.BUILD_TIME} · Ветка: ${BuildConfig.BUILD_BRANCH} · Коммит: $shortCommit",
-        style = MaterialTheme.typography.labelSmall,
-        color = MaterialTheme.colorScheme.onSurfaceVariant
-    )
-}
-
-@Composable
-private fun PipStatus(
-    infiniteMode: Boolean,
-    videosCompleted: Int,
-    videoFile: File?,
-    balance: String
-) {
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .padding(8.dp),
-        verticalArrangement = Arrangement.spacedBy(4.dp)
-    ) {
-        Text(
-            "AdReverse",
-            fontWeight = FontWeight.Bold,
-            color = Color(0xFF8BDAA8),
-            style = MaterialTheme.typography.titleSmall
-        )
-
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween
-        ) {
-            Text(
-                "Баланс: $balance",
-                color = Color.LightGray,
-                style = MaterialTheme.typography.labelSmall
-            )
-            Text(
-                "Роликов: $videosCompleted",
-                color = Color.LightGray,
-                style = MaterialTheme.typography.labelSmall
-            )
-        }
-
-        if (videoFile != null && videoFile.exists() && videoFile.length() > 0L) {
-            AndroidView(
-                factory = { ctx ->
-                    android.widget.VideoView(ctx).apply {
-                        setVideoPath(videoFile.absolutePath)
-                        setOnPreparedListener { player ->
-                            player.isLooping = false
-                            start()
-                        }
-                        setOnErrorListener { _, what, extra ->
-                            Log.e(TAG, "PiP video error: $what / $extra")
-                            true
-                        }
-                    }
-                },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .weight(1f)
-            )
-        } else {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .weight(1f),
-                verticalArrangement = Arrangement.Center,
-                horizontalAlignment = Alignment.CenterHorizontally
-            ) {
-                Text(
-                    if (infiniteMode) "Просмотр активен" else "Приложение работает",
-                    fontWeight = FontWeight.SemiBold,
-                    color = Color.White
-                )
-                Text(
-                    "Ожидание рекламного видео",
-                    color = Color.LightGray,
-                    style = MaterialTheme.typography.bodySmall
-                )
-            }
-        }
-
-        Text(
-            if (infiniteMode) "Автопросмотр включён · $videosCompleted" else "Мини-окно приложения",
-            color = Color.LightGray,
-            style = MaterialTheme.typography.labelSmall
-        )
-    }
-}
-
-@Composable
-private fun LoginScreen(vm: AdCoinViewModel) {
-    val state by vm.state.collectAsState()
-
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .padding(16.dp),
-        verticalArrangement = Arrangement.Center
-    ) {
-        OutlinedTextField(
-            value = state.email,
-            onValueChange = vm::setEmail,
-            label = { Text("Email") },
-            modifier = Modifier.fillMaxWidth(),
-            enabled = !state.loading && !state.codeSent
-        )
-
-        Spacer(modifier = Modifier.height(8.dp))
-
-        if (!state.codeSent) {
-            Button(
-                onClick = { vm.sendCode() },
-                enabled = !state.loading,
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Text("Отправить код")
-            }
-        } else {
-            OutlinedTextField(
-                value = state.code,
-                onValueChange = vm::setCode,
-                label = { Text("Код из письма") },
-                modifier = Modifier.fillMaxWidth(),
-                enabled = !state.loading
-            )
-
-            Spacer(modifier = Modifier.height(8.dp))
-
-            Button(
-                onClick = { vm.login() },
-                enabled = !state.loading,
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Text("Войти")
-            }
-        }
-
-        if (state.loading) {
-            Spacer(modifier = Modifier.height(8.dp))
-
-            CircularProgressIndicator(
-                modifier = Modifier.align(Alignment.CenterHorizontally)
-            )
-        }
-
-        if (!state.message.isNullOrEmpty()) {
-            Spacer(modifier = Modifier.height(8.dp))
-
-            Text(
-                state.message ?: "",
-                color = MaterialTheme.colorScheme.error
-            )
-        }
-    }
-}
 }{SIZE#*x}
-                    RIGHT=\$((WIDTH / 2))
-                    BOTTOM=\$((HEIGHT * 9 / 10))
+                    RIGHT=${'((WIDTH / 2))
+                    BOTTOM=@@DOLLAR@@((HEIGHT * 9 / 10))
                     TASK_ID=""
-
-                    # MAX may finish creating its fullscreen task a little after
-                    # the onAdDisplayed callback. Wait for it instead of giving up.
                     ATTEMPT=0
-                    while [ "\${'$'}ATTEMPT" -lt 20 ]; do
-                        TASK_ID=\$(dumpsys activity activities | awk '
+                    while [ "@@DOLLAR@@ATTEMPT" -lt 20 ]; do
+                        TASK_ID=@@DOLLAR@@(dumpsys activity activities | awk '
                             /Task[{]/ {
                                 taskId = ""
-                                if (match(\$0, /#[0-9]+/)) {
-                                    taskId = substr(\$0, RSTART + 1, RLENGTH - 1)
+                                if (match(@@DOLLAR@@0, /#[0-9]+/)) {
+                                    taskId = substr(@@DOLLAR@@0, RSTART + 1, RLENGTH - 1)
                                 }
                             }
                             /AppLovinFullscreen(Activity|ImmersiveActivity)/ && taskId != "" {
@@ -1915,23 +393,17 @@ private fun LoginScreen(vm: AdCoinViewModel) {
                                 exit
                             }
                         ')
-
-                        if [ -n "\${'$'}TASK_ID" ]; then
-                            am task resize "\${'$'}TASK_ID" "0,0,\${'$'}RIGHT,\$BOTTOM"
-                            sleep 0.25
-                            STATE=\$(dumpsys activity activities | grep -E "Task\{.*#\${'$'}TASK_ID|windowingMode=5|mWindowingMode=5" | head -n 8)
-                            echo "MAX_FREEFORM attempt=\${'$'}ATTEMPT task=\${'$'}TASK_ID state=\$STATE"
+                        if [ -n "@@DOLLAR@@TASK_ID" ]; then
+                            am task resize "@@DOLLAR@@TASK_ID" "0,0,@@DOLLAR@@RIGHT,@@DOLLAR@@BOTTOM"
+                            echo "MAX_FREEFORM attempt=@@DOLLAR@@ATTEMPT task=@@DOLLAR@@TASK_ID"
                         fi
-
-                        ATTEMPT=\$((ATTEMPT + 1))
+                        ATTEMPT=@@DOLLAR@@((ATTEMPT + 1))
                         sleep 0.25
                     done
-
-                    if [ -z "\${'$'}TASK_ID" ]; then
+                    if [ -z "@@DOLLAR@@TASK_ID" ]; then
                         echo "MAX_TASK_NOT_FOUND"
                         exit 2
                     fi
-
                     dumpsys activity activities | grep -A 12 -B 2 "AppLovinFullscreen"
                 """.trimIndent()
                 val process = Shizuku.newProcess(arrayOf("sh", "-c", command), null, null)
@@ -1944,798 +416,16 @@ private fun LoginScreen(vm: AdCoinViewModel) {
         }.start()
     }
 
-    private fun requestFreeformLaunch() {
-        if (!Shizuku.pingBinder()) {
-            showToast("Shizuku не запущен. Запустите сервер Shizuku и повторите попытку.")
-            return
-        }
-
-        try {
-            when (Shizuku.checkSelfPermission()) {
-                PackageManager.PERMISSION_GRANTED -> launchInFreeform()
-                else -> Shizuku.requestPermission(SHIZUKU_REQUEST_CODE)
-            }
-        } catch (e: Exception) {
-            Log.e(TAG, "Не удалось запросить разрешение Shizuku", e)
-            showToast("Ошибка доступа Shizuku: ${e.message ?: "неизвестная ошибка"}")
-        }
-    }
-
-    private fun requestStatsWindow() {
-        if (!Shizuku.pingBinder()) {
-            showToast("Для отдельного окна статистики нужен запущенный Shizuku")
-            return
-        }
-        try {
-            when (Shizuku.checkSelfPermission()) {
-                PackageManager.PERMISSION_GRANTED -> launchStatsInFreeform()
-                else -> Shizuku.requestPermission(SHIZUKU_STATS_REQUEST_CODE)
-            }
-        } catch (e: Exception) {
-            Log.e(TAG, "Не удалось запросить Shizuku для окна статистики", e)
-            showToast("Ошибка Shizuku: ${e.message ?: "неизвестная ошибка"}")
-        }
-    }
-
-    private fun requestTimerWindow() {
-        if (!Shizuku.pingBinder()) {
-            showToast("Для отдельного окна таймера нужен запущенный Shizuku")
-            return
-        }
-        try {
-            when (Shizuku.checkSelfPermission()) {
-                PackageManager.PERMISSION_GRANTED -> launchTimerInFreeform()
-                else -> Shizuku.requestPermission(SHIZUKU_TIMER_REQUEST_CODE)
-            }
-        } catch (e: Exception) {
-            Log.e(TAG, "Не удалось запросить Shizuku для окна таймера", e)
-            showToast("Ошибка Shizuku: ${e.message ?: "неизвестная ошибка"}")
-        }
-    }
-
-    private fun launchTimerInFreeform() {
-        Thread {
-            try {
-                if (!Shizuku.pingBinder() ||
-                    Shizuku.checkSelfPermission() != PackageManager.PERMISSION_GRANTED
-                ) {
-                    runOnUiThread { showToast("Shizuku отключён или разрешение отозвано") }
-                    return@Thread
-                }
-                val command = """
-                    settings put global enable_freeform_support 1
-                    settings put global force_resizable_activities 1
-                    SIZE=$(wm size | tail -n 1 | sed 's/.*: //')
-                    WIDTH=${'$'}{SIZE%x*}
-                    RIGHT=${'$'}((WIDTH / 2))
-                    BOTTOM=190
-                    am start --windowingMode 5 -f 0x10000000 -n com.pavloffmedev.dcn/com.adcoin.client.TimerActivity
-                    sleep 1
-                    TASK_ID=${'$'}(dumpsys activity activities | awk '
-                        /Task[{]/ {
-                            taskId = ""
-                            if (match(${'$'}0, /#[0-9]+/)) {
-                                taskId = substr(${'$'}0, RSTART + 1, RLENGTH - 1)
-                            }
-                        }
-                        /com[.]adcoin[.]client[.]TimerActivity/ && taskId != "" {
-                            print taskId
-                            exit
-                        }
-                    ')
-                    if [ -n "${'$'}TASK_ID" ]; then
-                        am task resize "${'$'}TASK_ID" "0,0,${'$'}RIGHT,${'$'}BOTTOM"
-                    else
-                        echo "Не удалось определить TASK_ID для TimerActivity"
-                        exit 1
-                    fi
-                """.trimIndent()
-                val process = Shizuku.newProcess(arrayOf("sh", "-c", command), null, null)
-                val output = process.inputStream.bufferedReader().use { it.readText() }
-                val exitCode = process.waitFor()
-                Log.i(TAG, "Timer Freeform command exit=$exitCode output=$output")
-                runOnUiThread {
-                    if (exitCode == 0) showToast("Окно таймера открыто")
-                    else showToast("Не удалось открыть таймер: $output")
-                }
-            } catch (e: Exception) {
-                Log.e(TAG, "Ошибка запуска окна таймера", e)
-                runOnUiThread {
-                    showToast("Ошибка окна таймера: ${e.message ?: "неизвестная ошибка"}")
-                }
-            }
-        }.start()
-    }
-
-    private fun requestLogcatWindow() {
-        if (!Shizuku.pingBinder()) {
-            showToast("Для просмотра ADB логов нужен запущенный Shizuku")
-            return
-        }
-        try {
-            when (Shizuku.checkSelfPermission()) {
-                PackageManager.PERMISSION_GRANTED -> launchLogcatInFreeform()
-                else -> Shizuku.requestPermission(SHIZUKU_LOGCAT_REQUEST_CODE)
-            }
-        } catch (e: Exception) {
-            Log.e(TAG, "Не удалось запросить Shizuku для ADB Logcat", e)
-            showToast("Ошибка Shizuku: ${e.message ?: "неизвестная ошибка"}")
-        }
-    }
-
-    private fun launchLogcatInFreeform() {
-        Thread {
-            try {
-                if (!Shizuku.pingBinder() ||
-                    Shizuku.checkSelfPermission() != PackageManager.PERMISSION_GRANTED
-                ) {
-                    runOnUiThread { showToast("Shizuku отключён или разрешение отозвано") }
-                    return@Thread
-                }
-                val command = """
-                    settings put global enable_freeform_support 1
-                    settings put global force_resizable_activities 1
-                    am start --windowingMode 5 -f 0x10000000 -n com.pavloffmedev.dcn/com.adcoin.client.LogcatActivity
-                """.trimIndent()
-                val process = Shizuku.newProcess(arrayOf("sh", "-c", command), null, null)
-                val output = process.inputStream.bufferedReader().use { it.readText() }
-                val exitCode = process.waitFor()
-                Log.i(TAG, "Logcat Freeform command exit=$exitCode output=$output")
-                runOnUiThread {
-                    if (exitCode == 0) showToast("Окно ADB Logcat открыто")
-                    else showToast("Не удалось открыть ADB Logcat: $output")
-                }
-            } catch (e: Exception) {
-                Log.e(TAG, "Ошибка запуска окна ADB Logcat", e)
-                runOnUiThread {
-                    showToast("Ошибка запуска ADB Logcat: ${e.message ?: "неизвестная ошибка"}")
-                }
-            }
-        }.start()
-    }
-
-    private fun launchStatsInFreeform() {
-        Thread {
-            try {
-                if (!Shizuku.pingBinder() ||
-                    Shizuku.checkSelfPermission() != PackageManager.PERMISSION_GRANTED
-                ) {
-                    runOnUiThread { showToast("Shizuku отключён или разрешение отозвано") }
-                    return@Thread
-                }
-                val command = """
-                    settings put global enable_freeform_support 1
-                    settings put global force_resizable_activities 1
-                    SIZE=${'$'}(wm size | tail -n 1 | sed 's/.*: //')
-                    WIDTH=${'$'}{SIZE%x*}
-                    LEFT=${'$'}((WIDTH - 400))
-                    if [ "${'$'}LEFT" -lt 0 ]; then LEFT=0; fi
-
-                    am start --windowingMode 5 -f 0x10000000 -n com.pavloffmedev.dcn/com.adcoin.client.StatsActivity
-                    sleep 1
-
-                    TASK_ID=$(dumpsys activity activities | awk '
-                        /Task[{]/ {
-                            taskId = ""
-                            if (match($0, /#[0-9]+/)) {
-                                taskId = substr($0, RSTART + 1, RLENGTH - 1)
-                            }
-                        }
-                        /com[.]adcoin[.]client[.]StatsActivity/ && taskId != "" {
-                            print taskId
-                            exit
-                        }
-                    ')
-                    if [ -n "${'$'}TASK_ID" ]; then
-                        am task resize "${'$'}TASK_ID" "${'$'}LEFT,0,${'$'}WIDTH,260"
-                    else
-                        echo "Не удалось определить TASK_ID для StatsActivity"
-                        exit 1
-                    fi
-                """.trimIndent()
-                val process = Shizuku.newProcess(arrayOf("sh", "-c", command), null, null)
-                val output = process.inputStream.bufferedReader().use { it.readText() }
-                val exitCode = process.waitFor()
-                Log.i(TAG, "Stats Freeform command exit=$exitCode output=$output")
-                runOnUiThread {
-                    if (exitCode == 0) showToast("Окно статистики открыто")
-                    else showToast("Не удалось открыть статистику: $output")
-                }
-            } catch (e: Exception) {
-                Log.e(TAG, "Ошибка запуска окна статистики", e)
-                runOnUiThread { showToast("Ошибка окна статистики: ${e.message ?: "неизвестная ошибка"}") }
-            }
-        }.start()
-    }
-
-    private fun launchInFreeform() {
-        Thread {
-            try {
-                if (!Shizuku.pingBinder() ||
-                    Shizuku.checkSelfPermission() != PackageManager.PERMISSION_GRANTED
-                ) {
-                    runOnUiThread { showToast("Shizuku отключён или разрешение отозвано") }
-                    return@Thread
-                }
-
-                val command = """
-                    settings put global enable_freeform_support 1
-                    settings put global force_resizable_activities 1
-                    am start --windowingMode 5 --activity-reorder-to-front -n com.pavloffmedev.dcn/com.adcoin.client.MainActivity
-                    sleep 1
-                    SIZE=${'$'}(wm size | tail -n 1 | sed 's/.*: //')
-                    WIDTH=${'$'}{SIZE%x*}
-                    HEIGHT=${'$'}{SIZE#*x}
-                    LEFT=${'$'}((WIDTH / 2))
-                    TASK_ID=${'$'}(dumpsys activity activities | awk '
-                        /Task[{]/ {
-                            taskId = ""
-                            if (match(${'$'}0, /#[0-9]+/)) {
-                                taskId = substr(${'$'}0, RSTART + 1, RLENGTH - 1)
-                            }
-                        }
-                        /com[.]adcoin[.]client[.]MainActivity/ && taskId != "" {
-                            print taskId
-                            exit
-                        }
-                    ')
-                    if [ -n "${'$'}TASK_ID" ]; then
-                        am task resize "${'$'}TASK_ID" "${'$'}LEFT,0,${'$'}WIDTH,${'$'}HEIGHT"
-                    else
-                        echo "MAIN_TASK_NOT_FOUND"
-                        exit 2
-                    fi
-                """.trimIndent()
-                val process = Shizuku.newProcess(arrayOf("sh", "-c", command), null, null)
-                val output = process.inputStream.bufferedReader().use { it.readText() }
-                val exitCode = process.waitFor()
-
-                Log.i(TAG, "Shizuku Freeform command exit=$exitCode output=$output")
-                runOnUiThread {
-                    if (exitCode == 0) {
-                        showToast("Запуск AdReverse в Freeform выполнен")
-                    } else {
-                        showToast("Не удалось запустить Freeform: $output")
-                    }
-                }
-            } catch (e: Exception) {
-                Log.e(TAG, "Ошибка запуска Freeform через Shizuku", e)
-                runOnUiThread {
-                    showToast("Ошибка Shizuku: ${e.message ?: "неизвестная ошибка"}")
-                }
-            }
-        }.start()
-    }
-
-    private fun showToast(message: String) {
-        Toast.makeText(this, message, Toast.LENGTH_LONG).show()
-    }
-
-    override fun onPause() {
-        isActivityResumed.value = false
-        super.onPause()
-    }
-
-    private fun exitAppPictureInPicture() {
-        val intent = Intent(this, MainActivity::class.java).apply {
-            addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT)
-        }
-        startActivity(intent)
-    }
-
-    private fun enterAppPictureInPicture(videoFile: File?) {
-        pipVideoFile.value = videoFile
-
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            val params = PictureInPictureParams.Builder()
-                .setAspectRatio(Rational(16, 9))
-                .build()
-            enterPictureInPictureMode(params)
-        } else {
-            enterPictureInPictureMode()
-        }
-    }
-
-    override fun onPictureInPictureModeChanged(
-        isInPictureInPictureMode: Boolean,
-        newConfig: Configuration
-    ) {
-        super.onPictureInPictureModeChanged(
-            isInPictureInPictureMode,
-            newConfig
-        )
-
-        pipMode.value = isInPictureInPictureMode
-
-        if (!isInPictureInPictureMode) {
-            pipVideoFile.value = null
-        }
-    }
-
-    override fun onDestroy() {
-        Shizuku.removeRequestPermissionResultListener(shizukuPermissionListener)
-        controllerState.value = null
-        adCoinViewModel = null
-        super.onDestroy()
-    }
-}
-
-@Composable
-private fun AdCoinApp(
-    isInPip: Boolean,
-    pipVideoFile: File?,
-    onEnterPip: (File?) -> Unit,
-    onExitPip: () -> Unit,
-    controller: MaxRewardedController?,
-    isActivityResumed: Boolean,
-    accessibilityServiceEnabled: Boolean,
-    showAccessibilityWarning: Boolean,
-    onOpenAccessibilitySettings: () -> Unit,
-    onDismissAccessibilityWarning: () -> Unit,
-    onLaunchFreeform: () -> Unit,
-    onOpenStatsWindow: () -> Unit,
-    onOpenTimerWindow: () -> Unit,
-    onOpenLogcatWindow: () -> Unit,
-    onRecoverStalledAd: () -> Unit,
-    vm: AdCoinViewModel
-) {
-    val state by vm.state.collectAsState()
-
-    if (!isInPip && showAccessibilityWarning && !accessibilityServiceEnabled) {
-        AlertDialog(
-            onDismissRequest = onDismissAccessibilityWarning,
-            title = { Text("Требуется специальное разрешение") },
-            text = {
-                Text(
-                    "Для автоматического закрытия рекламы необходимо включить " +
-                        "службу специальных возможностей AdReverse. " +
-                        "Без неё автоматическое нажатие кнопки закрытия работать не будет."
-                )
-            },
-            confirmButton = {
-                TextButton(onClick = onOpenAccessibilitySettings) {
-                    Text("Открыть настройки")
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = onDismissAccessibilityWarning) {
-                    Text("Позже")
-                }
-            }
-        )
-    }
-
-    if (isInPip) {
-        PipStatus(
-            infiniteMode = state.infiniteMode,
-            videosCompleted = state.videosCompleted,
-            videoFile = pipVideoFile,
-            balance = state.balance?.toString() ?: "—"
-        )
-    } else {
-        if (state.tokenPresent) {
-            DashboardScreen(
-                state = state,
-                vm = vm,
-                controller = controller,
-                onEnterPip = onEnterPip,
-                onExitPip = onExitPip,
-                isActivityResumed = isActivityResumed,
-                onLaunchFreeform = onLaunchFreeform,
-                onOpenStatsWindow = onOpenStatsWindow,
-                onOpenTimerWindow = onOpenTimerWindow,
-                onOpenLogcatWindow = onOpenLogcatWindow
-            )
-        } else {
-            LoginScreen(vm = vm)
-        }
-    }
-
-    LaunchedEffect(state.recoverStalledAd) {
-        if (state.recoverStalledAd) {
-            onRecoverStalledAd()
-            vm.onStalledAdRecoveryStarted()
-        }
-    }
-
-    LaunchedEffect(
-        state.autoShowNext,
-        state.infiniteMode,
-        isActivityResumed,
-        controller
-    ) {
-        if (state.autoShowNext && state.infiniteMode) {
-            if (!isActivityResumed) {
-                vm.setMessage(
-                    "Награда подтверждена. Вернитесь в приложение."
-                )
-                return@LaunchedEffect
-            }
-
-            val activeController = controller
-
-            if (activeController == null ||
-                !activeController.isReady()
-            ) {
-                vm.setMessage("Ожидание готовности рекламного SDK...")
-                return@LaunchedEffect
-            }
-
-            vm.consumeAutoShowRequest()
-
-            // Не переводим MainActivity в PiP перед показом рекламы:
-            // PiP перекрывает рекламное Activity и перехватывает нажатия.
-            val shown = activeController.show()
-
-            if (!shown) {
-                vm.setMessage(
-                    "Следующий ролик пока не готов. Ожидание MAX."
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun DashboardScreen(
-    state: ClientState,
-    vm: AdCoinViewModel,
-    controller: MaxRewardedController?,
-    onEnterPip: (File?) -> Unit,
-    onExitPip: () -> Unit,
-    isActivityResumed: Boolean,
-    onLaunchFreeform: () -> Unit,
-    onOpenStatsWindow: () -> Unit,
-    onOpenTimerWindow: () -> Unit,
-    onOpenLogcatWindow: () -> Unit
-) {
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .padding(16.dp)
-            .verticalScroll(rememberScrollState()),
-        verticalArrangement = Arrangement.Center,
-        horizontalAlignment = Alignment.CenterHorizontally
-    ) {
-        Text(
-            "Баланс: ${state.balance ?: "Загрузка..."}",
-            style = MaterialTheme.typography.headlineMedium
-        )
-
-        Spacer(modifier = Modifier.height(16.dp))
-
-        Text(
-            "Просмотрено роликов: ${state.videosCompleted}",
-            style = MaterialTheme.typography.bodyLarge
-        )
-
-        Spacer(modifier = Modifier.height(10.dp))
-
-        Text(
-            "Работа при выключении экрана",
-            style = MaterialTheme.typography.labelLarge
-        )
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            if (state.screenMode == BackgroundViewingService.SCREEN_MODE_DIM) {
-                Button(
-                    onClick = { vm.setScreenMode(BackgroundViewingService.SCREEN_MODE_DIM) },
-                    modifier = Modifier.weight(1f)
-                ) { Text("Тусклый экран") }
-            } else {
-                OutlinedButton(
-                    onClick = { vm.setScreenMode(BackgroundViewingService.SCREEN_MODE_DIM) },
-                    modifier = Modifier.weight(1f)
-                ) { Text("Тусклый экран") }
-            }
-
-            if (state.screenMode == BackgroundViewingService.SCREEN_MODE_OFF) {
-                Button(
-                    onClick = { vm.setScreenMode(BackgroundViewingService.SCREEN_MODE_OFF) },
-                    modifier = Modifier.weight(1f)
-                ) { Text("Экран гаснет") }
-            } else {
-                OutlinedButton(
-                    onClick = { vm.setScreenMode(BackgroundViewingService.SCREEN_MODE_OFF) },
-                    modifier = Modifier.weight(1f)
-                ) { Text("Экран гаснет") }
-            }
-        }
-        Text(
-            if (state.screenMode == BackgroundViewingService.SCREEN_MODE_DIM) {
-                "Дисплей остаётся включённым и затемняется; MAX может продолжать показ."
-            } else {
-                "Экран выключается обычным способом. Сервис удерживает CPU, но MAX может приостановить рекламу до разблокировки."
-            },
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
-
-        Spacer(modifier = Modifier.height(10.dp))
-
-        if (!state.message.isNullOrEmpty()) {
-            Text(
-                state.message ?: "",
-                color = MaterialTheme.colorScheme.error
-            )
-            Spacer(modifier = Modifier.height(16.dp))
-        }
-
-        OutlinedButton(
-            onClick = { onEnterPip(controller?.getLatestVideoFile()) },
-            enabled = isActivityResumed,
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            Text("Мини-окно приложения")
-        }
-
-        Spacer(modifier = Modifier.height(8.dp))
-
-        Button(
-            onClick = {
-                val activeController = controller ?: return@Button
-
-                // Не открываем PiP поверх рекламного Activity MAX:
-                // иначе касания по перекрытой области не попадут в рекламу.
-                val shown = activeController.show()
-
-                if (!shown) {
-                    Log.w(TAG, "Не удалось показать рекламу")
-                }
-            },
-            enabled = controller?.isReady() == true &&
-                isActivityResumed &&
-                !state.checkingReward,
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            Text(
-                if (controller == null) {
-                    "Инициализация рекламы..."
-                } else {
-                    "Смотреть рекламу"
-                }
-            )
-        }
-
-        Spacer(modifier = Modifier.height(8.dp))
-
-        OutlinedButton(
-            onClick = onLaunchFreeform,
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            Text("Запустить в Freeform")
-        }
-
-        Spacer(modifier = Modifier.height(8.dp))
-
-        OutlinedButton(
-            onClick = onOpenStatsWindow,
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            Text("Открыть окно статистики")
-        }
-
-        Spacer(modifier = Modifier.height(8.dp))
-
-        OutlinedButton(
-            onClick = onOpenTimerWindow,
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            Text("Открыть окно таймера")
-        }
-
-        Spacer(modifier = Modifier.height(8.dp))
-
-        OutlinedButton(
-            onClick = onOpenLogcatWindow,
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            Text("Просмотр ADB логов")
-        }
-
-        Spacer(modifier = Modifier.height(8.dp))
-
-        OutlinedButton(
-            onClick = {
-                if (state.infiniteMode) {
-                    vm.stopInfiniteMode()
-                } else {
-                    vm.startInfiniteMode()
-                }
-            },
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            Text(
-                if (state.infiniteMode) {
-                    "Остановить бесконечный просмотр"
-                } else {
-                    "Запустить бесконечный просмотр"
-                }
-            )
-        }
-
-        Spacer(modifier = Modifier.height(20.dp))
-        BuildInfo()
-    }
-}
-
-@Composable
-private fun BuildInfo() {
-    val shortCommit = BuildConfig.BUILD_COMMIT.take(7)
-    Text(
-        text = "Сборка: ${BuildConfig.BUILD_TIME} · Ветка: ${BuildConfig.BUILD_BRANCH} · Коммит: $shortCommit",
-        style = MaterialTheme.typography.labelSmall,
-        color = MaterialTheme.colorScheme.onSurfaceVariant
-    )
-}
-
-@Composable
-private fun PipStatus(
-    infiniteMode: Boolean,
-    videosCompleted: Int,
-    videoFile: File?,
-    balance: String
-) {
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .padding(8.dp),
-        verticalArrangement = Arrangement.spacedBy(4.dp)
-    ) {
-        Text(
-            "AdReverse",
-            fontWeight = FontWeight.Bold,
-            color = Color(0xFF8BDAA8),
-            style = MaterialTheme.typography.titleSmall
-        )
-
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween
-        ) {
-            Text(
-                "Баланс: $balance",
-                color = Color.LightGray,
-                style = MaterialTheme.typography.labelSmall
-            )
-            Text(
-                "Роликов: $videosCompleted",
-                color = Color.LightGray,
-                style = MaterialTheme.typography.labelSmall
-            )
-        }
-
-        if (videoFile != null && videoFile.exists() && videoFile.length() > 0L) {
-            AndroidView(
-                factory = { ctx ->
-                    android.widget.VideoView(ctx).apply {
-                        setVideoPath(videoFile.absolutePath)
-                        setOnPreparedListener { player ->
-                            player.isLooping = false
-                            start()
-                        }
-                        setOnErrorListener { _, what, extra ->
-                            Log.e(TAG, "PiP video error: $what / $extra")
-                            true
-                        }
-                    }
-                },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .weight(1f)
-            )
-        } else {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .weight(1f),
-                verticalArrangement = Arrangement.Center,
-                horizontalAlignment = Alignment.CenterHorizontally
-            ) {
-                Text(
-                    if (infiniteMode) "Просмотр активен" else "Приложение работает",
-                    fontWeight = FontWeight.SemiBold,
-                    color = Color.White
-                )
-                Text(
-                    "Ожидание рекламного видео",
-                    color = Color.LightGray,
-                    style = MaterialTheme.typography.bodySmall
-                )
-            }
-        }
-
-        Text(
-            if (infiniteMode) "Автопросмотр включён · $videosCompleted" else "Мини-окно приложения",
-            color = Color.LightGray,
-            style = MaterialTheme.typography.labelSmall
-        )
-    }
-}
-
-@Composable
-private fun LoginScreen(vm: AdCoinViewModel) {
-    val state by vm.state.collectAsState()
-
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .padding(16.dp),
-        verticalArrangement = Arrangement.Center
-    ) {
-        OutlinedTextField(
-            value = state.email,
-            onValueChange = vm::setEmail,
-            label = { Text("Email") },
-            modifier = Modifier.fillMaxWidth(),
-            enabled = !state.loading && !state.codeSent
-        )
-
-        Spacer(modifier = Modifier.height(8.dp))
-
-        if (!state.codeSent) {
-            Button(
-                onClick = { vm.sendCode() },
-                enabled = !state.loading,
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Text("Отправить код")
-            }
-        } else {
-            OutlinedTextField(
-                value = state.code,
-                onValueChange = vm::setCode,
-                label = { Text("Код из письма") },
-                modifier = Modifier.fillMaxWidth(),
-                enabled = !state.loading
-            )
-
-            Spacer(modifier = Modifier.height(8.dp))
-
-            Button(
-                onClick = { vm.login() },
-                enabled = !state.loading,
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Text("Войти")
-            }
-        }
-
-        if (state.loading) {
-            Spacer(modifier = Modifier.height(8.dp))
-
-            CircularProgressIndicator(
-                modifier = Modifier.align(Alignment.CenterHorizontally)
-            )
-        }
-
-        if (!state.message.isNullOrEmpty()) {
-            Spacer(modifier = Modifier.height(8.dp))
-
-            Text(
-                state.message ?: "",
-                color = MaterialTheme.colorScheme.error
-            )
-        }
-    }
-}
-}{SIZE%x*}
-                    HEIGHT=\${SIZE#*x}
-                    RIGHT=\$((WIDTH / 2))
-                    BOTTOM=\$((HEIGHT * 9 / 10))
+}((WIDTH / 2))
+                    BOTTOM=${'((HEIGHT * 9 / 10))
                     TASK_ID=""
-
-                    # MAX may finish creating its fullscreen task a little after
-                    # the onAdDisplayed callback. Wait for it instead of giving up.
                     ATTEMPT=0
-                    while [ "\${'$'}ATTEMPT" -lt 20 ]; do
-                        TASK_ID=\$(dumpsys activity activities | awk '
+                    while [ "@@DOLLAR@@ATTEMPT" -lt 20 ]; do
+                        TASK_ID=@@DOLLAR@@(dumpsys activity activities | awk '
                             /Task[{]/ {
                                 taskId = ""
-                                if (match(\$0, /#[0-9]+/)) {
-                                    taskId = substr(\$0, RSTART + 1, RLENGTH - 1)
+                                if (match(@@DOLLAR@@0, /#[0-9]+/)) {
+                                    taskId = substr(@@DOLLAR@@0, RSTART + 1, RLENGTH - 1)
                                 }
                             }
                             /AppLovinFullscreen(Activity|ImmersiveActivity)/ && taskId != "" {
@@ -2743,23 +433,356 @@ private fun LoginScreen(vm: AdCoinViewModel) {
                                 exit
                             }
                         ')
-
-                        if [ -n "\${'$'}TASK_ID" ]; then
-                            am task resize "\${'$'}TASK_ID" "0,0,\${'$'}RIGHT,\$BOTTOM"
-                            sleep 0.25
-                            STATE=\$(dumpsys activity activities | grep -E "Task\{.*#\${'$'}TASK_ID|windowingMode=5|mWindowingMode=5" | head -n 8)
-                            echo "MAX_FREEFORM attempt=\${'$'}ATTEMPT task=\${'$'}TASK_ID state=\$STATE"
+                        if [ -n "@@DOLLAR@@TASK_ID" ]; then
+                            am task resize "@@DOLLAR@@TASK_ID" "0,0,@@DOLLAR@@RIGHT,@@DOLLAR@@BOTTOM"
+                            echo "MAX_FREEFORM attempt=@@DOLLAR@@ATTEMPT task=@@DOLLAR@@TASK_ID"
                         fi
-
-                        ATTEMPT=\$((ATTEMPT + 1))
+                        ATTEMPT=@@DOLLAR@@((ATTEMPT + 1))
                         sleep 0.25
                     done
-
-                    if [ -z "\${'$'}TASK_ID" ]; then
+                    if [ -z "@@DOLLAR@@TASK_ID" ]; then
                         echo "MAX_TASK_NOT_FOUND"
                         exit 2
                     fi
+                    dumpsys activity activities | grep -A 12 -B 2 "AppLovinFullscreen"
+                """.trimIndent()
+                val process = Shizuku.newProcess(arrayOf("sh", "-c", command), null, null)
+                val output = process.inputStream.bufferedReader().use { it.readText() }
+                val exitCode = process.waitFor()
+                Log.i(TAG, "MAX Freeform enforcement exit=$exitCode output=$output")
+            } catch (e: Exception) {
+                Log.e(TAG, "Не удалось перевести MAX в Freeform-окно", e)
+            }
+        }.start()
+    }
 
+}((HEIGHT * 9 / 10))
+                    TASK_ID=""
+                    ATTEMPT=0
+                    while [ "${'ATTEMPT" -lt 20 ]; do
+                        TASK_ID=@@DOLLAR@@(dumpsys activity activities | awk '
+                            /Task[{]/ {
+                                taskId = ""
+                                if (match(@@DOLLAR@@0, /#[0-9]+/)) {
+                                    taskId = substr(@@DOLLAR@@0, RSTART + 1, RLENGTH - 1)
+                                }
+                            }
+                            /AppLovinFullscreen(Activity|ImmersiveActivity)/ && taskId != "" {
+                                print taskId
+                                exit
+                            }
+                        ')
+                        if [ -n "@@DOLLAR@@TASK_ID" ]; then
+                            am task resize "@@DOLLAR@@TASK_ID" "0,0,@@DOLLAR@@RIGHT,@@DOLLAR@@BOTTOM"
+                            echo "MAX_FREEFORM attempt=@@DOLLAR@@ATTEMPT task=@@DOLLAR@@TASK_ID"
+                        fi
+                        ATTEMPT=@@DOLLAR@@((ATTEMPT + 1))
+                        sleep 0.25
+                    done
+                    if [ -z "@@DOLLAR@@TASK_ID" ]; then
+                        echo "MAX_TASK_NOT_FOUND"
+                        exit 2
+                    fi
+                    dumpsys activity activities | grep -A 12 -B 2 "AppLovinFullscreen"
+                """.trimIndent()
+                val process = Shizuku.newProcess(arrayOf("sh", "-c", command), null, null)
+                val output = process.inputStream.bufferedReader().use { it.readText() }
+                val exitCode = process.waitFor()
+                Log.i(TAG, "MAX Freeform enforcement exit=$exitCode output=$output")
+            } catch (e: Exception) {
+                Log.e(TAG, "Не удалось перевести MAX в Freeform-окно", e)
+            }
+        }.start()
+    }
+
+}ATTEMPT" -lt 20 ]; do
+                        TASK_ID=${'(dumpsys activity activities | awk '
+                            /Task[{]/ {
+                                taskId = ""
+                                if (match(@@DOLLAR@@0, /#[0-9]+/)) {
+                                    taskId = substr(@@DOLLAR@@0, RSTART + 1, RLENGTH - 1)
+                                }
+                            }
+                            /AppLovinFullscreen(Activity|ImmersiveActivity)/ && taskId != "" {
+                                print taskId
+                                exit
+                            }
+                        ')
+                        if [ -n "@@DOLLAR@@TASK_ID" ]; then
+                            am task resize "@@DOLLAR@@TASK_ID" "0,0,@@DOLLAR@@RIGHT,@@DOLLAR@@BOTTOM"
+                            echo "MAX_FREEFORM attempt=@@DOLLAR@@ATTEMPT task=@@DOLLAR@@TASK_ID"
+                        fi
+                        ATTEMPT=@@DOLLAR@@((ATTEMPT + 1))
+                        sleep 0.25
+                    done
+                    if [ -z "@@DOLLAR@@TASK_ID" ]; then
+                        echo "MAX_TASK_NOT_FOUND"
+                        exit 2
+                    fi
+                    dumpsys activity activities | grep -A 12 -B 2 "AppLovinFullscreen"
+                """.trimIndent()
+                val process = Shizuku.newProcess(arrayOf("sh", "-c", command), null, null)
+                val output = process.inputStream.bufferedReader().use { it.readText() }
+                val exitCode = process.waitFor()
+                Log.i(TAG, "MAX Freeform enforcement exit=$exitCode output=$output")
+            } catch (e: Exception) {
+                Log.e(TAG, "Не удалось перевести MAX в Freeform-окно", e)
+            }
+        }.start()
+    }
+
+}(dumpsys activity activities | awk '
+                            /Task[{]/ {
+                                taskId = ""
+                                if (match(${'0, /#[0-9]+/)) {
+                                    taskId = substr(@@DOLLAR@@0, RSTART + 1, RLENGTH - 1)
+                                }
+                            }
+                            /AppLovinFullscreen(Activity|ImmersiveActivity)/ && taskId != "" {
+                                print taskId
+                                exit
+                            }
+                        ')
+                        if [ -n "@@DOLLAR@@TASK_ID" ]; then
+                            am task resize "@@DOLLAR@@TASK_ID" "0,0,@@DOLLAR@@RIGHT,@@DOLLAR@@BOTTOM"
+                            echo "MAX_FREEFORM attempt=@@DOLLAR@@ATTEMPT task=@@DOLLAR@@TASK_ID"
+                        fi
+                        ATTEMPT=@@DOLLAR@@((ATTEMPT + 1))
+                        sleep 0.25
+                    done
+                    if [ -z "@@DOLLAR@@TASK_ID" ]; then
+                        echo "MAX_TASK_NOT_FOUND"
+                        exit 2
+                    fi
+                    dumpsys activity activities | grep -A 12 -B 2 "AppLovinFullscreen"
+                """.trimIndent()
+                val process = Shizuku.newProcess(arrayOf("sh", "-c", command), null, null)
+                val output = process.inputStream.bufferedReader().use { it.readText() }
+                val exitCode = process.waitFor()
+                Log.i(TAG, "MAX Freeform enforcement exit=$exitCode output=$output")
+            } catch (e: Exception) {
+                Log.e(TAG, "Не удалось перевести MAX в Freeform-окно", e)
+            }
+        }.start()
+    }
+
+}0, /#[0-9]+/)) {
+                                    taskId = substr(${'0, RSTART + 1, RLENGTH - 1)
+                                }
+                            }
+                            /AppLovinFullscreen(Activity|ImmersiveActivity)/ && taskId != "" {
+                                print taskId
+                                exit
+                            }
+                        ')
+                        if [ -n "@@DOLLAR@@TASK_ID" ]; then
+                            am task resize "@@DOLLAR@@TASK_ID" "0,0,@@DOLLAR@@RIGHT,@@DOLLAR@@BOTTOM"
+                            echo "MAX_FREEFORM attempt=@@DOLLAR@@ATTEMPT task=@@DOLLAR@@TASK_ID"
+                        fi
+                        ATTEMPT=@@DOLLAR@@((ATTEMPT + 1))
+                        sleep 0.25
+                    done
+                    if [ -z "@@DOLLAR@@TASK_ID" ]; then
+                        echo "MAX_TASK_NOT_FOUND"
+                        exit 2
+                    fi
+                    dumpsys activity activities | grep -A 12 -B 2 "AppLovinFullscreen"
+                """.trimIndent()
+                val process = Shizuku.newProcess(arrayOf("sh", "-c", command), null, null)
+                val output = process.inputStream.bufferedReader().use { it.readText() }
+                val exitCode = process.waitFor()
+                Log.i(TAG, "MAX Freeform enforcement exit=$exitCode output=$output")
+            } catch (e: Exception) {
+                Log.e(TAG, "Не удалось перевести MAX в Freeform-окно", e)
+            }
+        }.start()
+    }
+
+}0, RSTART + 1, RLENGTH - 1)
+                                }
+                            }
+                            /AppLovinFullscreen(Activity|ImmersiveActivity)/ && taskId != "" {
+                                print taskId
+                                exit
+                            }
+                        ')
+                        if [ -n "${'TASK_ID" ]; then
+                            am task resize "@@DOLLAR@@TASK_ID" "0,0,@@DOLLAR@@RIGHT,@@DOLLAR@@BOTTOM"
+                            echo "MAX_FREEFORM attempt=@@DOLLAR@@ATTEMPT task=@@DOLLAR@@TASK_ID"
+                        fi
+                        ATTEMPT=@@DOLLAR@@((ATTEMPT + 1))
+                        sleep 0.25
+                    done
+                    if [ -z "@@DOLLAR@@TASK_ID" ]; then
+                        echo "MAX_TASK_NOT_FOUND"
+                        exit 2
+                    fi
+                    dumpsys activity activities | grep -A 12 -B 2 "AppLovinFullscreen"
+                """.trimIndent()
+                val process = Shizuku.newProcess(arrayOf("sh", "-c", command), null, null)
+                val output = process.inputStream.bufferedReader().use { it.readText() }
+                val exitCode = process.waitFor()
+                Log.i(TAG, "MAX Freeform enforcement exit=$exitCode output=$output")
+            } catch (e: Exception) {
+                Log.e(TAG, "Не удалось перевести MAX в Freeform-окно", e)
+            }
+        }.start()
+    }
+
+}TASK_ID" ]; then
+                            am task resize "${'TASK_ID" "0,0,@@DOLLAR@@RIGHT,@@DOLLAR@@BOTTOM"
+                            echo "MAX_FREEFORM attempt=@@DOLLAR@@ATTEMPT task=@@DOLLAR@@TASK_ID"
+                        fi
+                        ATTEMPT=@@DOLLAR@@((ATTEMPT + 1))
+                        sleep 0.25
+                    done
+                    if [ -z "@@DOLLAR@@TASK_ID" ]; then
+                        echo "MAX_TASK_NOT_FOUND"
+                        exit 2
+                    fi
+                    dumpsys activity activities | grep -A 12 -B 2 "AppLovinFullscreen"
+                """.trimIndent()
+                val process = Shizuku.newProcess(arrayOf("sh", "-c", command), null, null)
+                val output = process.inputStream.bufferedReader().use { it.readText() }
+                val exitCode = process.waitFor()
+                Log.i(TAG, "MAX Freeform enforcement exit=$exitCode output=$output")
+            } catch (e: Exception) {
+                Log.e(TAG, "Не удалось перевести MAX в Freeform-окно", e)
+            }
+        }.start()
+    }
+
+}TASK_ID" "0,0,${'RIGHT,@@DOLLAR@@BOTTOM"
+                            echo "MAX_FREEFORM attempt=@@DOLLAR@@ATTEMPT task=@@DOLLAR@@TASK_ID"
+                        fi
+                        ATTEMPT=@@DOLLAR@@((ATTEMPT + 1))
+                        sleep 0.25
+                    done
+                    if [ -z "@@DOLLAR@@TASK_ID" ]; then
+                        echo "MAX_TASK_NOT_FOUND"
+                        exit 2
+                    fi
+                    dumpsys activity activities | grep -A 12 -B 2 "AppLovinFullscreen"
+                """.trimIndent()
+                val process = Shizuku.newProcess(arrayOf("sh", "-c", command), null, null)
+                val output = process.inputStream.bufferedReader().use { it.readText() }
+                val exitCode = process.waitFor()
+                Log.i(TAG, "MAX Freeform enforcement exit=$exitCode output=$output")
+            } catch (e: Exception) {
+                Log.e(TAG, "Не удалось перевести MAX в Freeform-окно", e)
+            }
+        }.start()
+    }
+
+}RIGHT,${'BOTTOM"
+                            echo "MAX_FREEFORM attempt=@@DOLLAR@@ATTEMPT task=@@DOLLAR@@TASK_ID"
+                        fi
+                        ATTEMPT=@@DOLLAR@@((ATTEMPT + 1))
+                        sleep 0.25
+                    done
+                    if [ -z "@@DOLLAR@@TASK_ID" ]; then
+                        echo "MAX_TASK_NOT_FOUND"
+                        exit 2
+                    fi
+                    dumpsys activity activities | grep -A 12 -B 2 "AppLovinFullscreen"
+                """.trimIndent()
+                val process = Shizuku.newProcess(arrayOf("sh", "-c", command), null, null)
+                val output = process.inputStream.bufferedReader().use { it.readText() }
+                val exitCode = process.waitFor()
+                Log.i(TAG, "MAX Freeform enforcement exit=$exitCode output=$output")
+            } catch (e: Exception) {
+                Log.e(TAG, "Не удалось перевести MAX в Freeform-окно", e)
+            }
+        }.start()
+    }
+
+}BOTTOM"
+                            echo "MAX_FREEFORM attempt=${'ATTEMPT task=@@DOLLAR@@TASK_ID"
+                        fi
+                        ATTEMPT=@@DOLLAR@@((ATTEMPT + 1))
+                        sleep 0.25
+                    done
+                    if [ -z "@@DOLLAR@@TASK_ID" ]; then
+                        echo "MAX_TASK_NOT_FOUND"
+                        exit 2
+                    fi
+                    dumpsys activity activities | grep -A 12 -B 2 "AppLovinFullscreen"
+                """.trimIndent()
+                val process = Shizuku.newProcess(arrayOf("sh", "-c", command), null, null)
+                val output = process.inputStream.bufferedReader().use { it.readText() }
+                val exitCode = process.waitFor()
+                Log.i(TAG, "MAX Freeform enforcement exit=$exitCode output=$output")
+            } catch (e: Exception) {
+                Log.e(TAG, "Не удалось перевести MAX в Freeform-окно", e)
+            }
+        }.start()
+    }
+
+}ATTEMPT task=${'TASK_ID"
+                        fi
+                        ATTEMPT=@@DOLLAR@@((ATTEMPT + 1))
+                        sleep 0.25
+                    done
+                    if [ -z "@@DOLLAR@@TASK_ID" ]; then
+                        echo "MAX_TASK_NOT_FOUND"
+                        exit 2
+                    fi
+                    dumpsys activity activities | grep -A 12 -B 2 "AppLovinFullscreen"
+                """.trimIndent()
+                val process = Shizuku.newProcess(arrayOf("sh", "-c", command), null, null)
+                val output = process.inputStream.bufferedReader().use { it.readText() }
+                val exitCode = process.waitFor()
+                Log.i(TAG, "MAX Freeform enforcement exit=$exitCode output=$output")
+            } catch (e: Exception) {
+                Log.e(TAG, "Не удалось перевести MAX в Freeform-окно", e)
+            }
+        }.start()
+    }
+
+}TASK_ID"
+                        fi
+                        ATTEMPT=${'((ATTEMPT + 1))
+                        sleep 0.25
+                    done
+                    if [ -z "@@DOLLAR@@TASK_ID" ]; then
+                        echo "MAX_TASK_NOT_FOUND"
+                        exit 2
+                    fi
+                    dumpsys activity activities | grep -A 12 -B 2 "AppLovinFullscreen"
+                """.trimIndent()
+                val process = Shizuku.newProcess(arrayOf("sh", "-c", command), null, null)
+                val output = process.inputStream.bufferedReader().use { it.readText() }
+                val exitCode = process.waitFor()
+                Log.i(TAG, "MAX Freeform enforcement exit=$exitCode output=$output")
+            } catch (e: Exception) {
+                Log.e(TAG, "Не удалось перевести MAX в Freeform-окно", e)
+            }
+        }.start()
+    }
+
+}((ATTEMPT + 1))
+                        sleep 0.25
+                    done
+                    if [ -z "${'TASK_ID" ]; then
+                        echo "MAX_TASK_NOT_FOUND"
+                        exit 2
+                    fi
+                    dumpsys activity activities | grep -A 12 -B 2 "AppLovinFullscreen"
+                """.trimIndent()
+                val process = Shizuku.newProcess(arrayOf("sh", "-c", command), null, null)
+                val output = process.inputStream.bufferedReader().use { it.readText() }
+                val exitCode = process.waitFor()
+                Log.i(TAG, "MAX Freeform enforcement exit=$exitCode output=$output")
+            } catch (e: Exception) {
+                Log.e(TAG, "Не удалось перевести MAX в Freeform-окно", e)
+            }
+        }.start()
+    }
+
+}TASK_ID" ]; then
+                        echo "MAX_TASK_NOT_FOUND"
+                        exit 2
+                    fi
                     dumpsys activity activities | grep -A 12 -B 2 "AppLovinFullscreen"
                 """.trimIndent()
                 val process = Shizuku.newProcess(arrayOf("sh", "-c", command), null, null)
