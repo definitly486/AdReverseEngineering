@@ -10,6 +10,7 @@ import android.os.Build
 import android.accessibilityservice.GestureDescription
 import android.os.Handler
 import android.os.Looper
+import android.os.PowerManager
 import android.os.SystemClock
 import java.util.concurrent.Executor
 import android.util.Log
@@ -32,10 +33,54 @@ class AdCloseAccessibilityService : AccessibilityService() {
     private var armedAt = 0L
     private var lastVisualScanAt = 0L
     private var lastChooserDismissAt = 0L
-    private var lastBlackScanAt = 0L
     private var blackScreenSince = 0L
     private var blackScreenReported = false
+    private var blackScreenArmedAt = 0L
+    private var blackScanInProgress = false
+    private var blackMonitorScheduled = false
     private val mainHandler = Handler(Looper.getMainLooper())
+    private val blackScreenMonitor = object : Runnable {
+        override fun run() {
+            val prefs = getSharedPreferences(AdAutoCloser.PREFS, MODE_PRIVATE)
+            if (!prefs.getBoolean(AdAutoCloser.KEY_ACTIVE, false)) {
+                blackMonitorScheduled = false
+                blackScreenArmedAt = 0L
+                if (blackScreenSince != 0L || blackScreenReported) {
+                    resetBlackScreenCandidate("ad_watch_stopped")
+                }
+                return
+            }
+            val currentArmedAt = prefs.getLong(KEY_ARMED_AT, 0L)
+            if (currentArmedAt != blackScreenArmedAt) {
+                blackScreenArmedAt = currentArmedAt
+                resetBlackScreenCandidate("new_ad_session")
+            }
+
+            // SCREEN_OFF mode intentionally turns the panel off. A black screenshot
+            // in that state is not evidence that the MAX creative itself is broken.
+            val powerManager = getSystemService(PowerManager::class.java)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R &&
+                powerManager?.isInteractive == true
+            ) {
+                val expectedPackage = prefs.getString(AdAutoCloser.KEY_AD_PACKAGE, null)
+                if (!expectedPackage.isNullOrBlank()) {
+                    val roots = collectAdWindowRoots(expectedPackage)
+                    if (roots.isEmpty()) {
+                        if (blackScreenSince != 0L || blackScreenReported) {
+                            resetBlackScreenCandidate("max_window_unavailable")
+                        }
+                    } else {
+                        scanForBlackScreen(roots, expectedPackage)
+                    }
+                }
+            } else if (blackScreenSince != 0L || blackScreenReported) {
+                // Do not count time spent with the panel switched off toward the
+                // five-second black-creative confirmation window.
+                resetBlackScreenCandidate("display_not_interactive")
+            }
+            mainHandler.postDelayed(this, BLACK_SCAN_INTERVAL_MS)
+        }
+    }
 
     override fun onServiceConnected() {
         super.onServiceConnected()
@@ -48,11 +93,14 @@ class AdCloseAccessibilityService : AccessibilityService() {
         val prefs = getSharedPreferences(AdAutoCloser.PREFS, MODE_PRIVATE)
         if (!prefs.getBoolean(AdAutoCloser.KEY_ACTIVE, false)) {
             armedAt = 0L
+            mainHandler.removeCallbacks(blackScreenMonitor)
+            blackMonitorScheduled = false
             if (blackScreenSince != 0L || blackScreenReported) {
                 resetBlackScreenCandidate("ad_watch_stopped")
             }
             return
         }
+        startBlackScreenMonitor()
 
         // Запоминаем момент, когда сервис был вооружён
         if (armedAt == 0L) {
@@ -123,14 +171,6 @@ class AdCloseAccessibilityService : AccessibilityService() {
             return
         }
 
-        // Check the actual MAX window independently from close-button detection.
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R &&
-            now - lastBlackScanAt >= BLACK_SCAN_INTERVAL_MS
-        ) {
-            lastBlackScanAt = now
-            scanForBlackScreen(roots, expectedPackage)
-        }
-
         if (now - lastTreeDumpAt >= TREE_DUMP_INTERVAL_MS) {
             lastTreeDumpAt = now
             Log.i(TAG, "TREE_DIAG expected=$expectedPackage roots=${roots.size} aggressive=${now - armedAt > AGGRESSIVE_AFTER_MS}")
@@ -182,19 +222,49 @@ class AdCloseAccessibilityService : AccessibilityService() {
         Log.v(TAG, "armed; no Accessibility target; visual X scan requested")
     }
 
+    private fun startBlackScreenMonitor() {
+        if (blackMonitorScheduled || Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return
+        blackMonitorScheduled = true
+        mainHandler.post(blackScreenMonitor)
+    }
+
+    private fun collectAdWindowRoots(expectedPackage: String): List<AccessibilityNodeInfo> {
+        val roots = ArrayList<AccessibilityNodeInfo>()
+        rootInActiveWindow?.let { root ->
+            if (root.packageName?.toString() == expectedPackage) roots.add(root)
+        }
+        runCatching {
+            windows.forEach { window ->
+                val candidate = window.root
+                if (candidate != null && candidate.packageName?.toString() == expectedPackage) {
+                    roots.add(candidate)
+                }
+            }
+        }.onFailure { Log.w(TAG, "cannot enumerate windows for black-screen scan", it) }
+        return roots
+    }
+
     /**
      * Samples the MAX window only (not the whole display). A screen is considered
      * black when at least 98% of a 32x32 sample grid has RGB channels <= 18.
-     * The condition must remain true for five seconds before it is reported.
+     * The condition must remain true for five seconds before recovery is attempted.
+     * Scans run independently of Accessibility event delivery while the display is interactive.
      */
     private fun scanForBlackScreen(
         roots: List<AccessibilityNodeInfo>,
         expectedPackage: String
     ) {
+        if (blackScanInProgress || roots.isEmpty()) return
+        val powerManager = getSystemService(PowerManager::class.java)
+        if (powerManager?.isInteractive != true) {
+            resetBlackScreenCandidate("display_not_interactive")
+            return
+        }
         val root = roots.firstOrNull() ?: return
         val windowRect = Rect().also(root::getBoundsInScreen)
         if (windowRect.isEmpty) return
 
+        blackScanInProgress = true
         runCatching {
             takeScreenshot(
                 android.view.Display.DEFAULT_DISPLAY,
@@ -261,6 +331,11 @@ class AdCloseAccessibilityService : AccessibilityService() {
                                                 "ratio=${"%.3f".format(java.util.Locale.US, ratio)} " +
                                                 "durationMs=$duration window=$bounds"
                                         )
+                                        val recoveryScheduled = AdAutoCloser.forceCloseTrackedActivity(
+                                            expectedPackage,
+                                            "black_screen ratio=${"%.3f".format(java.util.Locale.US, ratio)}"
+                                        )
+                                        Log.w(TAG, "BLACK_SCREEN_RECOVERY scheduled=$recoveryScheduled")
                                     } else {
                                         Log.d(
                                             TAG,
@@ -287,16 +362,19 @@ class AdCloseAccessibilityService : AccessibilityService() {
                             }
                         } finally {
                             buffer.close()
+                            blackScanInProgress = false
                         }
                     }
 
                     override fun onFailure(errorCode: Int) {
+                        blackScanInProgress = false
                         // A failed/blocked screenshot is unknown, never classify it as black.
                         Log.w(TAG, "black-screen screenshot unavailable: code=$errorCode")
                     }
                 }
             )
         }.onFailure {
+            blackScanInProgress = false
             Log.w(TAG, "black-screen scan could not start", it)
         }
     }
@@ -737,6 +815,12 @@ class AdCloseAccessibilityService : AccessibilityService() {
     }
 
     override fun onInterrupt() = Unit
+
+    override fun onDestroy() {
+        mainHandler.removeCallbacks(blackScreenMonitor)
+        blackMonitorScheduled = false
+        super.onDestroy()
+    }
 
     companion object {
         private const val TAG = "AdCoin.AccessClose"
