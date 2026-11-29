@@ -311,13 +311,13 @@ class AdCloseAccessibilityService : AccessibilityService() {
             val duration = now - blackSinceElapsed
             if (duration >= BLACK_STABLE_DURATION_MS && !blackAlerted) {
                 blackAlerted = true
-                val result = "type=BLACK_AD_WINDOW black=\${blackPercent}% duration=\${duration}ms bounds=$bounds"
+                val result = "type=BLACK_AD_WINDOW black=${blackPercent}% duration=${duration}ms bounds=$bounds"
                 Log.w(TAG, "BLACK_AD_WINDOW detected: $result")
                 prefs.edit().putString(AdAutoCloser.KEY_LAST_RESULT, result).apply()
             }
         } else {
             if (blackSinceElapsed != 0L || blackAlerted) {
-                Log.i(TAG, "MAX window is no longer black: black=\${blackPercent}%")
+                Log.i(TAG, "MAX window is no longer black: black=${blackPercent}%")
             }
             blackSinceElapsed = 0L
             blackAlerted = false
