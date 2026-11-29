@@ -224,10 +224,7 @@ class AdCloseAccessibilityService : AccessibilityService() {
                         val buffer = result.hardwareBuffer
                         try {
                             val bitmap = Bitmap.wrapHardwareBuffer(buffer, result.colorSpace)
-                            if (bitmap == null) {
-                                scheduleNextBlackWindowCheck()
-                                return
-                            }
+                            if (bitmap == null) return
                             try {
                                 val bounds = Rect(
                                     adBounds.left.coerceAtLeast(0),
@@ -760,7 +757,7 @@ class AdCloseAccessibilityService : AccessibilityService() {
         private const val CLICK_COOLDOWN_MS = 800L
         private const val TREE_DUMP_INTERVAL_MS = 2000L
         private const val VISUAL_SCAN_INTERVAL_MS = 1200L
-        private const val BLACK_CHECK_INTERVAL_MS = 1000L
+        private const val BLACK_CHECK_INTERVAL_MS = 2000L
         private const val BLACK_STABLE_DURATION_MS = 5000L
         private const val BLACK_PERCENT_THRESHOLD = 98
         private const val BLACK_CHANNEL_THRESHOLD = 18
