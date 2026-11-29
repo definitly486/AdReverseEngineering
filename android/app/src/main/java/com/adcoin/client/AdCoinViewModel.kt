@@ -54,6 +54,8 @@ class AdCoinViewModel(application: Application) : AndroidViewModel(application) 
     private var lastConfirmedRewardAt = backgroundPrefs.getLong(
         BackgroundViewingService.KEY_LAST_REWARD_AT, 0L
     )
+    // One recovery attempt per last confirmed credit; displaying an ad never resets the timer.
+    private var recoveryAttemptedForRewardAt = 0L
 
     private fun persistServerStats(wallet: WalletSnapshot) {
         val editor = serverStatsPrefs.edit()
@@ -101,18 +103,16 @@ class AdCoinViewModel(application: Application) : AndroidViewModel(application) 
 
                 val elapsed = System.currentTimeMillis() - lastConfirmedRewardAt
                 if (lastConfirmedRewardAt > 0L &&
+                    recoveryAttemptedForRewardAt != lastConfirmedRewardAt &&
                     elapsed >= INFINITE_REWARD_TIMEOUT_MS
                 ) {
+                    recoveryAttemptedForRewardAt = lastConfirmedRewardAt
                     Log.w(
                         "AdCoin.Reward",
                         "No server-confirmed reward for ${elapsed}ms; stopping playback"
                     )
-                    // Keep the infinite session alive. Ask MainActivity to finish the
-                    // stale MAX Activity, reload the rewarded placement and retry.
-                    lastConfirmedRewardAt = System.currentTimeMillis()
-                    backgroundPrefs.edit()
-                        .putLong(BackgroundViewingService.KEY_LAST_REWARD_AT, lastConfirmedRewardAt)
-                        .apply()
+                    // Preserve the last-credit timestamp: the timeout is measured from
+                    // the last server-confirmed credit, not from display or recovery.
                     _state.value = _state.value.copy(
                         adReady = false,
                         adDisplayed = false,
@@ -123,7 +123,7 @@ class AdCoinViewModel(application: Application) : AndroidViewModel(application) 
                         autoShowNext = false,
                         retryPending = true,
                         recoverStalledAd = true,
-                        message = "За 3 минуты AdCoin не подтвердил начисление. Закрываем зависшее рекламное окно и перезапускаем просмотр…"
+                        message = "За 2 минуты AdCoin не подтвердил начисление. Закрываем зависшее рекламное окно и перезапускаем просмотр…"
                     )
 
                     runCatching {
@@ -298,8 +298,6 @@ class AdCoinViewModel(application: Application) : AndroidViewModel(application) 
 
     fun onMaxAdDisplayed() {
         balanceBeforeCurrentAd = _state.value.balance
-        lastConfirmedRewardAt = System.currentTimeMillis()
-        backgroundPrefs.edit().putLong(BackgroundViewingService.KEY_LAST_REWARD_AT, lastConfirmedRewardAt).apply()
         _state.value = _state.value.copy(
             adReady = false, adDisplayed = true, adHidden = false,
             rewardVerifiedForAd = false, autoShowNext = false
@@ -383,6 +381,7 @@ class AdCoinViewModel(application: Application) : AndroidViewModel(application) 
 
             if (credited) {
                 lastConfirmedRewardAt = System.currentTimeMillis()
+                recoveryAttemptedForRewardAt = 0L
                 backgroundPrefs.edit()
                     .putLong(BackgroundViewingService.KEY_LAST_REWARD_AT, lastConfirmedRewardAt)
                     .apply()
