@@ -15,6 +15,7 @@ import java.util.concurrent.Executor
 import android.util.Log
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
+import android.widget.Toast
 
 /**
  * Opt-in helper. Armed only while a MAX ad is displayed.
@@ -249,6 +250,11 @@ class AdCloseAccessibilityService : AccessibilityService() {
                                             .putFloat(KEY_BLACK_SCREEN_RATIO, ratio)
                                             .putLong(KEY_BLACK_SCREEN_DETECTED_AT, now)
                                             .apply()
+                                        Toast.makeText(
+                                            applicationContext,
+                                            "Обнаружен чёрный экран рекламы",
+                                            Toast.LENGTH_LONG
+                                        ).show()
                                         Log.w(
                                             TAG,
                                             "BLACK_SCREEN_DETECTED package=$expectedPackage " +
