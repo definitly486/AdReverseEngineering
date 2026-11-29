@@ -231,9 +231,8 @@ class MainActivity : ComponentActivity() {
     }
 
     /**
-     * MAX creates its own fullscreen task. Once the SDK reports the impression,
-     * repeatedly move that task into a bounded Freeform window: on some Android
-     * builds the task is not visible in dumpsys immediately after onAdDisplayed.
+     * MAX creates its own fullscreen task. Keep applying bounded task dimensions
+     * while the SDK-created task settles, rather than relying on a single resize.
      */
     private fun moveMaxAdToSeparateFreeform() {
         if (!Shizuku.pingBinder() ||
@@ -248,23 +247,19 @@ class MainActivity : ComponentActivity() {
                 val command = """
                     settings put global enable_freeform_support 1
                     settings put global force_resizable_activities 1
-
-                    SIZE=\$(wm size | tail -n 1 | sed 's/.*: //')
-                    WIDTH=\${'
-                    HEIGHT=\${'
-                    RIGHT=\$((WIDTH / 2))
-                    BOTTOM=\$((HEIGHT * 9 / 10))
+                    SIZE=$(wm size | tail -n 1 | sed 's/.*: //')
+                    WIDTH=${'$'}{SIZE%x*}
+                    HEIGHT=${'$'}{SIZE#*x}
+                    RIGHT=$((WIDTH / 2))
+                    BOTTOM=$((HEIGHT * 9 / 10))
                     TASK_ID=""
-
-                    # MAX may finish creating its fullscreen task a little after
-                    # the onAdDisplayed callback. Wait for it instead of giving up.
                     ATTEMPT=0
-                    while [ "\${'$'}ATTEMPT" -lt 20 ]; do
-                        TASK_ID=\$(dumpsys activity activities | awk '
+                    while [ "${'$'}ATTEMPT" -lt 20 ]; do
+                        TASK_ID=$(dumpsys activity activities | awk '
                             /Task[{]/ {
                                 taskId = ""
-                                if (match(\${'$'}0, /#[0-9]+/)) {
-                                    taskId = substr(\$0, RSTART + 1, RLENGTH - 1)
+                                if (match($0, /#[0-9]+/)) {
+                                    taskId = substr($0, RSTART + 1, RLENGTH - 1)
                                 }
                             }
                             /AppLovinFullscreen(Activity|ImmersiveActivity)/ && taskId != "" {
@@ -272,23 +267,17 @@ class MainActivity : ComponentActivity() {
                                 exit
                             }
                         ')
-
-                        if [ -n "\${'$'}TASK_ID" ]; then
-                            am task resize "\${'$'}TASK_ID" "0,0,\${'$'}RIGHT,\$BOTTOM"
-                            sleep 0.25
-                            STATE=\$(dumpsys activity activities | grep -E "Task\{.*#\${'$'}TASK_ID|windowingMode=5|mWindowingMode=5" | head -n 8)
-                            echo "MAX_FREEFORM attempt=\${'$'}ATTEMPT task=\${'$'}TASK_ID state=\$STATE"
+                        if [ -n "${'$'}TASK_ID" ]; then
+                            am task resize "${'$'}TASK_ID" "0,0,${'$'}RIGHT,${'$'}BOTTOM"
+                            echo "MAX_FREEFORM attempt=${'$'}ATTEMPT task=${'$'}TASK_ID"
                         fi
-
-                        ATTEMPT=\$((ATTEMPT + 1))
+                        ATTEMPT=$((ATTEMPT + 1))
                         sleep 0.25
                     done
-
-                    if [ -z "\${'$'}TASK_ID" ]; then
+                    if [ -z "${'$'}TASK_ID" ]; then
                         echo "MAX_TASK_NOT_FOUND"
                         exit 2
                     fi
-
                     dumpsys activity activities | grep -A 12 -B 2 "AppLovinFullscreen"
                 """.trimIndent()
                 val process = Shizuku.newProcess(arrayOf("sh", "-c", command), null, null)
@@ -300,7 +289,6 @@ class MainActivity : ComponentActivity() {
             }
         }.start()
     }
-
     private fun requestFreeformLaunch() {
         if (!Shizuku.pingBinder()) {
             showToast("Shizuku не запущен. Запустите сервер Shizuku и повторите попытку.")
