@@ -66,6 +66,19 @@
         </activity>
 
         <activity
+            android:name=".TimerActivity"
+            android:exported="true"
+            android:launchMode="singleTask"
+            android:taskAffinity="com.pavloffmedev.dcn.timer"
+            android:resizeableActivity="true">
+            <layout
+                android:defaultWidth="240dp"
+                android:defaultHeight="120dp"
+                android:minWidth="180dp"
+                android:minHeight="90dp" />
+        </activity>
+
+        <activity
             android:name=".StatsActivity"
             android:exported="true"
             android:launchMode="singleTask"
