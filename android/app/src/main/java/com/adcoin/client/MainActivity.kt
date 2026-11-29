@@ -210,6 +210,7 @@ class MainActivity : ComponentActivity() {
         // The launcher starts Activities fullscreen by default. Automatically move
         // the first launch into Freeform; the marker prevents a relaunch loop.
         if (!autoFreeformLaunchAttempted &&
+            !isInMultiWindowMode &&
             !intent.getBooleanExtra(EXTRA_FREEFORM_RELAUNCH, false)
         ) {
             autoFreeformLaunchAttempted = true
