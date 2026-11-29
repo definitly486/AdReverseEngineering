@@ -39,10 +39,16 @@ class AdAutoCloser(
                             adPackageName = a.packageName
                             prefs.edit().putString(KEY_AD_PACKAGE, adPackageName).apply()
                         }
-                        Log.i(TAG, "ad Activity observed: ${a.javaClass.name} package=${a.packageName}")
+                        Log.i(TAG, "ad Activity observed: ${a.javaClass.name} package=${a.packageName} taskId=${a.taskId}")
                     } else {
                         Log.i(TAG, "ignored Activity package=${a.packageName}; expected=$expectedPackage")
                     }
+                }
+            } else if (a is MainActivity) {
+                // Keep the host Activity so recovery can prove that MAX is in a
+                // different Android task before finishing anything.
+                synchronized(trackedActivityLock) {
+                    trackedHostActivity = WeakReference(a)
                 }
             }
         }
@@ -54,6 +60,7 @@ class AdAutoCloser(
             if (a === adActivity) adActivity = null
             synchronized(trackedActivityLock) {
                 if (trackedMaxActivity?.get() === a) trackedMaxActivity = null
+                if (trackedHostActivity?.get() === a) trackedHostActivity = null
             }
         }
         override fun onActivityCreated(a: Activity, b: Bundle?) {}
@@ -139,6 +146,7 @@ class AdAutoCloser(
     companion object {
         private val trackedActivityLock = Any()
         private var trackedMaxActivity: WeakReference<Activity>? = null
+        private var trackedHostActivity: WeakReference<Activity>? = null
 
         /**
          * Close only the currently tracked AppLovin fullscreen Activity after a
@@ -146,11 +154,18 @@ class AdAutoCloser(
          * a global task dismissal and leaves AdReverse's own Activity untouched.
          */
         fun forceCloseTrackedActivity(expectedPackage: String, reason: String): Boolean {
-            val target = synchronized(trackedActivityLock) { trackedMaxActivity?.get() }
-                ?: run {
-                    Log.w(TAG, "black-screen recovery skipped: no tracked MAX Activity")
-                    return false
-                }
+            val (target, host) = synchronized(trackedActivityLock) {
+                trackedMaxActivity?.get() to trackedHostActivity?.get()
+            }
+
+            if (target == null) {
+                Log.w(TAG, "black-screen recovery skipped: no tracked MAX Activity")
+                return false
+            }
+            if (host == null || host.isFinishing || host.isDestroyed) {
+                Log.w(TAG, "black-screen recovery skipped: host MainActivity is unavailable")
+                return false
+            }
             if (target.packageName != expectedPackage ||
                 !target.javaClass.name.startsWith("com.applovin.adview.AppLovinFullscreen")
             ) {
@@ -158,11 +173,44 @@ class AdAutoCloser(
                 return false
             }
 
+            // Never finish an Activity if Android placed it in the same task as
+            // AdReverse's MainActivity. In that case finishing the task root can
+            // make the whole app disappear from the screen.
+            val adTaskId = target.taskId
+            val hostTaskId = host.taskId
+            if (adTaskId == hostTaskId) {
+                Log.e(
+                    TAG,
+                    "black-screen recovery BLOCKED: MAX and MainActivity share taskId=$adTaskId"
+                )
+                return false
+            }
+
             Handler(Looper.getMainLooper()).post {
-                if (!target.isFinishing && !target.isDestroyed) {
-                    Log.w(TAG, "closing stalled MAX Activity: ${target.javaClass.name}; reason=$reason")
-                    target.finish()
+                // Re-check identity and task separation on the main thread immediately
+                // before finishing, because Activity/task state may have changed.
+                val currentHost = synchronized(trackedActivityLock) {
+                    trackedHostActivity?.get()
                 }
+                if (target.isFinishing || target.isDestroyed) {
+                    Log.i(TAG, "black-screen recovery skipped: MAX Activity already finishing/destroyed")
+                    return@post
+                }
+                if (currentHost == null || currentHost.isFinishing || currentHost.isDestroyed ||
+                    target.taskId == currentHost.taskId ||
+                    target.packageName != expectedPackage ||
+                    !target.javaClass.name.startsWith("com.applovin.adview.AppLovinFullscreen")
+                ) {
+                    Log.e(TAG, "black-screen recovery BLOCKED: task or Activity identity changed before finish")
+                    return@post
+                }
+
+                Log.w(
+                    TAG,
+                    "closing MAX Activity only: ${target.javaClass.name}; " +
+                        "adTaskId=${target.taskId} hostTaskId=${currentHost.taskId}; reason=$reason"
+                )
+                target.finish()
                 target.getSharedPreferences(PREFS, 0).edit()
                     .putBoolean(KEY_ACTIVE, false)
                     .remove(KEY_AD_PACKAGE)
