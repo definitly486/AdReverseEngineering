@@ -32,6 +32,7 @@ import rikka.shizuku.Shizuku
 import java.io.File
 
 private const val TAG = "AdCoin"
+private const val EXTRA_FREEFORM_RELAUNCH = "freeform_relaunch"
 private const val SHIZUKU_REQUEST_CODE = 4107
 private const val SHIZUKU_STATS_REQUEST_CODE = 4108
 private const val SHIZUKU_LOGCAT_REQUEST_CODE = 4109
@@ -49,6 +50,7 @@ class MainActivity : ComponentActivity() {
     private val showAccessibilityWarning = mutableStateOf(false)
 
     private var adCoinViewModel: AdCoinViewModel? = null
+    private var autoFreeformLaunchAttempted = false
 
     private val shizukuPermissionListener =
         Shizuku.OnRequestPermissionResultListener { requestCode, grantResult ->
@@ -204,6 +206,15 @@ class MainActivity : ComponentActivity() {
         accessibilityServiceEnabled.value = enabled
         showAccessibilityWarning.value = !enabled
         Log.i(TAG, "AdCloseAccessibilityService enabled=$enabled")
+
+        // The launcher starts Activities fullscreen by default. Automatically move
+        // the first launch into Freeform; the marker prevents a relaunch loop.
+        if (!autoFreeformLaunchAttempted &&
+            !intent.getBooleanExtra(EXTRA_FREEFORM_RELAUNCH, false)
+        ) {
+            autoFreeformLaunchAttempted = true
+            window.decorView.post { requestFreeformLaunch() }
+        }
     }
 
     private fun isAdCloseAccessibilityServiceEnabled(): Boolean {
@@ -498,7 +509,7 @@ class MainActivity : ComponentActivity() {
                 val command = """
                     settings put global enable_freeform_support 1
                     settings put global force_resizable_activities 1
-                    am start --windowingMode 5 --activity-reorder-to-front -n com.pavloffmedev.dcn/com.adcoin.client.MainActivity
+                    am start --windowingMode 5 --activity-reorder-to-front --ez freeform_relaunch true -n com.pavloffmedev.dcn/com.adcoin.client.MainActivity
                     sleep 1
                     SIZE=${'$'}(wm size | tail -n 1 | sed 's/.*: //')
                     WIDTH=${'$'}{SIZE%x*}
