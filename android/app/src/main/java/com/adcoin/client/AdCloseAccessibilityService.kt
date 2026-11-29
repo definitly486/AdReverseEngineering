@@ -801,7 +801,7 @@ class AdCloseAccessibilityService : AccessibilityService() {
         private const val VISUAL_SCAN_INTERVAL_MS = 1200L
         private const val MAX_DIAGNOSTIC_NODES = 80
         private const val AGGRESSIVE_AFTER_MS = 12_000L
-        private const val CENTER_TAP_INTERVAL_MS = 10_000L
+        private const val CENTER_TAP_INTERVAL_MS = 30_000L
         private const val CENTER_TICK_MS = 250L
         private const val TAP_MARKER_DURATION_MS = 900L
         private const val KEY_ARMED_AT = "armed_at"
