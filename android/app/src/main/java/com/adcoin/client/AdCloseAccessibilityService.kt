@@ -328,8 +328,7 @@ class AdCloseAccessibilityService : AccessibilityService() {
                     label.contains("открыть с помощью") ||
                     label.contains("open with")
                 if (node.isVisibleToUser && isOpenWithHeading) {
-                    return Rect().also(node::getBoundsInScreen).takeUnless { it.isEmpty }
-                        ?: Rect().also(root::getBoundsInScreen)
+                    return Rect().also(root::getBoundsInScreen).takeUnless { it.isEmpty }
                 }
                 for (i in 0 until node.childCount) {
                     node.getChild(i)?.let(queue::add)
@@ -602,7 +601,6 @@ class AdCloseAccessibilityService : AccessibilityService() {
         private const val CLICK_COOLDOWN_MS = 800L
         private const val TREE_DUMP_INTERVAL_MS = 2000L
         private const val VISUAL_SCAN_INTERVAL_MS = 1200L
-        private const val OPEN_WITH_CHOOSER_COOLDOWN_MS = 800L
         private const val MAX_DIAGNOSTIC_NODES = 80
         private const val AGGRESSIVE_AFTER_MS = 12_000L
         private const val KEY_ARMED_AT = "armed_at"
