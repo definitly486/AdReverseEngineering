@@ -18,7 +18,7 @@ class MaxRewardedController(
     private val adUnitId: String,
     private val onRewardGranted: (MaxReward) -> Unit,
     private val onAdLoaded: () -> Unit,
-    private val onAdHidden: () -> Unit,
+    private val onAdHidden: (manuallyClosed: Boolean) -> Unit,
     private val onAdDisplayed: () -> Unit,
     private val autoCloser: AdAutoCloser? = null
 ) : MaxRewardedAdListener {
@@ -32,7 +32,7 @@ class MaxRewardedController(
                 destroyed.isFinishing && !destroyed.isChangingConfigurations
             ) {
                 Log.i(LOG_TAG, "MAX fullscreen Activity finished by system/window close")
-                finishShowingAd("activity_finished")
+                finishShowingAd("activity_finished", manuallyClosed = true)
             }
         }
 
@@ -209,7 +209,7 @@ class MaxRewardedController(
      * Activity destruction is the fallback signal. Atomic gating prevents the
      * SDK callback and lifecycle callback from scheduling the next ad twice.
      */
-    private fun finishShowingAd(reason: String) {
+    private fun finishShowingAd(reason: String, manuallyClosed: Boolean = false) {
         if (!isShowing.compareAndSet(true, false)) {
             Log.d(LOG_TAG, "Ignore duplicate ad-close signal: $reason")
             return
@@ -217,7 +217,7 @@ class MaxRewardedController(
 
         Log.i(LOG_TAG, "Ad session finished: $reason")
         autoCloser?.stop()
-        onAdHidden()
+        onAdHidden(manuallyClosed)
         rewardedAd.loadAd()
     }
 
