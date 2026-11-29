@@ -292,7 +292,7 @@ class MainActivity : ComponentActivity() {
             }
         }.start()
     }
-    /** Prepare the app task in Freeform before requesting a MAX impression. */
+    /** Keep MainActivity in its normal task; MAX opens in its own task and is resized separately. */
     private fun showMaxAdInFreeform() {
         val activeController = controllerState.value
         if (activeController == null || !activeController.isReady()) {
@@ -300,20 +300,19 @@ class MainActivity : ComponentActivity() {
             return
         }
         if (!Shizuku.pingBinder()) {
-            showToast("Запустите Shizuku для показа рекламы в окне")
+            showToast("Запустите Shizuku для показа рекламы в отдельном окне")
             return
         }
         if (Shizuku.checkSelfPermission() != PackageManager.PERMISSION_GRANTED) {
             Shizuku.requestPermission(SHIZUKU_AD_REQUEST_CODE)
-            showToast("Разрешите доступ Shizuku, затем реклама запустится в окне")
+            showToast("Разрешите доступ Shizuku, затем реклама запустится в отдельном окне")
             return
         }
-        launchInFreeform {
-            if (!activeController.show()) {
-                showToast("MAX не смог запустить рекламу")
-            }
+        if (!activeController.show()) {
+            showToast("MAX не смог запустить рекламу")
         }
     }
+
     private fun requestFreeformLaunch() {
         if (!Shizuku.pingBinder()) {
             showToast("Shizuku не запущен. Запустите сервер Shizuku и повторите попытку.")
