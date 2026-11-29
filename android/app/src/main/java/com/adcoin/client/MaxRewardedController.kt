@@ -28,9 +28,11 @@ class MaxRewardedController(
 
     private val activityLifecycle = object : Application.ActivityLifecycleCallbacks {
         override fun onActivityDestroyed(destroyed: Activity) {
-            if (destroyed.javaClass.name.startsWith(MAX_FULLSCREEN_ACTIVITY_PREFIX)) {
-                Log.i(LOG_TAG, "MAX fullscreen Activity destroyed by system/window close")
-                finishShowingAd("activity_destroyed")
+            if (destroyed.javaClass.name.startsWith(MAX_FULLSCREEN_ACTIVITY_PREFIX) &&
+                destroyed.isFinishing && !destroyed.isChangingConfigurations
+            ) {
+                Log.i(LOG_TAG, "MAX fullscreen Activity finished by system/window close")
+                finishShowingAd("activity_finished")
             }
         }
 
@@ -46,6 +48,11 @@ class MaxRewardedController(
         rewardedAd.setListener(this)
         activity.application.registerActivityLifecycleCallbacks(activityLifecycle)
         rewardedAd.loadAd()
+    }
+
+    fun dispose() {
+        activity.application.unregisterActivityLifecycleCallbacks(activityLifecycle)
+        autoCloser?.dispose()
     }
 
     fun load() {
