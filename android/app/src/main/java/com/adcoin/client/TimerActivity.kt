@@ -19,7 +19,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
 
-private const val TIMER_TIMEOUT_MS = 3 * 60 * 1000L
+private const val TIMER_TIMEOUT_MS = 2 * 60 * 1000L
 
 private data class TimerSnapshot(
     val infiniteMode: Boolean,
