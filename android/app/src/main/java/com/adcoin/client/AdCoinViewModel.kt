@@ -34,7 +34,8 @@ data class ClientState(
     val rewardVerifiedForAd: Boolean = false,
     val autoShowNext: Boolean = false,
     val retryPending: Boolean = false,
-    val recoverStalledAd: Boolean = false
+    val recoverStalledAd: Boolean = false,
+    val adDisplayed: Boolean = false
 )
 
 class AdCoinViewModel(application: Application) : AndroidViewModel(application) {
@@ -96,7 +97,7 @@ class AdCoinViewModel(application: Application) : AndroidViewModel(application) 
         viewModelScope.launch {
             while (true) {
                 delay(1_000)
-                if (!_state.value.infiniteMode) continue
+                if (!_state.value.infiniteMode || !_state.value.adDisplayed) continue
 
                 val elapsed = System.currentTimeMillis() - lastConfirmedRewardAt
                 if (lastConfirmedRewardAt > 0L &&
@@ -114,6 +115,7 @@ class AdCoinViewModel(application: Application) : AndroidViewModel(application) 
                         .apply()
                     _state.value = _state.value.copy(
                         adReady = false,
+                        adDisplayed = false,
                         adHidden = false,
                         rewardVerifiedForAd = false,
                         rewardInFlight = false,
@@ -258,6 +260,7 @@ class AdCoinViewModel(application: Application) : AndroidViewModel(application) 
             autoShowNext = false,
             retryPending = false,
             recoverStalledAd = false,
+            adDisplayed = false,
             adHidden = false,
             rewardVerifiedForAd = false,
             message = "Бесконечный просмотр включён. Нажмите «Смотреть первое видео», чтобы начать."
@@ -295,14 +298,16 @@ class AdCoinViewModel(application: Application) : AndroidViewModel(application) 
 
     fun onMaxAdDisplayed() {
         balanceBeforeCurrentAd = _state.value.balance
+        lastConfirmedRewardAt = System.currentTimeMillis()
+        backgroundPrefs.edit().putLong(BackgroundViewingService.KEY_LAST_REWARD_AT, lastConfirmedRewardAt).apply()
         _state.value = _state.value.copy(
-            adReady = false, adHidden = false,
+            adReady = false, adDisplayed = true, adHidden = false,
             rewardVerifiedForAd = false, autoShowNext = false
         )
     }
 
     fun onMaxAdHidden() {
-        _state.value = _state.value.copy(adHidden = true)
+        _state.value = _state.value.copy(adDisplayed = false, adHidden = true)
         maybeScheduleNextAd()
     }
 
