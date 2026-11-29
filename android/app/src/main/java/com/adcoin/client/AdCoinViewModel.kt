@@ -39,7 +39,7 @@ data class ClientState(
 
 class AdCoinViewModel(application: Application) : AndroidViewModel(application) {
     private companion object {
-        const val INFINITE_REWARD_TIMEOUT_MS = 2 * 60 * 1000L
+        const val INFINITE_REWARD_TIMEOUT_MS = 90 * 1000L
     }
 
     private val store = SecureSessionStore(application)
@@ -121,7 +121,7 @@ class AdCoinViewModel(application: Application) : AndroidViewModel(application) 
                         autoShowNext = false,
                         retryPending = true,
                         recoverStalledAd = true,
-                        message = "За 3 минуты AdCoin не подтвердил начисление. Закрываем зависшее рекламное окно и перезапускаем просмотр…"
+                        message = "За 90 секунд AdCoin не подтвердил начисление. Закрываем зависшее рекламное окно и перезапускаем просмотр…"
                     )
 
                     runCatching {
@@ -296,19 +296,8 @@ class AdCoinViewModel(application: Application) : AndroidViewModel(application) 
     fun onMaxAdDisplayed() {
         balanceBeforeCurrentAd = _state.value.balance
 
-        // A newly displayed MAX ad starts a fresh waiting period. The timer
-        // continues from this impression until AdCoin confirms the next credit.
-        if (_state.value.infiniteMode) {
-            lastConfirmedRewardAt = System.currentTimeMillis()
-            backgroundPrefs.edit()
-                .putLong(BackgroundViewingService.KEY_LAST_REWARD_AT, lastConfirmedRewardAt)
-                .apply()
-            Log.i(
-                "AdCoin.Reward",
-                "New MAX ad displayed; reward timeout timer reset at $lastConfirmedRewardAt"
-            )
-        }
-
+        // Do not reset the timer on ad display: it is anchored to the last
+        // server-confirmed AdCoin credit (or session start), not impression start.
         _state.value = _state.value.copy(
             adReady = false, adHidden = false,
             rewardVerifiedForAd = false, autoShowNext = false
