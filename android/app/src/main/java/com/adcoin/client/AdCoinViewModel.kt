@@ -40,7 +40,7 @@ data class ClientState(
 
 class AdCoinViewModel(application: Application) : AndroidViewModel(application) {
     private companion object {
-        const val INFINITE_REWARD_TIMEOUT_MS = 3 * 60 * 1000L
+        const val INFINITE_REWARD_TIMEOUT_MS = 2 * 60 * 1000L
     }
 
     private val store = SecureSessionStore(application)
