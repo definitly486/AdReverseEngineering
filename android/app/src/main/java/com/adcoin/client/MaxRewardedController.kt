@@ -216,14 +216,27 @@ class MaxRewardedController(
         const val MIN_VIDEO_BYTES = 32L * 1024L
     }
 
+    fun isShowing(): Boolean = isShowing.get()
+
     fun show(): Boolean {
-        if (rewardedAd.isReady) {
-            isShowing.set(true)
-            autoCloser?.startWatchingForClose() // Исправлено: было arm()
-            rewardedAd.showAd()
-            return true
+        if (!rewardedAd.isReady) return false
+        // Prevent a manual tap and the automatic "Watch ad" trigger from opening
+        // the same rewarded placement twice.
+        if (!isShowing.compareAndSet(false, true)) {
+            Log.i("AdCoin.MaxRewarded", "show() ignored: an ad is already opening/showing")
+            return false
         }
-        return false
+
+        return try {
+            autoCloser?.startWatchingForClose()
+            rewardedAd.showAd()
+            true
+        } catch (error: Exception) {
+            isShowing.set(false)
+            autoCloser?.stop()
+            Log.e("AdCoin.MaxRewarded", "Unable to show rewarded ad", error)
+            false
+        }
     }
 
     override fun onAdLoaded(ad: MaxAd) {
