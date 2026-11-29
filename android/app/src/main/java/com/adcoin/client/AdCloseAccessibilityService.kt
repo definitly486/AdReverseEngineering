@@ -32,6 +32,10 @@ class AdCloseAccessibilityService : AccessibilityService() {
     private var lastVisualScanAt = 0L
     private var lastChooserDismissAt = 0L
     private val mainHandler = Handler(Looper.getMainLooper())
+    private var blackMonitorScheduled = false
+    private var blackMonitorRunnable: Runnable? = null
+    private var blackSinceElapsed = 0L
+    private var blackAlerted = false
 
     override fun onServiceConnected() {
         super.onServiceConnected()
@@ -44,6 +48,11 @@ class AdCloseAccessibilityService : AccessibilityService() {
         val prefs = getSharedPreferences(AdAutoCloser.PREFS, MODE_PRIVATE)
         if (!prefs.getBoolean(AdAutoCloser.KEY_ACTIVE, false)) {
             armedAt = 0L
+            blackMonitorRunnable?.let(mainHandler::removeCallbacks)
+            blackMonitorRunnable = null
+            blackMonitorScheduled = false
+            blackSinceElapsed = 0L
+            blackAlerted = false
             return
         }
 
@@ -95,6 +104,9 @@ class AdCloseAccessibilityService : AccessibilityService() {
             Log.v(TAG, "armed; waiting to identify ad package")
             return
         }
+
+        // Check the MAX window at low frequency; screenshots are cropped to its bounds.
+        startBlackWindowMonitor()
 
         // Android's "Open with app" resolver belongs to the system package,
         // not the MAX ad package. Detect it in all visible accessibility windows.
@@ -165,6 +177,154 @@ class AdCloseAccessibilityService : AccessibilityService() {
         }
 
         Log.v(TAG, "armed; no Accessibility target; visual X scan requested")
+    }
+
+    /**
+     * Periodically inspects only the bounds of the active MAX window. The
+     * screenshot is sampled on a 32x32 grid; no full-resolution pixel scan or
+     * persistent bitmap is kept.
+     */
+    private fun startBlackWindowMonitor() {
+        if (blackMonitorScheduled || Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return
+        blackMonitorScheduled = true
+        scheduleNextBlackWindowCheck()
+    }
+
+    private fun scheduleNextBlackWindowCheck() {
+        if (!blackMonitorScheduled) return
+        val task = Runnable { checkBlackAdWindow() }
+        blackMonitorRunnable = task
+        mainHandler.postDelayed(task, BLACK_CHECK_INTERVAL_MS)
+    }
+
+    private fun checkBlackAdWindow() {
+        val prefs = getSharedPreferences(AdAutoCloser.PREFS, MODE_PRIVATE)
+        if (!prefs.getBoolean(AdAutoCloser.KEY_ACTIVE, false)) {
+            blackMonitorScheduled = false
+            blackSinceElapsed = 0L
+            blackAlerted = false
+            return
+        }
+
+        val expectedPackage = prefs.getString(AdAutoCloser.KEY_AD_PACKAGE, null)
+        val adBounds = if (expectedPackage.isNullOrBlank()) null else findAdWindowBounds(expectedPackage)
+        if (adBounds == null || adBounds.isEmpty) {
+            blackSinceElapsed = 0L
+            blackAlerted = false
+            scheduleNextBlackWindowCheck()
+            return
+        }
+
+        runCatching {
+            takeScreenshot(
+                android.view.Display.DEFAULT_DISPLAY,
+                Executor { command -> mainHandler.post(command) },
+                object : TakeScreenshotCallback {
+                    override fun onSuccess(result: ScreenshotResult) {
+                        val buffer = result.hardwareBuffer
+                        try {
+                            val bitmap = Bitmap.wrapHardwareBuffer(buffer, result.colorSpace)
+                            if (bitmap == null) {
+                                scheduleNextBlackWindowCheck()
+                                return
+                            }
+                            try {
+                                val bounds = Rect(
+                                    adBounds.left.coerceAtLeast(0),
+                                    adBounds.top.coerceAtLeast(0),
+                                    adBounds.right.coerceAtMost(bitmap.width),
+                                    adBounds.bottom.coerceAtMost(bitmap.height)
+                                )
+                                if (bounds.width() < 32 || bounds.height() < 32) {
+                                    blackSinceElapsed = 0L
+                                    blackAlerted = false
+                                } else {
+                                    val blackPercent = measureBlackPercent(bitmap, bounds)
+                                    updateBlackWindowState(blackPercent, bounds, prefs)
+                                }
+                            } finally {
+                                bitmap.recycle()
+                            }
+                        } finally {
+                            buffer.close()
+                            scheduleNextBlackWindowCheck()
+                        }
+                    }
+
+                    override fun onFailure(errorCode: Int) {
+                        Log.w(TAG, "black-window screenshot failed: code=$errorCode")
+                        scheduleNextBlackWindowCheck()
+                    }
+                }
+            )
+        }.onFailure {
+            Log.w(TAG, "black-window screenshot could not start", it)
+            scheduleNextBlackWindowCheck()
+        }
+    }
+
+    private fun findAdWindowBounds(expectedPackage: String): Rect? {
+        rootInActiveWindow?.let { root ->
+            if (root.packageName?.toString() == expectedPackage) {
+                val bounds = Rect().also(root::getBoundsInScreen)
+                if (!bounds.isEmpty) return bounds
+            }
+        }
+        return runCatching {
+            windows.firstNotNullOfOrNull { window ->
+                val root = window.root
+                if (root?.packageName?.toString() == expectedPackage) {
+                    Rect().also(root::getBoundsInScreen).takeUnless { it.isEmpty }
+                } else null
+            }
+        }.onFailure {
+            Log.w(TAG, "cannot locate MAX window for black check", it)
+        }.getOrNull()
+    }
+
+    private fun measureBlackPercent(bitmap: Bitmap, bounds: Rect): Int {
+        var total = 0
+        var black = 0
+        val grid = 32
+        for (row in 0 until grid) {
+            val y = bounds.top + ((row + 0.5f) * bounds.height() / grid).toInt()
+            for (column in 0 until grid) {
+                val x = bounds.left + ((column + 0.5f) * bounds.width() / grid).toInt()
+                val pixel = bitmap.getPixel(x, y)
+                total++
+                if (Color.red(pixel) <= BLACK_CHANNEL_THRESHOLD &&
+                    Color.green(pixel) <= BLACK_CHANNEL_THRESHOLD &&
+                    Color.blue(pixel) <= BLACK_CHANNEL_THRESHOLD
+                ) {
+                    black++
+                }
+            }
+        }
+        return if (total == 0) 0 else black * 100 / total
+    }
+
+    private fun updateBlackWindowState(
+        blackPercent: Int,
+        bounds: Rect,
+        prefs: android.content.SharedPreferences
+    ) {
+        val now = SystemClock.elapsedRealtime()
+        if (blackPercent >= BLACK_PERCENT_THRESHOLD) {
+            if (blackSinceElapsed == 0L) blackSinceElapsed = now
+            val duration = now - blackSinceElapsed
+            if (duration >= BLACK_STABLE_DURATION_MS && !blackAlerted) {
+                blackAlerted = true
+                val result = "type=BLACK_AD_WINDOW black=\${blackPercent}% duration=\${duration}ms bounds=$bounds"
+                Log.w(TAG, "BLACK_AD_WINDOW detected: $result")
+                prefs.edit().putString(AdAutoCloser.KEY_LAST_RESULT, result).apply()
+            }
+        } else {
+            if (blackSinceElapsed != 0L || blackAlerted) {
+                Log.i(TAG, "MAX window is no longer black: black=\${blackPercent}%")
+            }
+            blackSinceElapsed = 0L
+            blackAlerted = false
+        }
     }
 
     /**
@@ -600,6 +760,10 @@ class AdCloseAccessibilityService : AccessibilityService() {
         private const val CLICK_COOLDOWN_MS = 800L
         private const val TREE_DUMP_INTERVAL_MS = 2000L
         private const val VISUAL_SCAN_INTERVAL_MS = 1200L
+        private const val BLACK_CHECK_INTERVAL_MS = 1000L
+        private const val BLACK_STABLE_DURATION_MS = 5000L
+        private const val BLACK_PERCENT_THRESHOLD = 98
+        private const val BLACK_CHANNEL_THRESHOLD = 18
         private const val CHOOSER_DISMISS_COOLDOWN_MS = 1200L
         private const val MAX_DIAGNOSTIC_NODES = 80
         private const val AGGRESSIVE_AFTER_MS = 12_000L
