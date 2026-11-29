@@ -36,6 +36,7 @@ private const val SHIZUKU_REQUEST_CODE = 4107
 private const val SHIZUKU_STATS_REQUEST_CODE = 4108
 private const val SHIZUKU_LOGCAT_REQUEST_CODE = 4109
 private const val SHIZUKU_TIMER_REQUEST_CODE = 4110
+private const val SHIZUKU_AD_REQUEST_CODE = 4111
 
 class MainActivity : ComponentActivity() {
 
@@ -55,7 +56,8 @@ class MainActivity : ComponentActivity() {
             if (requestCode == SHIZUKU_REQUEST_CODE ||
                 requestCode == SHIZUKU_STATS_REQUEST_CODE ||
                 requestCode == SHIZUKU_LOGCAT_REQUEST_CODE ||
-                requestCode == SHIZUKU_TIMER_REQUEST_CODE
+                requestCode == SHIZUKU_TIMER_REQUEST_CODE ||
+                requestCode == SHIZUKU_AD_REQUEST_CODE
             ) {
                 if (grantResult == PackageManager.PERMISSION_GRANTED) {
                     when (requestCode) {
@@ -63,6 +65,7 @@ class MainActivity : ComponentActivity() {
                         SHIZUKU_STATS_REQUEST_CODE -> launchStatsInFreeform()
                         SHIZUKU_LOGCAT_REQUEST_CODE -> launchLogcatInFreeform()
                         SHIZUKU_TIMER_REQUEST_CODE -> launchTimerInFreeform()
+                        SHIZUKU_AD_REQUEST_CODE -> showMaxAdInFreeform()
                     }
                 } else {
                     showToast("Разрешение Shizuku не предоставлено")
@@ -93,6 +96,7 @@ class MainActivity : ComponentActivity() {
                 onOpenAccessibilitySettings = ::openAccessibilitySettings,
                 onDismissAccessibilityWarning = { showAccessibilityWarning.value = false },
                 onLaunchFreeform = ::requestFreeformLaunch,
+                onShowAd = ::showMaxAdInFreeform,
                 onOpenStatsWindow = ::requestStatsWindow,
                 onOpenTimerWindow = ::requestTimerWindow,
                 onOpenLogcatWindow = ::requestLogcatWindow,
@@ -287,6 +291,28 @@ class MainActivity : ComponentActivity() {
                 Log.e(TAG, "Не удалось перевести MAX в Freeform-окно", e)
             }
         }.start()
+    }
+    /** Always move the app task into Freeform before requesting a MAX impression. */
+    private fun showMaxAdInFreeform() {
+        val activeController = controllerState.value
+        if (activeController == null || !activeController.isReady()) {
+            showToast("Реклама ещё не готова")
+            return
+        }
+        if (!Shizuku.pingBinder()) {
+            showToast("Запустите Shizuku для показа рекламы в окне")
+            return
+        }
+        if (Shizuku.checkSelfPermission() != PackageManager.PERMISSION_GRANTED) {
+            Shizuku.requestPermission(SHIZUKU_AD_REQUEST_CODE)
+            showToast("Разрешите доступ Shizuku, затем реклама запустится в окне")
+            return
+        }
+        launchInFreeform {
+            if (!activeController.show()) {
+                showToast("MAX не смог запустить рекламу")
+            }
+        }
     }
     private fun requestFreeformLaunch() {
         if (!Shizuku.pingBinder()) {
@@ -492,7 +518,7 @@ class MainActivity : ComponentActivity() {
         }.start()
     }
 
-    private fun launchInFreeform() {
+    private fun launchInFreeform(onComplete: (() -> Unit)? = null) {
         Thread {
             try {
                 if (!Shizuku.pingBinder() ||
@@ -537,7 +563,7 @@ class MainActivity : ComponentActivity() {
                 Log.i(TAG, "Shizuku Freeform command exit=$exitCode output=$output")
                 runOnUiThread {
                     if (exitCode == 0) {
-                        showToast("Запуск AdReverse в Freeform выполнен")
+                        if (onComplete != null) onComplete() else showToast("Запуск AdReverse в Freeform выполнен")
                     } else {
                         showToast("Не удалось запустить Freeform: $output")
                     }
@@ -617,6 +643,7 @@ private fun AdCoinApp(
     onOpenAccessibilitySettings: () -> Unit,
     onDismissAccessibilityWarning: () -> Unit,
     onLaunchFreeform: () -> Unit,
+    onShowAd: () -> Unit,
     onOpenStatsWindow: () -> Unit,
     onOpenTimerWindow: () -> Unit,
     onOpenLogcatWindow: () -> Unit,
@@ -666,6 +693,7 @@ private fun AdCoinApp(
                 onExitPip = onExitPip,
                 isActivityResumed = isActivityResumed,
                 onLaunchFreeform = onLaunchFreeform,
+                onShowAd = onShowAd,
                 onOpenStatsWindow = onOpenStatsWindow,
                 onOpenTimerWindow = onOpenTimerWindow,
                 onOpenLogcatWindow = onOpenLogcatWindow
@@ -709,13 +737,7 @@ private fun AdCoinApp(
 
             // Не переводим MainActivity в PiP перед показом рекламы:
             // PiP перекрывает рекламное Activity и перехватывает нажатия.
-            val shown = activeController.show()
-
-            if (!shown) {
-                vm.setMessage(
-                    "Следующий ролик пока не готов. Ожидание MAX."
-                )
-            }
+            onShowAd()
         }
     }
 }
@@ -729,6 +751,7 @@ private fun DashboardScreen(
     onExitPip: () -> Unit,
     isActivityResumed: Boolean,
     onLaunchFreeform: () -> Unit,
+    onShowAd: () -> Unit,
     onOpenStatsWindow: () -> Unit,
     onOpenTimerWindow: () -> Unit,
     onOpenLogcatWindow: () -> Unit
@@ -819,15 +842,7 @@ private fun DashboardScreen(
 
         Button(
             onClick = {
-                val activeController = controller ?: return@Button
-
-                // Не открываем PiP поверх рекламного Activity MAX:
-                // иначе касания по перекрытой области не попадут в рекламу.
-                val shown = activeController.show()
-
-                if (!shown) {
-                    Log.w(TAG, "Не удалось показать рекламу")
-                }
+                onShowAd()
             },
             enabled = controller?.isReady() == true &&
                 isActivityResumed &&
