@@ -47,6 +47,9 @@ class AdCloseAccessibilityService : AccessibilityService() {
         val prefs = getSharedPreferences(AdAutoCloser.PREFS, MODE_PRIVATE)
         if (!prefs.getBoolean(AdAutoCloser.KEY_ACTIVE, false)) {
             armedAt = 0L
+            if (blackScreenSince != 0L || blackScreenReported) {
+                resetBlackScreenCandidate("ad_watch_stopped")
+            }
             return
         }
 
@@ -249,13 +252,13 @@ class AdCloseAccessibilityService : AccessibilityService() {
                                         Log.w(
                                             TAG,
                                             "BLACK_SCREEN_DETECTED package=$expectedPackage " +
-                                                "ratio=\${"%.3f".format(java.util.Locale.US, ratio)} " +
+                                                "ratio=${"%.3f".format(java.util.Locale.US, ratio)} " +
                                                 "durationMs=$duration window=$bounds"
                                         )
                                     } else {
                                         Log.d(
                                             TAG,
-                                            "BLACK_SCREEN_CANDIDATE ratio=\${"%.3f".format(java.util.Locale.US, ratio)} " +
+                                            "BLACK_SCREEN_CANDIDATE ratio=${"%.3f".format(java.util.Locale.US, ratio)} " +
                                                 "durationMs=$duration/$BLACK_CONFIRMATION_MS"
                                         )
                                     }
@@ -263,7 +266,7 @@ class AdCloseAccessibilityService : AccessibilityService() {
                                     if (blackScreenSince != 0L || blackScreenReported) {
                                         Log.i(
                                             TAG,
-                                            "BLACK_SCREEN_CLEARED ratio=\${"%.3f".format(java.util.Locale.US, ratio)}"
+                                            "BLACK_SCREEN_CLEARED ratio=${"%.3f".format(java.util.Locale.US, ratio)}"
                                         )
                                     }
                                     blackScreenSince = 0L
