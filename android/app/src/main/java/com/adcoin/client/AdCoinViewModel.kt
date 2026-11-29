@@ -239,7 +239,7 @@ class AdCoinViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
-    /** Enable infinite mode; first video still requires an explicit user press. */
+    /** Enable infinite mode and automatically start the first ad as soon as MAX is ready. */
     fun startInfiniteMode() {
         if (_state.value.userId.isNullOrBlank()) {
             _state.value = _state.value.copy(message = "Нет userId — бесконечный режим недоступен.")
@@ -255,12 +255,12 @@ class AdCoinViewModel(application: Application) : AndroidViewModel(application) 
         _state.value = _state.value.copy(
             infiniteMode = true,
             videosCompleted = 0,
-            autoShowNext = false,
+            autoShowNext = true,
             retryPending = false,
             recoverStalledAd = false,
             adHidden = false,
             rewardVerifiedForAd = false,
-            message = "Бесконечный просмотр включён. Нажмите «Смотреть первое видео», чтобы начать."
+            message = "Бесконечный просмотр включён. Ожидаем готовности MAX и запускаем «Смотреть рекламу» автоматически."
         )
     }
 
