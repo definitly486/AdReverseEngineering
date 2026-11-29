@@ -7,10 +7,11 @@ import android.graphics.Rect
 import android.graphics.ColorSpace
 import android.graphics.Path
 import android.os.Build
-import android.view.GestureDescription
+import android.accessibilityservice.GestureDescription
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
+import java.util.concurrent.Executor
 import android.util.Log
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
@@ -155,7 +156,7 @@ class AdCloseAccessibilityService : AccessibilityService() {
         runCatching {
             takeScreenshot(
                 android.view.Display.DEFAULT_DISPLAY,
-                mainHandler.asExecutor(),
+                Executor { command -> mainHandler.post(command) },
                 object : TakeScreenshotCallback {
                     override fun onSuccess(result: ScreenshotResult) {
                         val buffer = result.hardwareBuffer
