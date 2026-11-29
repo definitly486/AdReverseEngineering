@@ -271,17 +271,11 @@ class MainActivity : ComponentActivity() {
                             }
                         ')
                         if [ -n "${'$'}TASK_ID" ]; then
-                            am task resize "${'$'}TASK_ID" "0,0,${'$'}RIGHT,${'$'}BOTTOM"
-                            echo "MAX_FREEFORM attempt=${'$'}ATTEMPT task=${'$'}TASK_ID"
-                        fi
-                        ATTEMPT=${'$'}((ATTEMPT + 1))
-                        sleep 0.25
-                    done
-                    if [ -z "${'$'}TASK_ID" ]; then
-                        echo "MAX_TASK_NOT_FOUND"
-                        exit 2
+                        am task resize "${'$'}TASK_ID" "${'$'}LEFT,0,${'$'}WIDTH,${'$'}HEIGHT" 2>&1 || echo TASK_RESIZE_FAILED
+                    else
+                        echo MAIN_TASK_NOT_FOUND
                     fi
-                    dumpsys activity activities | grep -A 12 -B 2 "AppLovinFullscreen"
+                    exit 0
                 """.trimIndent()
                 val process = Shizuku.newProcess(arrayOf("sh", "-c", command), null, null)
                 val output = process.inputStream.bufferedReader().use { it.readText() }
