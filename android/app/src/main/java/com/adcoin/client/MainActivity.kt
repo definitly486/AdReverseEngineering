@@ -175,9 +175,9 @@ class MainActivity : ComponentActivity() {
                     runOnUiThread { adCoinViewModel?.onMaxAdLoaded() }
                 },
 
-                onAdHidden = {
-                    Log.i(TAG, "Реклама закрыта")
-                    runOnUiThread { adCoinViewModel?.onMaxAdHidden() }
+                onAdHidden = { manuallyClosed ->
+                    Log.i(TAG, "Реклама закрыта вручную=$manuallyClosed")
+                    runOnUiThread { adCoinViewModel?.onMaxAdHidden(manuallyClosed) }
                 },
 
                 onAdDisplayed = {
