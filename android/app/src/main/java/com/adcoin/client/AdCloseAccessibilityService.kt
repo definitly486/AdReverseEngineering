@@ -95,6 +95,28 @@ class AdCloseAccessibilityService : AccessibilityService() {
             return
         }
 
+        // Android's "Open with app" resolver belongs to the system package,
+        // not the MAX ad package. Detect it in all visible accessibility windows.
+        val chooserBounds = findOpenWithChooserBounds()
+        if (chooserBounds != null && roots.isNotEmpty()) {
+            val adWindow = Rect().also(roots.first()::getBoundsInScreen)
+            val tapPoint = findVisibleAdWindowCenter(adWindow, chooserBounds)
+            if (tapPoint != null) {
+                Log.i(TAG, "OPEN_WITH_CHOOSER detected bounds=$chooserBounds adWindow=$adWindow tap=$tapPoint")
+                dispatchTap(tapPoint.first.toFloat(), tapPoint.second.toFloat())
+                prefs.edit()
+                    .putLong(AdAutoCloser.KEY_LAST_CLICK, now)
+                    .putString(
+                        AdAutoCloser.KEY_LAST_RESULT,
+                        "type=OPEN_WITH_CHOOSER_OUTSIDE_DIALOG tap=$tapPoint adWindow=$adWindow dialog=$chooserBounds"
+                    )
+                    .apply()
+                return
+            } else {
+                Log.w(TAG, "OPEN_WITH_CHOOSER detected but no safe point in MAX window outside dialog: dialog=$chooserBounds adWindow=$adWindow")
+            }
+        }
+
         if (now - lastTreeDumpAt >= TREE_DUMP_INTERVAL_MS) {
             lastTreeDumpAt = now
             Log.i(TAG, "TREE_DIAG expected=$expectedPackage roots=${roots.size} aggressive=${now - armedAt > AGGRESSIVE_AFTER_MS}")
@@ -279,6 +301,69 @@ class AdCloseAccessibilityService : AccessibilityService() {
             }
         }, mainHandler)
         Log.i(TAG, "visual X tap dispatch accepted=$accepted at ($x,$y)")
+    }
+
+    /**
+     * Finds Android's app resolver sheet by its heading. Search all windows
+     * because the chooser is owned by Android, not by the MAX SDK package.
+     */
+    private fun findOpenWithChooserBounds(): Rect? {
+        val rootsToInspect = ArrayList<AccessibilityNodeInfo>()
+        rootInActiveWindow?.let(rootsToInspect::add)
+        runCatching {
+            windows.forEach { window -> window.root?.let(rootsToInspect::add) }
+        }.onFailure { Log.w(TAG, "cannot inspect system chooser windows", it) }
+
+        for (root in rootsToInspect) {
+            val queue = ArrayDeque<AccessibilityNodeInfo>()
+            queue.add(root)
+            while (queue.isNotEmpty()) {
+                val node = queue.removeFirst()
+                val label = listOfNotNull(
+                    node.text?.toString(),
+                    node.contentDescription?.toString()
+                ).joinToString(" ").lowercase()
+                val isOpenWithHeading =
+                    label.contains("открыть с помощью приложения") ||
+                    label.contains("открыть с помощью") ||
+                    label.contains("open with")
+                if (node.isVisibleToUser && isOpenWithHeading) {
+                    return Rect().also(node::getBoundsInScreen).takeUnless { it.isEmpty }
+                        ?: Rect().also(root::getBoundsInScreen)
+                }
+                for (i in 0 until node.childCount) {
+                    node.getChild(i)?.let(queue::add)
+                }
+            }
+        }
+        return null
+    }
+
+    /**
+     * Returns the center of the largest visible part of the ad window that is
+     * not covered by the resolver sheet. This dismisses the chooser without
+     * tapping either app option ("RuStore" / "Aurora Store").
+     */
+    private fun findVisibleAdWindowCenter(adWindow: Rect, dialog: Rect): Pair<Int, Int>? {
+        if (adWindow.isEmpty) return null
+        val visibleParts = ArrayList<Rect>()
+        val overlap = Rect(adWindow)
+        if (!overlap.intersect(dialog)) {
+            return adWindow.centerX() to adWindow.centerY()
+        }
+
+        // The resolver typically covers a lower central section. Consider
+        // all four uncovered strips and tap the center of the largest one.
+        val candidates = listOf(
+            Rect(adWindow.left, adWindow.top, adWindow.right, overlap.top),
+            Rect(adWindow.left, overlap.bottom, adWindow.right, adWindow.bottom),
+            Rect(adWindow.left, overlap.top, overlap.left, overlap.bottom),
+            Rect(overlap.right, overlap.top, adWindow.right, overlap.bottom)
+        )
+        candidates.filterTo(visibleParts) { it.width() >= 24 && it.height() >= 24 }
+        val best = visibleParts.maxByOrNull { it.width().toLong() * it.height().toLong() }
+            ?: return null
+        return best.centerX() to best.centerY()
     }
 
     private fun dumpTree(root: AccessibilityNodeInfo) {
@@ -517,6 +602,7 @@ class AdCloseAccessibilityService : AccessibilityService() {
         private const val CLICK_COOLDOWN_MS = 800L
         private const val TREE_DUMP_INTERVAL_MS = 2000L
         private const val VISUAL_SCAN_INTERVAL_MS = 1200L
+        private const val OPEN_WITH_CHOOSER_COOLDOWN_MS = 800L
         private const val MAX_DIAGNOSTIC_NODES = 80
         private const val AGGRESSIVE_AFTER_MS = 12_000L
         private const val KEY_ARMED_AT = "armed_at"
