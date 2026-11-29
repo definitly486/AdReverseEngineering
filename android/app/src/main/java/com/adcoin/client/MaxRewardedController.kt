@@ -1,6 +1,8 @@
 package com.adcoin.client
 
 import android.app.Activity
+import android.app.Application
+import android.os.Bundle
 import android.util.Log
 import com.applovin.mediation.MaxAd
 import com.applovin.mediation.MaxError
@@ -24,8 +26,25 @@ class MaxRewardedController(
     private val rewardedAd: MaxRewardedAd = MaxRewardedAd.getInstance(adUnitId, activity)
     private val isShowing = AtomicBoolean(false)
 
+    private val activityLifecycle = object : Application.ActivityLifecycleCallbacks {
+        override fun onActivityDestroyed(destroyed: Activity) {
+            if (destroyed.javaClass.name.startsWith(MAX_FULLSCREEN_ACTIVITY_PREFIX)) {
+                Log.i(LOG_TAG, "MAX fullscreen Activity destroyed by system/window close")
+                finishShowingAd("activity_destroyed")
+            }
+        }
+
+        override fun onActivityCreated(a: Activity, state: Bundle?) {}
+        override fun onActivityStarted(a: Activity) {}
+        override fun onActivityResumed(a: Activity) {}
+        override fun onActivityPaused(a: Activity) {}
+        override fun onActivityStopped(a: Activity) {}
+        override fun onActivitySaveInstanceState(a: Activity, state: Bundle) {}
+    }
+
     init {
         rewardedAd.setListener(this)
+        activity.application.registerActivityLifecycleCallbacks(activityLifecycle)
         rewardedAd.loadAd()
     }
 
@@ -174,6 +193,25 @@ class MaxRewardedController(
         const val MAX_SCAN_ENTRIES = 2500
         const val MAX_SCAN_DEPTH = 10
         const val MIN_VIDEO_BYTES = 32L * 1024L
+        const val MAX_FULLSCREEN_ACTIVITY_PREFIX = "com.applovin.adview.AppLovinFullscreen"
+    }
+
+    /**
+     * MAX normally reports onAdHidden itself. When the user closes the ad's
+     * Freeform task from Android's window controls, that callback can be missed;
+     * Activity destruction is the fallback signal. Atomic gating prevents the
+     * SDK callback and lifecycle callback from scheduling the next ad twice.
+     */
+    private fun finishShowingAd(reason: String) {
+        if (!isShowing.compareAndSet(true, false)) {
+            Log.d(LOG_TAG, "Ignore duplicate ad-close signal: $reason")
+            return
+        }
+
+        Log.i(LOG_TAG, "Ad session finished: $reason")
+        autoCloser?.stop()
+        onAdHidden()
+        rewardedAd.loadAd()
     }
 
     fun show(): Boolean {
@@ -203,17 +241,12 @@ class MaxRewardedController(
 
     override fun onAdDisplayFailed(ad: MaxAd, error: MaxError) {
         Log.e("AdCoin.MaxRewarded", "Ad display failed: ${error.message}")
-        isShowing.set(false)
-        autoCloser?.stop() // Исправлено: было disarm()
-        onAdHidden()
+        finishShowingAd("display_failed")
     }
 
     override fun onAdHidden(ad: MaxAd) {
         Log.i("AdCoin.MaxRewarded", "Ad hidden")
-        isShowing.set(false)
-        autoCloser?.stop() // Исправлено: было disarm()
-        onAdHidden()
-        rewardedAd.loadAd()
+        finishShowingAd("sdk_callback")
     }
 
     override fun onAdClicked(ad: MaxAd) {
