@@ -231,14 +231,15 @@ class MainActivity : ComponentActivity() {
     }
 
     /**
-     * MAX opens its fullscreen Activity in a separate singleTask task (see manifest).
-     * Move that task to the left side after the SDK confirms that the ad is displayed.
+     * MAX creates its own fullscreen task. Once the SDK reports the impression,
+     * repeatedly move that task into a bounded Freeform window: on some Android
+     * builds the task is not visible in dumpsys immediately after onAdDisplayed.
      */
     private fun moveMaxAdToSeparateFreeform() {
         if (!Shizuku.pingBinder() ||
             Shizuku.checkSelfPermission() != PackageManager.PERMISSION_GRANTED
         ) {
-            Log.w(TAG, "Shizuku unavailable; MAX ad remains in its separate task without custom bounds")
+            Log.e(TAG, "Cannot force MAX Freeform: Shizuku is unavailable or permission is missing")
             return
         }
 
@@ -247,36 +248,55 @@ class MainActivity : ComponentActivity() {
                 val command = """
                     settings put global enable_freeform_support 1
                     settings put global force_resizable_activities 1
-                    SIZE=${'$'}(wm size | tail -n 1 | sed 's/.*: //')
-                    WIDTH=${'$'}{SIZE%x*}
-                    HEIGHT=${'$'}{SIZE#*x}
-                    RIGHT=${'$'}((WIDTH / 2))
-                    BOTTOM=${'$'}((HEIGHT * 9 / 10))
-                    TASK_ID=${'$'}(dumpsys activity activities | awk '
-                        /Task[{]/ {
-                            taskId = ""
-                            if (match(${'$'}0, /#[0-9]+/)) {
-                                taskId = substr(${'$'}0, RSTART + 1, RLENGTH - 1)
+
+                    SIZE=\$(wm size | tail -n 1 | sed 's/.*: //')
+                    WIDTH=\${SIZE%x*}
+                    HEIGHT=\${SIZE#*x}
+                    RIGHT=\$((WIDTH / 2))
+                    BOTTOM=\$((HEIGHT * 9 / 10))
+                    TASK_ID=""
+
+                    # MAX may finish creating its fullscreen task a little after
+                    # the onAdDisplayed callback. Wait for it instead of giving up.
+                    ATTEMPT=0
+                    while [ "\$ATTEMPT" -lt 20 ]; do
+                        TASK_ID=\$(dumpsys activity activities | awk '
+                            /Task[{]/ {
+                                taskId = ""
+                                if (match(\$0, /#[0-9]+/)) {
+                                    taskId = substr(\$0, RSTART + 1, RLENGTH - 1)
+                                }
                             }
-                        }
-                        /AppLovinFullscreen(Activity|ImmersiveActivity)/ && taskId != "" {
-                            print taskId
-                            exit
-                        }
-                    ')
-                    if [ -n "${'$'}TASK_ID" ]; then
-                        am task resize "${'$'}TASK_ID" "0,0,${'$'}RIGHT,${'$'}BOTTOM"
-                    else
+                            /AppLovinFullscreen(Activity|ImmersiveActivity)/ && taskId != "" {
+                                print taskId
+                                exit
+                            }
+                        ')
+
+                        if [ -n "\$TASK_ID" ]; then
+                            am task resize "\$TASK_ID" "0,0,\$RIGHT,\$BOTTOM"
+                            sleep 0.25
+                            STATE=\$(dumpsys activity activities | grep -E "Task\{.*#\$TASK_ID|windowingMode=5|mWindowingMode=5" | head -n 8)
+                            echo "MAX_FREEFORM attempt=\$ATTEMPT task=\$TASK_ID state=\$STATE"
+                        fi
+
+                        ATTEMPT=\$((ATTEMPT + 1))
+                        sleep 0.25
+                    done
+
+                    if [ -z "\$TASK_ID" ]; then
                         echo "MAX_TASK_NOT_FOUND"
                         exit 2
                     fi
+
+                    dumpsys activity activities | grep -A 12 -B 2 "AppLovinFullscreen"
                 """.trimIndent()
                 val process = Shizuku.newProcess(arrayOf("sh", "-c", command), null, null)
                 val output = process.inputStream.bufferedReader().use { it.readText() }
                 val exitCode = process.waitFor()
-                Log.i(TAG, "MAX Freeform task resize exit=$exitCode output=$output")
+                Log.i(TAG, "MAX Freeform enforcement exit=$exitCode output=$output")
             } catch (e: Exception) {
-                Log.e(TAG, "Не удалось переместить MAX в отдельное Freeform-окно", e)
+                Log.e(TAG, "Не удалось перевести MAX в Freeform-окно", e)
             }
         }.start()
     }
