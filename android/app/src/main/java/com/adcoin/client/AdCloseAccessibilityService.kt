@@ -228,9 +228,7 @@ class AdCloseAccessibilityService : AccessibilityService() {
         }
 
         // Check the actual MAX window independently from close-button detection.
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R &&
-            now - lastBlackScanAt >= BLACK_SCAN_INTERVAL_MS
-        ) {
+        if (now - lastBlackScanAt >= BLACK_SCAN_INTERVAL_MS) {
             lastBlackScanAt = now
             blackContentDetector.scan(roots, expectedPackage)
         }
