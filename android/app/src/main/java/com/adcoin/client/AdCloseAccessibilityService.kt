@@ -1,7 +1,7 @@
 package com.adcoin.client
 
 import android.accessibilityservice.AccessibilityService
-import android.app.ActivityManager
+import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.Color
 import android.graphics.Rect
@@ -15,6 +15,7 @@ import java.util.concurrent.Executor
 import android.util.Log
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
+import rikka.shizuku.Shizuku
 
 /**
  * Opt-in helper. Armed only while a MAX ad is displayed.
@@ -51,30 +52,49 @@ class AdCloseAccessibilityService : AccessibilityService() {
     private val mainHandler = Handler(Looper.getMainLooper())
 
     /**
-     * Remove only the task whose top Activity is an AppLovin MAX fullscreen Activity.
-     * Never send a global BACK action, which could dismiss an unrelated app/window.
+     * AccessibilityManager.appTasks only exposes tasks owned by this app,
+     * while MAX's fullscreen Activity is hosted in the target application.
+     * Use the already-authorized Shizuku shell and remove only the MAX task.
      */
     private fun closeMaxFreeformTask(expectedPackage: String): Boolean {
-        val manager = getSystemService(ActivityManager::class.java) ?: return false
-        val matchingTasks = runCatching {
-            manager.appTasks.filter { task ->
-                val top = task.taskInfo.topActivity
-                top != null &&
-                    top.packageName == expectedPackage &&
-                    top.className.startsWith("com.applovin.adview.AppLovinFullscreen")
-            }
-        }.onFailure {
-            Log.e(TAG, "Unable to inspect app tasks for MAX close", it)
-        }.getOrDefault(emptyList())
-
-        if (matchingTasks.size != 1) {
-            Log.w(TAG, "Refusing MAX task close: expected exactly one matching task, found=${matchingTasks.size} package=$expectedPackage")
+        if (!expectedPackage.matches(Regex("[A-Za-z0-9_.]+"))) {
+            Log.w(TAG, "Refusing MAX task close: invalid package name")
+            return false
+        }
+        if (!Shizuku.pingBinder() ||
+            Shizuku.checkSelfPermission() != PackageManager.PERMISSION_GRANTED
+        ) {
+            Log.w(TAG, "Cannot close MAX task: Shizuku unavailable or permission missing")
             return false
         }
 
+        val command = """
+            EXPECTED_PACKAGE='$expectedPackage'
+            TASK_ID=$(dumpsys activity activities | awk -v pkg="$EXPECTED_PACKAGE" '
+                /Task[{]/ {
+                    taskId = ""
+                    if (match($0, /#[0-9]+/)) {
+                        taskId = substr($0, RSTART + 1, RLENGTH - 1)
+                    }
+                }
+                index($0, pkg) && /AppLovinFullscreen(Activity|ImmersiveActivity)/ && taskId != "" {
+                    print taskId
+                    exit
+                }
+            ')
+            if [ -z "$TASK_ID" ]; then
+                echo MAX_TASK_NOT_FOUND
+                exit 3
+            fi
+            am task remove "$TASK_ID"
+        """.trimIndent()
+
         return runCatching {
-            matchingTasks.single().finishAndRemoveTask()
-            true
+            val process = Shizuku.newProcess(arrayOf("sh", "-c", command), null, null)
+            val output = process.inputStream.bufferedReader().use { it.readText() }.trim()
+            val exitCode = process.waitFor()
+            Log.i(TAG, "MAX task removal exit=$exitCode taskOutput=$output package=$expectedPackage")
+            exitCode == 0
         }.onFailure {
             Log.e(TAG, "Failed to remove MAX Freeform task package=$expectedPackage", it)
         }.getOrDefault(false)
