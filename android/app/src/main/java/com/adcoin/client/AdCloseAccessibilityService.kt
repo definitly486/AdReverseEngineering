@@ -4,7 +4,6 @@ import android.accessibilityservice.AccessibilityService
 import android.graphics.Bitmap
 import android.graphics.Color
 import android.graphics.Rect
-import android.graphics.ColorSpace
 import android.graphics.Path
 import android.os.Build
 import android.accessibilityservice.GestureDescription
@@ -15,7 +14,6 @@ import java.util.concurrent.Executor
 import android.util.Log
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
-import android.widget.Toast
 
 /**
  * Opt-in helper. Armed only while a MAX ad is displayed.
