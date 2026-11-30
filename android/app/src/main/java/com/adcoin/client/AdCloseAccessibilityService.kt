@@ -109,7 +109,7 @@ class AdCloseAccessibilityService : AccessibilityService() {
                 echo "$DUMP_OUTPUT"
                 exit 20
             fi
-            TASK_ID=$(printf '%s\\n' "$DUMP_OUTPUT" | awk -v pkg="$EXPECTED_PACKAGE" '
+            TASK_ID=$(printf '%s\n' "$DUMP_OUTPUT" | awk -v pkg="$EXPECTED_PACKAGE" '
                 /Task[{]/ {
                     taskId = ""
                     if (match($0, /#[0-9]+/)) {
@@ -123,7 +123,7 @@ class AdCloseAccessibilityService : AccessibilityService() {
             ')
             if [ -z "$TASK_ID" ]; then
                 echo "MAX_TASK_NOT_FOUND package=$EXPECTED_PACKAGE"
-                printf '%s\\n' "$DUMP_OUTPUT" | grep -E -C 3 "Task\\{|$EXPECTED_PACKAGE|AppLovinFullscreen" | head -n 100
+                printf '%s\n' "$DUMP_OUTPUT" | grep -E -C 3 "Task\{|$EXPECTED_PACKAGE|AppLovinFullscreen" | head -n 100
                 exit 3
             fi
             echo "MAX_TASK_MATCHED taskId=$TASK_ID package=$EXPECTED_PACKAGE"
