@@ -30,6 +30,7 @@ import com.applovin.sdk.AppLovinSdk
 import com.applovin.sdk.AppLovinSdkInitializationConfiguration
 import rikka.shizuku.Shizuku
 import java.io.File
+import kotlinx.coroutines.delay
 
 private const val TAG = "AdCoin"
 private const val EXTRA_FREEFORM_RELAUNCH = "freeform_relaunch"
@@ -687,46 +688,48 @@ private fun AdCoinApp(
         }
     }
 
-    // Автоматически нажимаем основную кнопку «Смотреть рекламу»,
-    // когда MAX готов, Activity на переднем плане и проверка награды завершена.
-    // Это работает и вне бесконечного режима; повторный показ блокируется
-    // состоянием контроллера, пока реклама открывается или проигрывается.
-    LaunchedEffect(
-        state.adReady,
-        state.checkingReward,
-        state.tokenPresent,
-        isActivityResumed,
-        controller
-    ) {
-        val activeController = controller
-        val watchButtonAvailable =
-            state.tokenPresent &&
-            state.adReady &&
-            !state.checkingReward &&
-            isActivityResumed &&
-            activeController != null &&
-            activeController.isReady()
+    // Проверяем фактическую доступность главной кнопки «Смотреть рекламу».
+    // Не полагаемся только на state.adReady: MAX может уже быть готов,
+    // тогда как событие обновления состояния ViewModel было пропущено.
+    // show() атомарно блокирует повторные вызовы, пока MAX открывает/показывает рекламу.
+    LaunchedEffect(controller, isActivityResumed, state.tokenPresent) {
+        while (true) {
+            val activeController = controller
+            val watchButtonAvailable =
+                state.tokenPresent &&
+                !state.checkingReward &&
+                isActivityResumed &&
+                activeController != null &&
+                activeController.isReady()
 
-        if (!watchButtonAvailable) return@LaunchedEffect
+            if (watchButtonAvailable) {
+                if (activeController!!.isShowing()) {
+                    if (state.autoShowNext) vm.consumeAutoShowRequest()
+                } else {
+                    if (state.autoShowNext) vm.consumeAutoShowRequest()
 
-        if (activeController!!.isShowing()) {
-            Log.i(TAG, "Automatic Watch ad check: ad is already opening/showing")
-            if (state.autoShowNext) vm.consumeAutoShowRequest()
-            return@LaunchedEffect
-        }
-
-        if (state.autoShowNext) vm.consumeAutoShowRequest()
-
-        Log.i(TAG, "Watch ad button became available; starting MAX automatically")
-        // Не переводим MainActivity в PiP перед показом рекламы:
-        // PiP перекрывает рекламное Activity и перехватывает нажатия.
-        val shown = activeController.show()
-
-        if (!shown) {
-            Log.w(TAG, "Automatic Watch ad press failed; MAX is not ready or already showing")
-            if (state.infiniteMode) {
-                vm.setMessage("Следующий ролик пока не готов. Ожидание MAX.")
+                    Log.i(
+                        TAG,
+                        "Main screen Watch ad button is enabled (MAX ready); starting ad"
+                    )
+                    // Не переводим MainActivity в PiP перед показом рекламы:
+                    // PiP перекрывает рекламное Activity и перехватывает касания.
+                    val shown = activeController.show()
+                    if (!shown) {
+                        Log.w(
+                            TAG,
+                            "Automatic Watch ad attempt failed; will check readiness again"
+                        )
+                        if (state.infiniteMode) {
+                            vm.setMessage("Не удалось запустить ролик. Повторно проверяем готовность MAX.")
+                        }
+                    }
+                }
             }
+
+            // Небольшой интервал: не нагружает систему и позволяет заметить,
+            // что кнопка стала активной без нового события от ViewModel.
+            delay(1_000L)
         }
     }
 }
