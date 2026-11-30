@@ -153,7 +153,7 @@ internal class MaxBlackContentDetector(
         private const val TAG = "AdCoin.MaxBlack"
         private const val SAMPLE_SIZE = 24
         private const val CHANNEL_THRESHOLD = 24
-        private const val BLACK_RATIO_THRESHOLD = 0.94f
+        private const val BLACK_RATIO_THRESHOLD = 0.60f
         private const val CONFIRMATION_MS = 3_000L
         private const val MIN_WINDOW_SIZE = 8
     }
