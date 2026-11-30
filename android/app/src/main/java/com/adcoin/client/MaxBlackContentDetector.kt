@@ -110,6 +110,7 @@ internal class MaxBlackContentDetector(
     }
 
     fun reset(reason: String) {
+        if (blackSince == 0L && !reported) return
         blackSince = 0L
         reported = false
         service.getSharedPreferences(AdAutoCloser.PREFS, 0).edit()
