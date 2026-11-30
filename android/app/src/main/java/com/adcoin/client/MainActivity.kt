@@ -692,7 +692,14 @@ private fun AdCoinApp(
     // Не полагаемся только на state.adReady: MAX может уже быть готов,
     // тогда как событие обновления состояния ViewModel было пропущено.
     // show() атомарно блокирует повторные вызовы, пока MAX открывает/показывает рекламу.
-    LaunchedEffect(controller, isActivityResumed, state.tokenPresent) {
+    LaunchedEffect(
+        controller,
+        isActivityResumed,
+        state.tokenPresent,
+        state.checkingReward,
+        state.autoShowNext,
+        state.infiniteMode
+    ) {
         while (true) {
             val activeController = controller
             val watchButtonAvailable =
