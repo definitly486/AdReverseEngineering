@@ -87,6 +87,43 @@ class AdCloseAccessibilityService : AccessibilityService() {
                 exit 3
             fi
             am task remove "${'$'}TASK_ID"
+        """.trimIndent()}0, /#[0-9]+/)) {
+                        taskId = substr(${', RSTART + 1, RLENGTH - 1)
+                    }
+                }
+                index(${ '$' }0, pkg) && /AppLovinFullscreen(Activity|ImmersiveActivity)/ && taskId != "" {
+                    print taskId
+                    exit
+                }
+            ')
+            if [ -z "${'$'}TASK_ID" ]; then
+                echo MAX_TASK_NOT_FOUND
+                exit 3
+            fi
+            am task remove "${'$'}TASK_ID"
+        """.trimIndent()}0, RSTART + 1, RLENGTH - 1)
+                    }
+                }
+                index(${', pkg) && /AppLovinFullscreen(Activity|ImmersiveActivity)/ && taskId != "" {
+                    print taskId
+                    exit
+                }
+            ')
+            if [ -z "${'$'}TASK_ID" ]; then
+                echo MAX_TASK_NOT_FOUND
+                exit 3
+            fi
+            am task remove "${'$'}TASK_ID"
+        """.trimIndent()}0, pkg) && /AppLovinFullscreen(Activity|ImmersiveActivity)/ && taskId != "" {
+                    print taskId
+                    exit
+                }
+            ')
+            if [ -z "${'$'}TASK_ID" ]; then
+                echo MAX_TASK_NOT_FOUND
+                exit 3
+            fi
+            am task remove "${'$'}TASK_ID"
         """.trimIndent()
 
         return runCatching {
