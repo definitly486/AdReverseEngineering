@@ -38,6 +38,7 @@ private const val SHIZUKU_REQUEST_CODE = 4107
 private const val SHIZUKU_STATS_REQUEST_CODE = 4108
 private const val SHIZUKU_LOGCAT_REQUEST_CODE = 4109
 private const val SHIZUKU_TIMER_REQUEST_CODE = 4110
+private const val SHIZUKU_ACCESSIBILITY_REQUEST_CODE = 4111
 
 class MainActivity : ComponentActivity() {
 
@@ -58,7 +59,8 @@ class MainActivity : ComponentActivity() {
             if (requestCode == SHIZUKU_REQUEST_CODE ||
                 requestCode == SHIZUKU_STATS_REQUEST_CODE ||
                 requestCode == SHIZUKU_LOGCAT_REQUEST_CODE ||
-                requestCode == SHIZUKU_TIMER_REQUEST_CODE
+                requestCode == SHIZUKU_TIMER_REQUEST_CODE ||
+                requestCode == SHIZUKU_ACCESSIBILITY_REQUEST_CODE
             ) {
                 if (grantResult == PackageManager.PERMISSION_GRANTED) {
                     when (requestCode) {
@@ -66,6 +68,7 @@ class MainActivity : ComponentActivity() {
                         SHIZUKU_STATS_REQUEST_CODE -> launchStatsInFreeform()
                         SHIZUKU_LOGCAT_REQUEST_CODE -> launchLogcatInFreeform()
                         SHIZUKU_TIMER_REQUEST_CODE -> launchTimerInFreeform()
+                    SHIZUKU_ACCESSIBILITY_REQUEST_CODE -> enableAccessibilityViaShizuku()
                     }
                 } else {
                     showToast("Разрешение Shizuku не предоставлено")
@@ -94,6 +97,7 @@ class MainActivity : ComponentActivity() {
                 accessibilityServiceEnabled = accessibilityServiceEnabled.value,
                 showAccessibilityWarning = showAccessibilityWarning.value,
                 onOpenAccessibilitySettings = ::openAccessibilitySettings,
+                onEnableAccessibilityViaShizuku = ::requestEnableAccessibilityViaShizuku,
                 onDismissAccessibilityWarning = { showAccessibilityWarning.value = false },
                 onLaunchFreeform = ::requestFreeformLaunch,
                 onOpenStatsWindow = ::requestStatsWindow,
@@ -232,6 +236,111 @@ class MainActivity : ComponentActivity() {
         return enabledServices.split(':').any { flattenedComponent ->
             ComponentName.unflattenFromString(flattenedComponent) == expectedComponent
         }
+    }
+
+    private fun requestEnableAccessibilityViaShizuku() {
+        if (isAdCloseAccessibilityServiceEnabled()) {
+            accessibilityServiceEnabled.value = true
+            showAccessibilityWarning.value = false
+            showToast("Служба специальных возможностей уже включена")
+            return
+        }
+
+        if (!Shizuku.pingBinder()) {
+            showToast("Shizuku не запущен. Запустите сервер Shizuku и повторите попытку.")
+            return
+        }
+
+        try {
+            when (Shizuku.checkSelfPermission()) {
+                PackageManager.PERMISSION_GRANTED -> enableAccessibilityViaShizuku()
+                else -> Shizuku.requestPermission(SHIZUKU_ACCESSIBILITY_REQUEST_CODE)
+            }
+        } catch (e: Exception) {
+            Log.e(TAG, "Не удалось запросить Shizuku для включения Accessibility", e)
+            showToast("Ошибка Shizuku: ${e.message ?: "неизвестная ошибка"}")
+        }
+    }
+
+    private fun enableAccessibilityViaShizuku() {
+        Thread {
+            try {
+                if (!Shizuku.pingBinder() ||
+                    Shizuku.checkSelfPermission() != PackageManager.PERMISSION_GRANTED
+                ) {
+                    runOnUiThread {
+                        showToast("Shizuku отключён или разрешение отозвано")
+                    }
+                    return@Thread
+                }
+
+                val target = ComponentName(
+                    this,
+                    AdCloseAccessibilityService::class.java
+                ).flattenToString()
+
+                // Add only our service to the existing list. Never overwrite other
+                // accessibility services that the user has already enabled.
+                val command = """
+                    TARGET='$target'
+                    CURRENT=$(settings get secure enabled_accessibility_services)
+                    case ":$CURRENT:" in
+                        *":$TARGET:"*) ;;
+                        *)
+                            if [ -z "$CURRENT" ] || [ "$CURRENT" = "null" ]; then
+                                UPDATED="$TARGET"
+                            else
+                                UPDATED="$CURRENT:$TARGET"
+                            fi
+                            settings put secure enabled_accessibility_services "$UPDATED" || exit 10
+                            ;;
+                    esac
+                    settings put secure accessibility_enabled 1 || exit 11
+
+                    CHECK=$(settings get secure enabled_accessibility_services)
+                    case ":$CHECK:" in
+                        *":$TARGET:"*) echo ACCESSIBILITY_COMPONENT_PRESENT ;;
+                        *) echo ACCESSIBILITY_COMPONENT_MISSING; exit 12 ;;
+                    esac
+                    ENABLED=$(settings get secure accessibility_enabled)
+                    [ "$ENABLED" = "1" ] || exit 13
+                """.trimIndent()
+
+                val process = Shizuku.newProcess(arrayOf("sh", "-c", command), null, null)
+                val output = process.inputStream.bufferedReader().use { it.readText() }
+                val exitCode = process.waitFor()
+                Log.i(TAG, "Shizuku Accessibility enable exit=$exitCode output=$output")
+
+                runOnUiThread {
+                    if (exitCode == 0) {
+                        // Secure Settings may update before Android binds the service.
+                        window.decorView.postDelayed({
+                            val enabled = isAdCloseAccessibilityServiceEnabled()
+                            accessibilityServiceEnabled.value = enabled
+                            showAccessibilityWarning.value = !enabled
+                            if (enabled) {
+                                showToast("Специальные возможности AdReverse включены")
+                            } else {
+                                showToast(
+                                    "Настройка записана, но Android не подключил службу. " +
+                                        "Включите её вручную в настройках."
+                                )
+                            }
+                        }, 1_000L)
+                    } else {
+                        showToast(
+                            "Не удалось включить службу через Shizuku. " +
+                                "Откройте настройки специальных возможностей."
+                        )
+                    }
+                }
+            } catch (e: Exception) {
+                Log.e(TAG, "Ошибка включения Accessibility через Shizuku", e)
+                runOnUiThread {
+                    showToast("Ошибка включения Accessibility: ${e.message ?: "неизвестная ошибка"}")
+                }
+            }
+        }.start()
     }
 
     private fun openAccessibilitySettings() {
@@ -619,6 +728,7 @@ private fun AdCoinApp(
     accessibilityServiceEnabled: Boolean,
     showAccessibilityWarning: Boolean,
     onOpenAccessibilitySettings: () -> Unit,
+    onEnableAccessibilityViaShizuku: () -> Unit,
     onDismissAccessibilityWarning: () -> Unit,
     onLaunchFreeform: () -> Unit,
     onOpenStatsWindow: () -> Unit,
@@ -641,8 +751,13 @@ private fun AdCoinApp(
                 )
             },
             confirmButton = {
-                TextButton(onClick = onOpenAccessibilitySettings) {
-                    Text("Открыть настройки")
+                Column(horizontalAlignment = Alignment.End) {
+                    TextButton(onClick = onEnableAccessibilityViaShizuku) {
+                        Text("Включить через Shizuku")
+                    }
+                    TextButton(onClick = onOpenAccessibilitySettings) {
+                        Text("Открыть настройки вручную")
+                    }
                 }
             },
             dismissButton = {
