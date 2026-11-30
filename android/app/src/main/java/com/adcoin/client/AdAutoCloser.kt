@@ -9,9 +9,9 @@ import android.os.SystemClock
 import android.util.Log
 
 /**
- * Tracks the MAX ad Activity and exposes its package to the AccessibilityService.
- * The service may click an explicit ad close control, but never an advertiser CTA,
- * dispatches gestures, or presses BACK.
+ * Tracks the single MAX ad Activity shown in Freeform and closes that exact
+ * SDK Activity as soon as ad watching is armed or the Activity resumes.
+ * The host application Activity is never finished.
  */
 class AdAutoCloser(
     private val app: Application,
@@ -59,7 +59,7 @@ class AdAutoCloser(
 
     init { app.registerActivityLifecycleCallbacks(lifecycle) }
 
-    /** Start read-only observation after MAX reports that the ad is displayed. */
+    /** Arm immediate closing after MAX reports that its ad window is displayed. */
     fun startWatchingForClose(timeoutMs: Long = 180_000) {
         stop()
         adPackageName = adActivity?.packageName
@@ -69,7 +69,7 @@ class AdAutoCloser(
             .putLong(KEY_LAST_CLICK, 0L)
             .putBoolean("close_control_clicked", false)
             .putString(KEY_AD_PACKAGE, adPackageName)
-            .putString(KEY_LAST_RESULT, "ad control inspection active; only explicit close controls may be clicked")
+            .putString(KEY_LAST_RESULT, "MAX ad window detected; immediate Activity finish armed")
             .apply()
 
         val startedAt = SystemClock.elapsedRealtime()
@@ -87,7 +87,7 @@ class AdAutoCloser(
             override fun run() {
                 if (!prefs.getBoolean(KEY_ACTIVE, false)) return
                 if (SystemClock.elapsedRealtime() - startedAt >= timeoutMs) {
-                    onLog("таймаут диагностики; рекламное окно оставлено открытым.")
+                    onLog("MAX Activity не появилась до таймаута; наблюдение остановлено.")
                     stop()
                     return
                 }
