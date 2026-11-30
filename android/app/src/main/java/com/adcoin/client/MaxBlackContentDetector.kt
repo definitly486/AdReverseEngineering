@@ -27,9 +27,16 @@ internal class MaxBlackContentDetector(
     private var reported = false
 
     fun scan(roots: List<AccessibilityNodeInfo>, expectedPackage: String) {
-        val root = roots.firstOrNull { it.packageName?.toString() == expectedPackage } ?: return
+        val root = roots.firstOrNull { it.packageName?.toString() == expectedPackage }
+            ?: run {
+                Log.d(TAG, "SCREENSHOT_SKIP source=black-content reason=no_matching_root package=" + expectedPackage + " roots=" + roots.size)
+                return
+            }
         val windowRect = Rect().also(root::getBoundsInScreen)
-        if (windowRect.isEmpty) return
+        if (windowRect.isEmpty) {
+            Log.d(TAG, "SCREENSHOT_SKIP source=black-content reason=empty_window package=" + expectedPackage)
+            return
+        }
 
         if (!beginScreenshot()) return
 
@@ -79,6 +86,7 @@ internal class MaxBlackContentDetector(
                                 }
 
                                 val ratio = blackPixels.toFloat() / total
+                                Log.d(TAG, "SCREENSHOT_OK source=black-content bitmap=" + bitmap.width + "x" + bitmap.height + " window=$bounds sampled=" + columns + "x" + rows + " blackRatio=" + String.format(Locale.US, "%.3f", ratio))
                                 val now = SystemClock.elapsedRealtime()
                                 if (ratio >= BLACK_RATIO_THRESHOLD) {
                                     if (blackSince == 0L) blackSince = now
