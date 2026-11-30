@@ -802,7 +802,7 @@ private fun DashboardScreen(
             if (state.screenMode == BackgroundViewingService.SCREEN_MODE_DIM) {
                 "Дисплей остаётся включённым и затемняется; MAX может продолжать показ."
             } else {
-                "Экран выключается обычным способом. Сервис удерживает CPU, но MAX может приостановить рекламу до разблокировки."
+                "Имитация выключения: яркость окна 0%, дисплей остаётся активным, MAX может продолжать показ."
             },
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant
