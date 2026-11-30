@@ -69,24 +69,24 @@ class AdCloseAccessibilityService : AccessibilityService() {
         }
 
         val command = """
-            EXPECTED_PACKAGE='$expectedPackage'
-            TASK_ID=$(dumpsys activity activities | awk -v pkg="$EXPECTED_PACKAGE" '
+            EXPECTED_PACKAGE='${expectedPackage}'
+            TASK_ID=${'$'}(dumpsys activity activities | awk -v pkg="${'$'}EXPECTED_PACKAGE" '
                 /Task[{]/ {
                     taskId = ""
-                    if (match($0, /#[0-9]+/)) {
-                        taskId = substr($0, RSTART + 1, RLENGTH - 1)
+                    if (match(${ '$' }0, /#[0-9]+/)) {
+                        taskId = substr(${ '$' }0, RSTART + 1, RLENGTH - 1)
                     }
                 }
-                index($0, pkg) && /AppLovinFullscreen(Activity|ImmersiveActivity)/ && taskId != "" {
+                index(${ '$' }0, pkg) && /AppLovinFullscreen(Activity|ImmersiveActivity)/ && taskId != "" {
                     print taskId
                     exit
                 }
             ')
-            if [ -z "$TASK_ID" ]; then
+            if [ -z "${'$'}TASK_ID" ]; then
                 echo MAX_TASK_NOT_FOUND
                 exit 3
             fi
-            am task remove "$TASK_ID"
+            am task remove "${'$'}TASK_ID"
         """.trimIndent()
 
         return runCatching {
