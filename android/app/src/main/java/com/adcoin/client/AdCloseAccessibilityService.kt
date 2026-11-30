@@ -73,7 +73,7 @@ class AdCloseAccessibilityService : AccessibilityService() {
             TASK_ID=${'$'}(dumpsys activity activities | awk -v pkg="${'$'}EXPECTED_PACKAGE" '
                 /Task[{]/ {
                     taskId = ""
-                    if (match(${', /#[0-9]+/)) {
+                    if (match(${ '$' }0, /#[0-9]+/)) {
                         taskId = substr(${ '$' }0, RSTART + 1, RLENGTH - 1)
                     }
                 }
@@ -87,45 +87,7 @@ class AdCloseAccessibilityService : AccessibilityService() {
                 exit 3
             fi
             am task remove "${'$'}TASK_ID"
-        """.trimIndent()}0, /#[0-9]+/)) {
-                        taskId = substr(${', RSTART + 1, RLENGTH - 1)
-                    }
-                }
-                index(${ '$' }0, pkg) && /AppLovinFullscreen(Activity|ImmersiveActivity)/ && taskId != "" {
-                    print taskId
-                    exit
-                }
-            ')
-            if [ -z "${'$'}TASK_ID" ]; then
-                echo MAX_TASK_NOT_FOUND
-                exit 3
-            fi
-            am task remove "${'$'}TASK_ID"
-        """.trimIndent()}0, RSTART + 1, RLENGTH - 1)
-                    }
-                }
-                index(${', pkg) && /AppLovinFullscreen(Activity|ImmersiveActivity)/ && taskId != "" {
-                    print taskId
-                    exit
-                }
-            ')
-            if [ -z "${'$'}TASK_ID" ]; then
-                echo MAX_TASK_NOT_FOUND
-                exit 3
-            fi
-            am task remove "${'$'}TASK_ID"
-        """.trimIndent()}0, pkg) && /AppLovinFullscreen(Activity|ImmersiveActivity)/ && taskId != "" {
-                    print taskId
-                    exit
-                }
-            ')
-            if [ -z "${'$'}TASK_ID" ]; then
-                echo MAX_TASK_NOT_FOUND
-                exit 3
-            fi
-            am task remove "${'$'}TASK_ID"
         """.trimIndent()
-
         return runCatching {
             val process = Shizuku.newProcess(arrayOf("sh", "-c", command), null, null)
             val output = process.inputStream.bufferedReader().use { it.readText() }.trim()
