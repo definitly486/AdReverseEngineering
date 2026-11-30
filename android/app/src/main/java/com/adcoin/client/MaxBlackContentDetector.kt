@@ -41,8 +41,14 @@ internal class MaxBlackContentDetector(
                     override fun onSuccess(result: AccessibilityService.ScreenshotResult) {
                         val buffer = result.hardwareBuffer
                         try {
-                            val bitmap = Bitmap.wrapHardwareBuffer(buffer, result.colorSpace)
+                            val hardwareBitmap = Bitmap.wrapHardwareBuffer(buffer, result.colorSpace)
                                 ?: run { reset("bitmap_unavailable"); return }
+                            val bitmap = hardwareBitmap.copy(Bitmap.Config.ARGB_8888, false)
+                                ?: run {
+                                    hardwareBitmap.recycle()
+                                    reset("software_bitmap_unavailable")
+                                    return
+                                }
                             try {
                                 val bounds = Rect(
                                     windowRect.left.coerceAtLeast(0),
@@ -102,6 +108,7 @@ internal class MaxBlackContentDetector(
                                 }
                             } finally {
                                 bitmap.recycle()
+                                hardwareBitmap.recycle()
                             }
                         } finally {
                             buffer.close()
