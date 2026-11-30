@@ -273,8 +273,14 @@ class AdCloseAccessibilityService : AccessibilityService() {
                     override fun onSuccess(result: ScreenshotResult) {
                         val buffer = result.hardwareBuffer
                         try {
-                            val bitmap = Bitmap.wrapHardwareBuffer(buffer, result.colorSpace)
+                            val hardwareBitmap = Bitmap.wrapHardwareBuffer(buffer, result.colorSpace)
                                 ?: return
+                            val bitmap = hardwareBitmap.copy(Bitmap.Config.ARGB_8888, false)
+                                ?: run {
+                                    hardwareBitmap.recycle()
+                                    Log.w(TAG, "visual X screenshot could not create software bitmap")
+                                    return
+                                }
                             try {
                                 for (root in roots) {
                                     val windowRect = Rect().also(root::getBoundsInScreen)
@@ -285,6 +291,7 @@ class AdCloseAccessibilityService : AccessibilityService() {
                                 }
                             } finally {
                                 bitmap.recycle()
+                                hardwareBitmap.recycle()
                             }
                         } finally {
                             buffer.close()
