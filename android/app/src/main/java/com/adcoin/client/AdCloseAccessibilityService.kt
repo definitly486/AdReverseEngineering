@@ -102,7 +102,7 @@ class AdCloseAccessibilityService : AccessibilityService() {
             echo MAX_CLOSE_DIAG_BEGIN
             id
             EXPECTED_PACKAGE='${expectedPackage}'
-            DUMP_OUTPUT=$(dumpsys activity activities 2>&1)
+            DUMP_OUTPUT=${'(dumpsys activity activities 2>&1)
             DUMP_STATUS=$?
             if [ "$DUMP_STATUS" -ne 0 ]; then
                 echo "DUMPSYS_FAILED exit=$DUMP_STATUS"
@@ -131,6 +131,316 @@ class AdCloseAccessibilityService : AccessibilityService() {
             AM_STATUS=$?
             echo "MAX_TASK_REMOVE_EXIT=$AM_STATUS taskId=$TASK_ID"
             exit "$AM_STATUS"
+}(dumpsys activity activities 2>&1)
+            DUMP_STATUS=${'?
+            if [ "$DUMP_STATUS" -ne 0 ]; then
+                echo "DUMPSYS_FAILED exit=$DUMP_STATUS"
+                echo "$DUMP_OUTPUT"
+                exit 20
+            fi
+            TASK_ID=$(printf '%s\n' "$DUMP_OUTPUT" | awk -v pkg="$EXPECTED_PACKAGE" '
+                /Task[{]/ {
+                    taskId = ""
+                    if (match($0, /#[0-9]+/)) {
+                        taskId = substr($0, RSTART + 1, RLENGTH - 1)
+                    }
+                }
+                taskId != "" && index($0, pkg) && /AppLovinFullscreen(Activity|ImmersiveActivity)/ {
+                    print taskId
+                    exit
+                }
+            ')
+            if [ -z "$TASK_ID" ]; then
+                echo "MAX_TASK_NOT_FOUND package=$EXPECTED_PACKAGE"
+                printf '%s\n' "$DUMP_OUTPUT" | grep -E -C 3 "Task\{|$EXPECTED_PACKAGE|AppLovinFullscreen" | head -n 100
+                exit 3
+            fi
+            echo "MAX_TASK_MATCHED taskId=$TASK_ID package=$EXPECTED_PACKAGE"
+            am task remove "$TASK_ID"
+            AM_STATUS=$?
+            echo "MAX_TASK_REMOVE_EXIT=$AM_STATUS taskId=$TASK_ID"
+            exit "$AM_STATUS"
+}?
+            if [ "${'DUMP_STATUS" -ne 0 ]; then
+                echo "DUMPSYS_FAILED exit=$DUMP_STATUS"
+                echo "$DUMP_OUTPUT"
+                exit 20
+            fi
+            TASK_ID=$(printf '%s\n' "$DUMP_OUTPUT" | awk -v pkg="$EXPECTED_PACKAGE" '
+                /Task[{]/ {
+                    taskId = ""
+                    if (match($0, /#[0-9]+/)) {
+                        taskId = substr($0, RSTART + 1, RLENGTH - 1)
+                    }
+                }
+                taskId != "" && index($0, pkg) && /AppLovinFullscreen(Activity|ImmersiveActivity)/ {
+                    print taskId
+                    exit
+                }
+            ')
+            if [ -z "$TASK_ID" ]; then
+                echo "MAX_TASK_NOT_FOUND package=$EXPECTED_PACKAGE"
+                printf '%s\n' "$DUMP_OUTPUT" | grep -E -C 3 "Task\{|$EXPECTED_PACKAGE|AppLovinFullscreen" | head -n 100
+                exit 3
+            fi
+            echo "MAX_TASK_MATCHED taskId=$TASK_ID package=$EXPECTED_PACKAGE"
+            am task remove "$TASK_ID"
+            AM_STATUS=$?
+            echo "MAX_TASK_REMOVE_EXIT=$AM_STATUS taskId=$TASK_ID"
+            exit "$AM_STATUS"
+}DUMP_STATUS" -ne 0 ]; then
+                echo "DUMPSYS_FAILED exit=${'DUMP_STATUS"
+                echo "$DUMP_OUTPUT"
+                exit 20
+            fi
+            TASK_ID=$(printf '%s\n' "$DUMP_OUTPUT" | awk -v pkg="$EXPECTED_PACKAGE" '
+                /Task[{]/ {
+                    taskId = ""
+                    if (match($0, /#[0-9]+/)) {
+                        taskId = substr($0, RSTART + 1, RLENGTH - 1)
+                    }
+                }
+                taskId != "" && index($0, pkg) && /AppLovinFullscreen(Activity|ImmersiveActivity)/ {
+                    print taskId
+                    exit
+                }
+            ')
+            if [ -z "$TASK_ID" ]; then
+                echo "MAX_TASK_NOT_FOUND package=$EXPECTED_PACKAGE"
+                printf '%s\n' "$DUMP_OUTPUT" | grep -E -C 3 "Task\{|$EXPECTED_PACKAGE|AppLovinFullscreen" | head -n 100
+                exit 3
+            fi
+            echo "MAX_TASK_MATCHED taskId=$TASK_ID package=$EXPECTED_PACKAGE"
+            am task remove "$TASK_ID"
+            AM_STATUS=$?
+            echo "MAX_TASK_REMOVE_EXIT=$AM_STATUS taskId=$TASK_ID"
+            exit "$AM_STATUS"
+}DUMP_STATUS"
+                echo "${'DUMP_OUTPUT"
+                exit 20
+            fi
+            TASK_ID=$(printf '%s\n' "$DUMP_OUTPUT" | awk -v pkg="$EXPECTED_PACKAGE" '
+                /Task[{]/ {
+                    taskId = ""
+                    if (match($0, /#[0-9]+/)) {
+                        taskId = substr($0, RSTART + 1, RLENGTH - 1)
+                    }
+                }
+                taskId != "" && index($0, pkg) && /AppLovinFullscreen(Activity|ImmersiveActivity)/ {
+                    print taskId
+                    exit
+                }
+            ')
+            if [ -z "$TASK_ID" ]; then
+                echo "MAX_TASK_NOT_FOUND package=$EXPECTED_PACKAGE"
+                printf '%s\n' "$DUMP_OUTPUT" | grep -E -C 3 "Task\{|$EXPECTED_PACKAGE|AppLovinFullscreen" | head -n 100
+                exit 3
+            fi
+            echo "MAX_TASK_MATCHED taskId=$TASK_ID package=$EXPECTED_PACKAGE"
+            am task remove "$TASK_ID"
+            AM_STATUS=$?
+            echo "MAX_TASK_REMOVE_EXIT=$AM_STATUS taskId=$TASK_ID"
+            exit "$AM_STATUS"
+}DUMP_OUTPUT"
+                exit 20
+            fi
+            TASK_ID=${'(printf '%s\n' "$DUMP_OUTPUT" | awk -v pkg="$EXPECTED_PACKAGE" '
+                /Task[{]/ {
+                    taskId = ""
+                    if (match($0, /#[0-9]+/)) {
+                        taskId = substr($0, RSTART + 1, RLENGTH - 1)
+                    }
+                }
+                taskId != "" && index($0, pkg) && /AppLovinFullscreen(Activity|ImmersiveActivity)/ {
+                    print taskId
+                    exit
+                }
+            ')
+            if [ -z "$TASK_ID" ]; then
+                echo "MAX_TASK_NOT_FOUND package=$EXPECTED_PACKAGE"
+                printf '%s\n' "$DUMP_OUTPUT" | grep -E -C 3 "Task\{|$EXPECTED_PACKAGE|AppLovinFullscreen" | head -n 100
+                exit 3
+            fi
+            echo "MAX_TASK_MATCHED taskId=$TASK_ID package=$EXPECTED_PACKAGE"
+            am task remove "$TASK_ID"
+            AM_STATUS=$?
+            echo "MAX_TASK_REMOVE_EXIT=$AM_STATUS taskId=$TASK_ID"
+            exit "$AM_STATUS"
+}(printf '%s\n' "${'DUMP_OUTPUT" | awk -v pkg="$EXPECTED_PACKAGE" '
+                /Task[{]/ {
+                    taskId = ""
+                    if (match($0, /#[0-9]+/)) {
+                        taskId = substr($0, RSTART + 1, RLENGTH - 1)
+                    }
+                }
+                taskId != "" && index($0, pkg) && /AppLovinFullscreen(Activity|ImmersiveActivity)/ {
+                    print taskId
+                    exit
+                }
+            ')
+            if [ -z "$TASK_ID" ]; then
+                echo "MAX_TASK_NOT_FOUND package=$EXPECTED_PACKAGE"
+                printf '%s\n' "$DUMP_OUTPUT" | grep -E -C 3 "Task\{|$EXPECTED_PACKAGE|AppLovinFullscreen" | head -n 100
+                exit 3
+            fi
+            echo "MAX_TASK_MATCHED taskId=$TASK_ID package=$EXPECTED_PACKAGE"
+            am task remove "$TASK_ID"
+            AM_STATUS=$?
+            echo "MAX_TASK_REMOVE_EXIT=$AM_STATUS taskId=$TASK_ID"
+            exit "$AM_STATUS"
+}DUMP_OUTPUT" | awk -v pkg="${'EXPECTED_PACKAGE" '
+                /Task[{]/ {
+                    taskId = ""
+                    if (match($0, /#[0-9]+/)) {
+                        taskId = substr($0, RSTART + 1, RLENGTH - 1)
+                    }
+                }
+                taskId != "" && index($0, pkg) && /AppLovinFullscreen(Activity|ImmersiveActivity)/ {
+                    print taskId
+                    exit
+                }
+            ')
+            if [ -z "$TASK_ID" ]; then
+                echo "MAX_TASK_NOT_FOUND package=$EXPECTED_PACKAGE"
+                printf '%s\n' "$DUMP_OUTPUT" | grep -E -C 3 "Task\{|$EXPECTED_PACKAGE|AppLovinFullscreen" | head -n 100
+                exit 3
+            fi
+            echo "MAX_TASK_MATCHED taskId=$TASK_ID package=$EXPECTED_PACKAGE"
+            am task remove "$TASK_ID"
+            AM_STATUS=$?
+            echo "MAX_TASK_REMOVE_EXIT=$AM_STATUS taskId=$TASK_ID"
+            exit "$AM_STATUS"
+}EXPECTED_PACKAGE" '
+                /Task[{]/ {
+                    taskId = ""
+                    if (match(${'0, /#[0-9]+/)) {
+                        taskId = substr($0, RSTART + 1, RLENGTH - 1)
+                    }
+                }
+                taskId != "" && index($0, pkg) && /AppLovinFullscreen(Activity|ImmersiveActivity)/ {
+                    print taskId
+                    exit
+                }
+            ')
+            if [ -z "$TASK_ID" ]; then
+                echo "MAX_TASK_NOT_FOUND package=$EXPECTED_PACKAGE"
+                printf '%s\n' "$DUMP_OUTPUT" | grep -E -C 3 "Task\{|$EXPECTED_PACKAGE|AppLovinFullscreen" | head -n 100
+                exit 3
+            fi
+            echo "MAX_TASK_MATCHED taskId=$TASK_ID package=$EXPECTED_PACKAGE"
+            am task remove "$TASK_ID"
+            AM_STATUS=$?
+            echo "MAX_TASK_REMOVE_EXIT=$AM_STATUS taskId=$TASK_ID"
+            exit "$AM_STATUS"
+}0, /#[0-9]+/)) {
+                        taskId = substr(${'0, RSTART + 1, RLENGTH - 1)
+                    }
+                }
+                taskId != "" && index($0, pkg) && /AppLovinFullscreen(Activity|ImmersiveActivity)/ {
+                    print taskId
+                    exit
+                }
+            ')
+            if [ -z "$TASK_ID" ]; then
+                echo "MAX_TASK_NOT_FOUND package=$EXPECTED_PACKAGE"
+                printf '%s\n' "$DUMP_OUTPUT" | grep -E -C 3 "Task\{|$EXPECTED_PACKAGE|AppLovinFullscreen" | head -n 100
+                exit 3
+            fi
+            echo "MAX_TASK_MATCHED taskId=$TASK_ID package=$EXPECTED_PACKAGE"
+            am task remove "$TASK_ID"
+            AM_STATUS=$?
+            echo "MAX_TASK_REMOVE_EXIT=$AM_STATUS taskId=$TASK_ID"
+            exit "$AM_STATUS"
+}0, RSTART + 1, RLENGTH - 1)
+                    }
+                }
+                taskId != "" && index(${'0, pkg) && /AppLovinFullscreen(Activity|ImmersiveActivity)/ {
+                    print taskId
+                    exit
+                }
+            ')
+            if [ -z "$TASK_ID" ]; then
+                echo "MAX_TASK_NOT_FOUND package=$EXPECTED_PACKAGE"
+                printf '%s\n' "$DUMP_OUTPUT" | grep -E -C 3 "Task\{|$EXPECTED_PACKAGE|AppLovinFullscreen" | head -n 100
+                exit 3
+            fi
+            echo "MAX_TASK_MATCHED taskId=$TASK_ID package=$EXPECTED_PACKAGE"
+            am task remove "$TASK_ID"
+            AM_STATUS=$?
+            echo "MAX_TASK_REMOVE_EXIT=$AM_STATUS taskId=$TASK_ID"
+            exit "$AM_STATUS"
+}0, pkg) && /AppLovinFullscreen(Activity|ImmersiveActivity)/ {
+                    print taskId
+                    exit
+                }
+            ')
+            if [ -z "${'TASK_ID" ]; then
+                echo "MAX_TASK_NOT_FOUND package=$EXPECTED_PACKAGE"
+                printf '%s\n' "$DUMP_OUTPUT" | grep -E -C 3 "Task\{|$EXPECTED_PACKAGE|AppLovinFullscreen" | head -n 100
+                exit 3
+            fi
+            echo "MAX_TASK_MATCHED taskId=$TASK_ID package=$EXPECTED_PACKAGE"
+            am task remove "$TASK_ID"
+            AM_STATUS=$?
+            echo "MAX_TASK_REMOVE_EXIT=$AM_STATUS taskId=$TASK_ID"
+            exit "$AM_STATUS"
+}TASK_ID" ]; then
+                echo "MAX_TASK_NOT_FOUND package=${'EXPECTED_PACKAGE"
+                printf '%s\n' "$DUMP_OUTPUT" | grep -E -C 3 "Task\{|$EXPECTED_PACKAGE|AppLovinFullscreen" | head -n 100
+                exit 3
+            fi
+            echo "MAX_TASK_MATCHED taskId=$TASK_ID package=$EXPECTED_PACKAGE"
+            am task remove "$TASK_ID"
+            AM_STATUS=$?
+            echo "MAX_TASK_REMOVE_EXIT=$AM_STATUS taskId=$TASK_ID"
+            exit "$AM_STATUS"
+}EXPECTED_PACKAGE"
+                printf '%s\n' "${'DUMP_OUTPUT" | grep -E -C 3 "Task\{|$EXPECTED_PACKAGE|AppLovinFullscreen" | head -n 100
+                exit 3
+            fi
+            echo "MAX_TASK_MATCHED taskId=$TASK_ID package=$EXPECTED_PACKAGE"
+            am task remove "$TASK_ID"
+            AM_STATUS=$?
+            echo "MAX_TASK_REMOVE_EXIT=$AM_STATUS taskId=$TASK_ID"
+            exit "$AM_STATUS"
+}DUMP_OUTPUT" | grep -E -C 3 "Task\{|${'EXPECTED_PACKAGE|AppLovinFullscreen" | head -n 100
+                exit 3
+            fi
+            echo "MAX_TASK_MATCHED taskId=$TASK_ID package=$EXPECTED_PACKAGE"
+            am task remove "$TASK_ID"
+            AM_STATUS=$?
+            echo "MAX_TASK_REMOVE_EXIT=$AM_STATUS taskId=$TASK_ID"
+            exit "$AM_STATUS"
+}EXPECTED_PACKAGE|AppLovinFullscreen" | head -n 100
+                exit 3
+            fi
+            echo "MAX_TASK_MATCHED taskId=${'TASK_ID package=$EXPECTED_PACKAGE"
+            am task remove "$TASK_ID"
+            AM_STATUS=$?
+            echo "MAX_TASK_REMOVE_EXIT=$AM_STATUS taskId=$TASK_ID"
+            exit "$AM_STATUS"
+}TASK_ID package=${'EXPECTED_PACKAGE"
+            am task remove "$TASK_ID"
+            AM_STATUS=$?
+            echo "MAX_TASK_REMOVE_EXIT=$AM_STATUS taskId=$TASK_ID"
+            exit "$AM_STATUS"
+}EXPECTED_PACKAGE"
+            am task remove "${'TASK_ID"
+            AM_STATUS=$?
+            echo "MAX_TASK_REMOVE_EXIT=$AM_STATUS taskId=$TASK_ID"
+            exit "$AM_STATUS"
+}TASK_ID"
+            AM_STATUS=${'?
+            echo "MAX_TASK_REMOVE_EXIT=$AM_STATUS taskId=$TASK_ID"
+            exit "$AM_STATUS"
+}?
+            echo "MAX_TASK_REMOVE_EXIT=${'AM_STATUS taskId=$TASK_ID"
+            exit "$AM_STATUS"
+}AM_STATUS taskId=${'TASK_ID"
+            exit "$AM_STATUS"
+}TASK_ID"
+            exit "${'AM_STATUS"
+}AM_STATUS"
         """.trimIndent()
         return runCatching {
             val process = Shizuku.newProcess(arrayOf("sh", "-c", command), null, null)
