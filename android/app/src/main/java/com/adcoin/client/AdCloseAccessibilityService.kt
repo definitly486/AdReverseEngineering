@@ -33,8 +33,22 @@ class AdCloseAccessibilityService : AccessibilityService() {
     private var lastVisualScanAt = 0L
     private var lastChooserDismissAt = 0L
     private var lastBlackScanAt = 0L
-    private var blackScreenSince = 0L
-    private var blackScreenReported = false
+    private val blackContentDetector by lazy { MaxBlackContentDetector(this, mainHandler) { expectedPackage ->
+        val prefs = getSharedPreferences(AdAutoCloser.PREFS, MODE_PRIVATE)
+        if (!prefs.getBoolean(AdAutoCloser.KEY_ACTIVE, false)) return@MaxBlackContentDetector
+        val now = SystemClock.elapsedRealtime()
+        val lastClick = prefs.getLong(AdAutoCloser.KEY_LAST_CLICK, 0L)
+        if (now - lastClick < CLICK_COOLDOWN_MS) return@MaxBlackContentDetector
+
+        val closed = performGlobalAction(GLOBAL_ACTION_BACK)
+        prefs.edit()
+            .putLong(AdAutoCloser.KEY_LAST_CLICK, now)
+            .putBoolean(MaxBlackContentDetector.KEY_DETECTED, true)
+            .putLong(MaxBlackContentDetector.KEY_DETECTED_AT, now)
+            .putString(AdAutoCloser.KEY_LAST_RESULT, "type=BLACK_MAX_CONTENT package=$expectedPackage back=$closed")
+            .apply()
+        Log.w(TAG, "MAX black content confirmed; closing ad window with BACK package=$expectedPackage success=$closed")
+    } }
     private val mainHandler = Handler(Looper.getMainLooper())
 
     override fun onServiceConnected() {
@@ -48,9 +62,7 @@ class AdCloseAccessibilityService : AccessibilityService() {
         val prefs = getSharedPreferences(AdAutoCloser.PREFS, MODE_PRIVATE)
         if (!prefs.getBoolean(AdAutoCloser.KEY_ACTIVE, false)) {
             armedAt = 0L
-            if (blackScreenSince != 0L || blackScreenReported) {
-                resetBlackScreenCandidate("ad_watch_stopped")
-            }
+            blackContentDetector.reset("ad_watch_stopped")
             return
         }
 
@@ -128,7 +140,7 @@ class AdCloseAccessibilityService : AccessibilityService() {
             now - lastBlackScanAt >= BLACK_SCAN_INTERVAL_MS
         ) {
             lastBlackScanAt = now
-            scanForBlackScreen(roots, expectedPackage)
+            blackContentDetector.scan(roots, expectedPackage)
         }
 
         if (now - lastTreeDumpAt >= TREE_DUMP_INTERVAL_MS) {
@@ -180,134 +192,6 @@ class AdCloseAccessibilityService : AccessibilityService() {
         }
 
         Log.v(TAG, "armed; no Accessibility target; visual X scan requested")
-    }
-
-    /**
-     * Samples the MAX window only (not the whole display). A screen is considered
-     * black when at least 98% of a 32x32 sample grid has RGB channels <= 18.
-     * The condition must remain true for five seconds before it is reported.
-     */
-    private fun scanForBlackScreen(
-        roots: List<AccessibilityNodeInfo>,
-        expectedPackage: String
-    ) {
-        val root = roots.firstOrNull() ?: return
-        val windowRect = Rect().also(root::getBoundsInScreen)
-        if (windowRect.isEmpty) return
-
-        runCatching {
-            takeScreenshot(
-                android.view.Display.DEFAULT_DISPLAY,
-                Executor { command -> mainHandler.post(command) },
-                object : TakeScreenshotCallback {
-                    override fun onSuccess(result: ScreenshotResult) {
-                        val buffer = result.hardwareBuffer
-                        try {
-                            val bitmap = Bitmap.wrapHardwareBuffer(buffer, result.colorSpace)
-                                ?: run {
-                                    resetBlackScreenCandidate("bitmap_unavailable")
-                                    return
-                                }
-                            try {
-                                val bounds = Rect(
-                                    windowRect.left.coerceAtLeast(0),
-                                    windowRect.top.coerceAtLeast(0),
-                                    windowRect.right.coerceAtMost(bitmap.width),
-                                    windowRect.bottom.coerceAtMost(bitmap.height)
-                                )
-                                if (bounds.width() < 32 || bounds.height() < 32) {
-                                    resetBlackScreenCandidate("window_out_of_screenshot")
-                                    return
-                                }
-
-                                val total = BLACK_SAMPLE_SIZE * BLACK_SAMPLE_SIZE
-                                var black = 0
-                                for (gy in 0 until BLACK_SAMPLE_SIZE) {
-                                    val y = bounds.top +
-                                        ((gy + 0.5f) * bounds.height() / BLACK_SAMPLE_SIZE).toInt()
-                                    for (gx in 0 until BLACK_SAMPLE_SIZE) {
-                                        val x = bounds.left +
-                                            ((gx + 0.5f) * bounds.width() / BLACK_SAMPLE_SIZE).toInt()
-                                        val pixel = bitmap.getPixel(x, y)
-                                        if (Color.red(pixel) <= BLACK_CHANNEL_THRESHOLD &&
-                                            Color.green(pixel) <= BLACK_CHANNEL_THRESHOLD &&
-                                            Color.blue(pixel) <= BLACK_CHANNEL_THRESHOLD
-                                        ) {
-                                            black++
-                                        }
-                                    }
-                                }
-
-                                val ratio = black.toFloat() / total
-                                val now = SystemClock.elapsedRealtime()
-                                if (ratio >= BLACK_RATIO_THRESHOLD) {
-                                    if (blackScreenSince == 0L) blackScreenSince = now
-                                    val duration = now - blackScreenSince
-                                    if (!blackScreenReported && duration >= BLACK_CONFIRMATION_MS) {
-                                        blackScreenReported = true
-                                        getSharedPreferences(AdAutoCloser.PREFS, MODE_PRIVATE).edit()
-                                            .putBoolean(KEY_BLACK_SCREEN_DETECTED, true)
-                                            .putFloat(KEY_BLACK_SCREEN_RATIO, ratio)
-                                            .putLong(KEY_BLACK_SCREEN_DETECTED_AT, now)
-                                            .apply()
-                                        Toast.makeText(
-                                            applicationContext,
-                                            "Обнаружен чёрный экран рекламы",
-                                            Toast.LENGTH_LONG
-                                        ).show()
-                                        Log.w(
-                                            TAG,
-                                            "BLACK_SCREEN_DETECTED package=$expectedPackage " +
-                                                "ratio=${"%.3f".format(java.util.Locale.US, ratio)} " +
-                                                "durationMs=$duration window=$bounds"
-                                        )
-                                    } else {
-                                        Log.d(
-                                            TAG,
-                                            "BLACK_SCREEN_CANDIDATE ratio=${"%.3f".format(java.util.Locale.US, ratio)} " +
-                                                "durationMs=$duration/$BLACK_CONFIRMATION_MS"
-                                        )
-                                    }
-                                } else {
-                                    if (blackScreenSince != 0L || blackScreenReported) {
-                                        Log.i(
-                                            TAG,
-                                            "BLACK_SCREEN_CLEARED ratio=${"%.3f".format(java.util.Locale.US, ratio)}"
-                                        )
-                                    }
-                                    blackScreenSince = 0L
-                                    blackScreenReported = false
-                                    getSharedPreferences(AdAutoCloser.PREFS, MODE_PRIVATE).edit()
-                                        .putBoolean(KEY_BLACK_SCREEN_DETECTED, false)
-                                        .putFloat(KEY_BLACK_SCREEN_RATIO, ratio)
-                                        .apply()
-                                }
-                            } finally {
-                                bitmap.recycle()
-                            }
-                        } finally {
-                            buffer.close()
-                        }
-                    }
-
-                    override fun onFailure(errorCode: Int) {
-                        // A failed/blocked screenshot is unknown, never classify it as black.
-                        Log.w(TAG, "black-screen screenshot unavailable: code=$errorCode")
-                    }
-                }
-            )
-        }.onFailure {
-            Log.w(TAG, "black-screen scan could not start", it)
-        }
-    }
-
-    private fun resetBlackScreenCandidate(reason: String) {
-        blackScreenSince = 0L
-        blackScreenReported = false
-        getSharedPreferences(AdAutoCloser.PREFS, MODE_PRIVATE).edit()
-            .putBoolean(KEY_BLACK_SCREEN_DETECTED, false)
-            .apply()
-        Log.d(TAG, "black-screen candidate reset: $reason")
     }
 
     /**
@@ -744,13 +628,6 @@ class AdCloseAccessibilityService : AccessibilityService() {
         private const val TREE_DUMP_INTERVAL_MS = 2000L
         private const val VISUAL_SCAN_INTERVAL_MS = 1200L
         private const val BLACK_SCAN_INTERVAL_MS = 2000L
-        private const val BLACK_CONFIRMATION_MS = 5000L
-        private const val BLACK_SAMPLE_SIZE = 32
-        private const val BLACK_CHANNEL_THRESHOLD = 18
-        private const val BLACK_RATIO_THRESHOLD = 0.98f
-        private const val KEY_BLACK_SCREEN_DETECTED = "black_screen_detected"
-        private const val KEY_BLACK_SCREEN_RATIO = "black_screen_ratio"
-        private const val KEY_BLACK_SCREEN_DETECTED_AT = "black_screen_detected_at"
         private const val CHOOSER_DISMISS_COOLDOWN_MS = 1200L
         private const val MAX_DIAGNOSTIC_NODES = 80
         private const val AGGRESSIVE_AFTER_MS = 12_000L
