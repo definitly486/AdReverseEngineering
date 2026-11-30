@@ -127,7 +127,7 @@ class AdCloseAccessibilityService : AccessibilityService() {
                 exit 3
             fi
             echo "MAX_TASK_MATCHED taskId=${'$'}{TASK_ID} package=${'$'}{EXPECTED_PACKAGE}"
-            am stack remove "${'
+            am stack remove "${'$'}{TASK_ID}"
             AM_STATUS=${'$'}?
             echo "MAX_TASK_REMOVE_EXIT=${'$'}{AM_STATUS} taskId=${'$'}{TASK_ID}"
             exit "${'$'}{AM_STATUS}"
