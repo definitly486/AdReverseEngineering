@@ -9,9 +9,9 @@ import android.os.SystemClock
 import android.util.Log
 
 /**
- * Tracks the single MAX ad Activity shown in Freeform and closes that exact
- * SDK Activity as soon as ad watching is armed or the Activity resumes.
- * The host application Activity is never finished.
+ * Tracks the single MAX ad Activity shown in Freeform.
+ * The Activity is not closed merely because it resumed; black-content detection
+ * in AdCloseAccessibilityService decides when the ad window should be dismissed.
  */
 class AdAutoCloser(
     private val app: Application,
@@ -36,10 +36,9 @@ class AdAutoCloser(
                             prefs.edit().putString(KEY_AD_PACKAGE, adPackageName).apply()
                         }
                         Log.i(TAG, "ad Activity observed: ${a.javaClass.name} package=${a.packageName}")
-                        // This project uses a single MAX ad in a Freeform window.
-                        // Finish that exact SDK Activity immediately; do not send
-                        // BACK to the host app or interact with advertiser controls.
-                        closeAdActivity(a, "MAX Activity resumed")
+                        // Track the ad Activity only. Do not close a normal,
+                        // actively playing ad; the black-content detector owns
+                        // the decision to dismiss a black ad window.
                     } else {
                         Log.i(TAG, "ignored Activity package=${a.packageName}; expected=$expectedPackage")
                     }
@@ -59,7 +58,7 @@ class AdAutoCloser(
 
     init { app.registerActivityLifecycleCallbacks(lifecycle) }
 
-    /** Arm immediate closing after MAX reports that its ad window is displayed. */
+    /** Start observing the MAX window; closing is triggered only by black-content detection. */
     fun startWatchingForClose(timeoutMs: Long = 180_000) {
         stop()
         adPackageName = adActivity?.packageName
@@ -69,20 +68,12 @@ class AdAutoCloser(
             .putLong(KEY_LAST_CLICK, 0L)
             .putBoolean("close_control_clicked", false)
             .putString(KEY_AD_PACKAGE, adPackageName)
-            .putString(KEY_LAST_RESULT, "MAX ad window detected; immediate Activity finish armed")
+            .putString(KEY_LAST_RESULT, "MAX ad window observed; waiting for black-content detection")
             .apply()
 
         val startedAt = SystemClock.elapsedRealtime()
-        onLog("обнаружено рекламное окно MAX; выполняется немедленное закрытие.")
-        Log.i(TAG, "immediate MAX ad-window close requested")
-
-        // The SDK Activity may already be resumed by the time the ad callback
-        // arms this watcher. Close it now instead of waiting for another lifecycle event.
-        adActivity?.let { current ->
-            if (current.packageName == adPackageName) {
-                closeAdActivity(current, "watcher armed")
-            }
-        }
+        onLog("рекламное окно MAX обнаружено; ожидание чёрного контента.")
+        Log.i(TAG, "MAX ad observation started; waiting for black-content detection")
         val watcher = object : Runnable {
             override fun run() {
                 if (!prefs.getBoolean(KEY_ACTIVE, false)) return
