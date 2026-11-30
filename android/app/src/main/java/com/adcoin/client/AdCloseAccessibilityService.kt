@@ -1,6 +1,7 @@
 package com.adcoin.client
 
 import android.accessibilityservice.AccessibilityService
+import android.app.ActivityManager
 import android.graphics.Bitmap
 import android.graphics.Color
 import android.graphics.Rect
@@ -38,16 +39,46 @@ class AdCloseAccessibilityService : AccessibilityService() {
         val lastClick = prefs.getLong(AdAutoCloser.KEY_LAST_CLICK, 0L)
         if (now - lastClick < CLICK_COOLDOWN_MS) return@MaxBlackContentDetector
 
-        val closed = performGlobalAction(GLOBAL_ACTION_BACK)
+        val closed = closeMaxFreeformTask(expectedPackage)
         prefs.edit()
             .putLong(AdAutoCloser.KEY_LAST_CLICK, now)
             .putBoolean(MaxBlackContentDetector.KEY_DETECTED, true)
             .putLong(MaxBlackContentDetector.KEY_DETECTED_AT, now)
-            .putString(AdAutoCloser.KEY_LAST_RESULT, "type=BLACK_MAX_CONTENT package=$expectedPackage back=$closed")
+            .putString(AdAutoCloser.KEY_LAST_RESULT, "type=BLACK_MAX_CONTENT package=$expectedPackage taskClosed=$closed")
             .apply()
-        Log.w(TAG, "MAX black content confirmed; closing ad window with BACK package=$expectedPackage success=$closed")
+        Log.w(TAG, "MAX black content confirmed; closing only MAX Freeform task package=$expectedPackage success=$closed")
     } }
     private val mainHandler = Handler(Looper.getMainLooper())
+
+    /**
+     * Remove only the task whose top Activity is an AppLovin MAX fullscreen Activity.
+     * Never send a global BACK action, which could dismiss an unrelated app/window.
+     */
+    private fun closeMaxFreeformTask(expectedPackage: String): Boolean {
+        val manager = getSystemService(ActivityManager::class.java) ?: return false
+        val matchingTasks = runCatching {
+            manager.appTasks.filter { task ->
+                val top = task.taskInfo.topActivity
+                top != null &&
+                    top.packageName == expectedPackage &&
+                    top.className.startsWith("com.applovin.adview.AppLovinFullscreen")
+            }
+        }.onFailure {
+            Log.e(TAG, "Unable to inspect app tasks for MAX close", it)
+        }.getOrDefault(emptyList())
+
+        if (matchingTasks.size != 1) {
+            Log.w(TAG, "Refusing MAX task close: expected exactly one matching task, found=${matchingTasks.size} package=$expectedPackage")
+            return false
+        }
+
+        return runCatching {
+            matchingTasks.single().finishAndRemoveTask()
+            true
+        }.onFailure {
+            Log.e(TAG, "Failed to remove MAX Freeform task package=$expectedPackage", it)
+        }.getOrDefault(false)
+    }
 
     override fun onServiceConnected() {
         super.onServiceConnected()
