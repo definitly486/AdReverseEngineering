@@ -288,10 +288,12 @@ class AdCloseAccessibilityService : AccessibilityService() {
                             }
                         } finally {
                             buffer.close()
+                            endSharedScreenshot()
                         }
                     }
 
                     override fun onFailure(errorCode: Int) {
+                        endSharedScreenshot()
                         Log.w(TAG, "visual X screenshot failed: code=$errorCode")
                     }
                 }
