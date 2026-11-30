@@ -36,6 +36,10 @@ class AdAutoCloser(
                             prefs.edit().putString(KEY_AD_PACKAGE, adPackageName).apply()
                         }
                         Log.i(TAG, "ad Activity observed: ${a.javaClass.name} package=${a.packageName}")
+                        // This project uses a single MAX ad in a Freeform window.
+                        // Finish that exact SDK Activity immediately; do not send
+                        // BACK to the host app or interact with advertiser controls.
+                        closeAdActivity(a, "MAX Activity resumed")
                     } else {
                         Log.i(TAG, "ignored Activity package=${a.packageName}; expected=$expectedPackage")
                     }
@@ -69,8 +73,16 @@ class AdAutoCloser(
             .apply()
 
         val startedAt = SystemClock.elapsedRealtime()
-        onLog("реклама открыта; поиск Google Play и кнопки закрытия активирован.")
-        Log.i(TAG, "ad control inspection started; only explicit close control clicks are allowed")
+        onLog("обнаружено рекламное окно MAX; выполняется немедленное закрытие.")
+        Log.i(TAG, "immediate MAX ad-window close requested")
+
+        // The SDK Activity may already be resumed by the time the ad callback
+        // arms this watcher. Close it now instead of waiting for another lifecycle event.
+        adActivity?.let { current ->
+            if (current.packageName == adPackageName) {
+                closeAdActivity(current, "watcher armed")
+            }
+        }
         val watcher = object : Runnable {
             override fun run() {
                 if (!prefs.getBoolean(KEY_ACTIVE, false)) return
@@ -90,14 +102,25 @@ class AdAutoCloser(
     fun forceCloseAdActivity() {
         main.post {
             val current = adActivity
-            if (current != null && !current.isFinishing && !current.isDestroyed) {
-                Log.w(TAG, "Finishing stalled MAX Activity: ${current.javaClass.name}")
-                current.finish()
+            if (current != null) {
+                closeAdActivity(current, "explicit close request")
             } else {
                 Log.w(TAG, "No resumed MAX Activity found to finish")
+                stop()
             }
-            stop()
         }
+    }
+
+    private fun closeAdActivity(activity: Activity, reason: String) {
+        if (activity.javaClass.name.startsWith("com.applovin.adview.AppLovinFullscreen") &&
+            !activity.isFinishing && !activity.isDestroyed
+        ) {
+            Log.w(TAG, "Finishing MAX ad Activity immediately: ${activity.javaClass.name}; reason=$reason")
+            activity.finish()
+        } else {
+            Log.d(TAG, "MAX Activity already finishing/destroyed or not an ad; reason=$reason")
+        }
+        stop()
     }
 
     /** Backward-compatible entry point for older call sites. */
