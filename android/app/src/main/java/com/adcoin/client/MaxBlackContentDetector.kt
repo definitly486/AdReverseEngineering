@@ -51,12 +51,15 @@ internal class MaxBlackContentDetector(
                                     return
                                 }
 
-                                val total = SAMPLE_SIZE * SAMPLE_SIZE
+                                // Adapt the grid to the actual small Freeform window.
+                                val columns = minOf(SAMPLE_SIZE, bounds.width()).coerceAtLeast(1)
+                                val rows = minOf(SAMPLE_SIZE, bounds.height()).coerceAtLeast(1)
+                                val total = columns * rows
                                 var blackPixels = 0
-                                for (gy in 0 until SAMPLE_SIZE) {
-                                    val y = bounds.top + ((gy + 0.5f) * bounds.height() / SAMPLE_SIZE).toInt()
-                                    for (gx in 0 until SAMPLE_SIZE) {
-                                        val x = bounds.left + ((gx + 0.5f) * bounds.width() / SAMPLE_SIZE).toInt()
+                                for (gy in 0 until rows) {
+                                    val y = bounds.top + ((gy + 0.5f) * bounds.height() / rows).toInt()
+                                    for (gx in 0 until columns) {
+                                        val x = bounds.left + ((gx + 0.5f) * bounds.width() / columns).toInt()
                                         val pixel = bitmap.getPixel(x, y)
                                         if (Color.red(pixel) <= CHANNEL_THRESHOLD &&
                                             Color.green(pixel) <= CHANNEL_THRESHOLD &&
@@ -124,10 +127,10 @@ internal class MaxBlackContentDetector(
         const val KEY_RATIO = "black_screen_ratio"
         const val KEY_DETECTED_AT = "black_screen_detected_at"
         private const val TAG = "AdCoin.MaxBlack"
-        private const val SAMPLE_SIZE = 32
-        private const val CHANNEL_THRESHOLD = 18
-        private const val BLACK_RATIO_THRESHOLD = 0.98f
-        private const val CONFIRMATION_MS = 5_000L
-        private const val MIN_WINDOW_SIZE = 32
+        private const val SAMPLE_SIZE = 24
+        private const val CHANNEL_THRESHOLD = 24
+        private const val BLACK_RATIO_THRESHOLD = 0.94f
+        private const val CONFIRMATION_MS = 3_000L
+        private const val MIN_WINDOW_SIZE = 8
     }
 }
