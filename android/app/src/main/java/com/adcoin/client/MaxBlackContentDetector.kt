@@ -1,0 +1,132 @@
+package com.adcoin.client
+
+import android.accessibilityservice.AccessibilityService
+import android.graphics.Bitmap
+import android.graphics.Color
+import android.graphics.Rect
+import android.os.Handler
+import android.os.SystemClock
+import android.util.Log
+import android.view.Display
+import android.view.accessibility.AccessibilityNodeInfo
+import java.util.Locale
+import java.util.concurrent.Executor
+
+/**
+ * Detects a sustained black frame inside the MAX ad window.
+ * Screenshot sampling and confirmation state are isolated from the service.
+ */
+internal class MaxBlackContentDetector(
+    private val service: AccessibilityService,
+    private val handler: Handler,
+    private val onBlackContent: (String) -> Unit
+) {
+    private var blackSince = 0L
+    private var reported = false
+
+    fun scan(roots: List<AccessibilityNodeInfo>, expectedPackage: String) {
+        val root = roots.firstOrNull { it.packageName?.toString() == expectedPackage } ?: return
+        val windowRect = Rect().also(root::getBoundsInScreen)
+        if (windowRect.isEmpty) return
+
+        runCatching {
+            service.takeScreenshot(
+                Display.DEFAULT_DISPLAY,
+                Executor { command -> handler.post(command) },
+                object : AccessibilityService.TakeScreenshotCallback {
+                    override fun onSuccess(result: AccessibilityService.ScreenshotResult) {
+                        val buffer = result.hardwareBuffer
+                        try {
+                            val bitmap = Bitmap.wrapHardwareBuffer(buffer, result.colorSpace)
+                                ?: run { reset("bitmap_unavailable"); return }
+                            try {
+                                val bounds = Rect(
+                                    windowRect.left.coerceAtLeast(0),
+                                    windowRect.top.coerceAtLeast(0),
+                                    windowRect.right.coerceAtMost(bitmap.width),
+                                    windowRect.bottom.coerceAtMost(bitmap.height)
+                                )
+                                if (bounds.width() < MIN_WINDOW_SIZE || bounds.height() < MIN_WINDOW_SIZE) {
+                                    reset("window_out_of_screenshot")
+                                    return
+                                }
+
+                                val total = SAMPLE_SIZE * SAMPLE_SIZE
+                                var blackPixels = 0
+                                for (gy in 0 until SAMPLE_SIZE) {
+                                    val y = bounds.top + ((gy + 0.5f) * bounds.height() / SAMPLE_SIZE).toInt()
+                                    for (gx in 0 until SAMPLE_SIZE) {
+                                        val x = bounds.left + ((gx + 0.5f) * bounds.width() / SAMPLE_SIZE).toInt()
+                                        val pixel = bitmap.getPixel(x, y)
+                                        if (Color.red(pixel) <= CHANNEL_THRESHOLD &&
+                                            Color.green(pixel) <= CHANNEL_THRESHOLD &&
+                                            Color.blue(pixel) <= CHANNEL_THRESHOLD
+                                        ) blackPixels++
+                                    }
+                                }
+
+                                val ratio = blackPixels.toFloat() / total
+                                val now = SystemClock.elapsedRealtime()
+                                if (ratio >= BLACK_RATIO_THRESHOLD) {
+                                    if (blackSince == 0L) blackSince = now
+                                    val duration = now - blackSince
+                                    if (!reported && duration >= CONFIRMATION_MS) {
+                                        reported = true
+                                        service.getSharedPreferences(AdAutoCloser.PREFS, 0).edit()
+                                            .putBoolean(KEY_DETECTED, true)
+                                            .putFloat(KEY_RATIO, ratio)
+                                            .putLong(KEY_DETECTED_AT, now)
+                                            .apply()
+                                        Log.w(TAG, "BLACK_MAX_CONTENT package=$expectedPackage ratio=${"%.3f".format(Locale.US, ratio)} durationMs=$duration window=$bounds")
+                                        onBlackContent(expectedPackage)
+                                    } else if (!reported) {
+                                        Log.d(TAG, "BLACK_MAX_CANDIDATE ratio=${"%.3f".format(Locale.US, ratio)} durationMs=$duration/$CONFIRMATION_MS")
+                                    }
+                                } else {
+                                    if (blackSince != 0L || reported) {
+                                        Log.i(TAG, "BLACK_MAX_CLEARED ratio=${"%.3f".format(Locale.US, ratio)}")
+                                    }
+                                    blackSince = 0L
+                                    reported = false
+                                    service.getSharedPreferences(AdAutoCloser.PREFS, 0).edit()
+                                        .putBoolean(KEY_DETECTED, false)
+                                        .putFloat(KEY_RATIO, ratio)
+                                        .apply()
+                                }
+                            } finally {
+                                bitmap.recycle()
+                            }
+                        } finally {
+                            buffer.close()
+                        }
+                    }
+
+                    override fun onFailure(errorCode: Int) {
+                        Log.w(TAG, "MAX black-content screenshot unavailable: code=$errorCode")
+                    }
+                }
+            )
+        }.onFailure { Log.w(TAG, "MAX black-content scan could not start", it) }
+    }
+
+    fun reset(reason: String) {
+        blackSince = 0L
+        reported = false
+        service.getSharedPreferences(AdAutoCloser.PREFS, 0).edit()
+            .putBoolean(KEY_DETECTED, false)
+            .apply()
+        Log.d(TAG, "MAX black-content candidate reset: $reason")
+    }
+
+    companion object {
+        const val KEY_DETECTED = "black_screen_detected"
+        const val KEY_RATIO = "black_screen_ratio"
+        const val KEY_DETECTED_AT = "black_screen_detected_at"
+        private const val TAG = "AdCoin.MaxBlack"
+        private const val SAMPLE_SIZE = 32
+        private const val CHANNEL_THRESHOLD = 18
+        private const val BLACK_RATIO_THRESHOLD = 0.98f
+        private const val CONFIRMATION_MS = 5_000L
+        private const val MIN_WINDOW_SIZE = 32
+    }
+}
