@@ -469,7 +469,7 @@ class AdCloseAccessibilityService : AccessibilityService() {
             val bounds = Rect().also(node::getBoundsInScreen)
             Log.i(
                 TAG,
-                "TREE_NODE depth=$depth text=${node.text} desc=${node.contentDescription} " +
+                "TREE_NODE depth=$depth package=${node.packageName} text=${node.text} desc=${node.contentDescription} " +
                         "id=${node.viewIdResourceName} click=${node.isClickable} bounds=$bounds"
             )
             count++
