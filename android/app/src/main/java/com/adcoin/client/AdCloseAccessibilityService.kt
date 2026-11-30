@@ -33,7 +33,10 @@ class AdCloseAccessibilityService : AccessibilityService() {
     private var lastVisualScanAt = 0L
     private var lastChooserDismissAt = 0L
     private var lastBlackScanAt = 0L
-    private val blackContentDetector by lazy { MaxBlackContentDetector(this, mainHandler) { expectedPackage ->
+    private var lastScreenshotRequestAt = 0L
+    private var screenshotInFlight = false
+    private val blackContentDetector by lazy {
+        MaxBlackContentDetector(this, mainHandler, ::beginSharedScreenshot, ::endSharedScreenshot) { expectedPackage ->
         val prefs = getSharedPreferences(AdAutoCloser.PREFS, MODE_PRIVATE)
         if (!prefs.getBoolean(AdAutoCloser.KEY_ACTIVE, false)) return@MaxBlackContentDetector
         val now = SystemClock.elapsedRealtime()
@@ -50,6 +53,19 @@ class AdCloseAccessibilityService : AccessibilityService() {
         Log.w(TAG, "MAX black content confirmed; closing only MAX Freeform task package=$expectedPackage success=$closed")
     } }
     private val mainHandler = Handler(Looper.getMainLooper())
+
+    // Serialize both screenshot paths; Android rate-limits takeScreenshot().
+    private fun beginSharedScreenshot(): Boolean {
+        val now = SystemClock.elapsedRealtime()
+        if (screenshotInFlight || now - lastScreenshotRequestAt < SCREENSHOT_MIN_INTERVAL_MS) return false
+        screenshotInFlight = true
+        lastScreenshotRequestAt = now
+        return true
+    }
+
+    private fun endSharedScreenshot() {
+        screenshotInFlight = false
+    }
 
     /**
      * AccessibilityManager.appTasks only exposes tasks owned by this app,
@@ -248,7 +264,7 @@ class AdCloseAccessibilityService : AccessibilityService() {
      * to each MAX window's screen bounds, so the window may be anywhere.
      */
     private fun scanForGraphicCloseX(roots: List<AccessibilityNodeInfo>) {
-        if (roots.isEmpty()) return
+        if (roots.isEmpty() || !beginSharedScreenshot()) return
         runCatching {
             takeScreenshot(
                 android.view.Display.DEFAULT_DISPLAY,
@@ -280,7 +296,10 @@ class AdCloseAccessibilityService : AccessibilityService() {
                     }
                 }
             )
-        }.onFailure { Log.w(TAG, "visual X scan could not start", it) }
+        }.onFailure {
+            endSharedScreenshot()
+            Log.w(TAG, "visual X scan could not start", it)
+        }
     }
 
     /**
@@ -676,6 +695,7 @@ class AdCloseAccessibilityService : AccessibilityService() {
         private const val TREE_DUMP_INTERVAL_MS = 2000L
         private const val VISUAL_SCAN_INTERVAL_MS = 1200L
         private const val BLACK_SCAN_INTERVAL_MS = 2000L
+        private const val SCREENSHOT_MIN_INTERVAL_MS = 1200L
         private const val CHOOSER_DISMISS_COOLDOWN_MS = 1200L
         private const val MAX_DIAGNOSTIC_NODES = 80
         private const val AGGRESSIVE_AFTER_MS = 12_000L
