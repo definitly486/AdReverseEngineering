@@ -333,7 +333,7 @@ class MainActivity : ComponentActivity() {
 
     /**
      * MAX opens its fullscreen Activity in a separate singleTask task (see manifest).
-     * Move that task into a minimal 60 × 30 px Freeform window after the SDK confirms that the ad is displayed.
+     * Move that task into a minimal 60 × 30 px Freeform window after the SDK confirms that the ad is displayed. Android 10 reports task headers as TaskRecord{...}; newer releases use Task{...}.
      */
     private fun moveMaxAdToSeparateFreeform() {
         if (!Shizuku.pingBinder() ||
@@ -352,7 +352,7 @@ class MainActivity : ComponentActivity() {
                     RIGHT=60
                     BOTTOM=30
                     TASK_ID=${'$'}(dumpsys activity activities | awk '
-                        /Task[{]/ {
+                        /Task(Record)?[{]/ {
                             taskId = ""
                             if (match(${'$'}0, /#[0-9]+/)) {
                                 taskId = substr(${'$'}0, RSTART + 1, RLENGTH - 1)
@@ -448,13 +448,13 @@ class MainActivity : ComponentActivity() {
                     am start --windowingMode 5 -f 0x10000000 -n com.pavloffmedev.dcn/com.adcoin.client.TimerActivity
                     sleep 1
                     TASK_ID=${'$'}(dumpsys activity activities | awk '
-                        /Task[{]/ {
+                        /Task(Record)?[{]/ {
                             taskId = ""
                             if (match(${'$'}0, /#[0-9]+/)) {
                                 taskId = substr(${'$'}0, RSTART + 1, RLENGTH - 1)
                             }
                         }
-                        /com[.]adcoin[.]client[.]TimerActivity/ && taskId != "" {
+                        /([/.])TimerActivity([[:space:]}]|$)/ && taskId != "" {
                             print taskId
                             exit
                         }
@@ -551,13 +551,13 @@ class MainActivity : ComponentActivity() {
                     sleep 1
 
                     TASK_ID=$(dumpsys activity activities | awk '
-                        /Task[{]/ {
+                        /Task(Record)?[{]/ {
                             taskId = ""
                             if (match($0, /#[0-9]+/)) {
                                 taskId = substr($0, RSTART + 1, RLENGTH - 1)
                             }
                         }
-                        /com[.]adcoin[.]client[.]StatsActivity/ && taskId != "" {
+                        /([/.])StatsActivity([[:space:]}]|$)/ && taskId != "" {
                             print taskId
                             exit
                         }
@@ -604,13 +604,13 @@ class MainActivity : ComponentActivity() {
                     HEIGHT=${'$'}{SIZE#*x}
                     LEFT=${'$'}((WIDTH / 2))
                     TASK_ID=${'$'}(dumpsys activity activities | awk '
-                        /Task[{]/ {
+                        /Task(Record)?[{]/ {
                             taskId = ""
                             if (match(${'$'}0, /#[0-9]+/)) {
                                 taskId = substr(${'$'}0, RSTART + 1, RLENGTH - 1)
                             }
                         }
-                        /com[.]adcoin[.]client[.]MainActivity/ && taskId != "" {
+                        /([/.])MainActivity([[:space:]}]|$)/ && taskId != "" {
                             print taskId
                             exit
                         }

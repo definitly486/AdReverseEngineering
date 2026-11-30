@@ -96,7 +96,7 @@ class AdCloseAccessibilityService : AccessibilityService() {
         }
 
         // Merge stderr into stdout so shell, dumpsys and am errors are visible in logcat.
-        // Match the ActivityRecord line while retaining the task ID from its Task{... #ID} header.
+        // Match the ActivityRecord line while retaining the task ID from its Task{... #ID} or TaskRecord{... #ID} header.
         val command = """
             exec 2>&1
             echo MAX_CLOSE_DIAG_BEGIN
@@ -110,7 +110,7 @@ class AdCloseAccessibilityService : AccessibilityService() {
                 exit 20
             fi
             TASK_ID=${'$'}(printf '%s\n' "${'$'}{DUMP_OUTPUT}" | awk -v pkg="${'$'}{EXPECTED_PACKAGE}" '
-                /Task[{]/ {
+                /Task(Record)?[{]/ {
                     taskId = ""
                     if (match(${'$'}0, /#[0-9]+/)) {
                         taskId = substr(${'$'}0, RSTART + 1, RLENGTH - 1)
