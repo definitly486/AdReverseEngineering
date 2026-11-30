@@ -698,4 +698,3 @@ class AdCloseAccessibilityService : AccessibilityService() {
         private val X_GLYPHS = setOf("x", "×", "✕", "✖", "✗", "ｘ")
     }
 }
-}
