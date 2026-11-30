@@ -272,69 +272,52 @@ class MainActivity : ComponentActivity() {
                     return@Thread
                 }
 
-                val target = ComponentName(
-                    this,
-                    AdCloseAccessibilityService::class.java
-                ).flattenToString()
-
+                val target = ComponentName(this, AdCloseAccessibilityService::class.java).flattenToString()
                 // Preserve every other accessibility service already enabled by the user.
                 val command = """
                     TARGET='$target'
-                    CURRENT=${'(settings get secure enabled_accessibility_services)
-                    case ":\${'$'}CURRENT:" in
-                        *":\${'$'}TARGET:"*) ;;
+                    CURRENT=${'$'}(settings get secure enabled_accessibility_services)
+                    case ":${'$'}CURRENT:" in
+                        *":${'$'}TARGET:"*) ;;
                         *)
-                            if [ -z "\${'$'}CURRENT" ] || [ "\${'$'}CURRENT" = "null" ]; then
-                                UPDATED="\${'$'}TARGET"
+                            if [ -z "${'$'}CURRENT" ] || [ "${'$'}CURRENT" = "null" ]; then
+                                UPDATED="${'$'}TARGET"
                             else
-                                UPDATED="\${'$'}CURRENT:\${'$'}TARGET"
+                                UPDATED="${'$'}CURRENT:${'$'}TARGET"
                             fi
-                            settings put secure enabled_accessibility_services "\${'$'}UPDATED" || exit 10
+                            settings put secure enabled_accessibility_services "${'$'}UPDATED" || exit 10
                             ;;
                     esac
                     settings put secure accessibility_enabled 1 || exit 11
-
-                    CHECK=\${'$'}(settings get secure enabled_accessibility_services)
-                    case ":\${'$'}CHECK:" in
-                        *":\${'$'}TARGET:"*) echo ACCESSIBILITY_COMPONENT_PRESENT ;;
+                    CHECK=${'$'}(settings get secure enabled_accessibility_services)
+                    case ":${'$'}CHECK:" in
+                        *":${'$'}TARGET:"*) echo ACCESSIBILITY_COMPONENT_PRESENT ;;
                         *) echo ACCESSIBILITY_COMPONENT_MISSING; exit 12 ;;
                     esac
-                    ENABLED=\${'$'}(settings get secure accessibility_enabled)
-                    [ "\${'$'}ENABLED" = "1" ] || exit 13
+                    ENABLED=${'$'}(settings get secure accessibility_enabled)
+                    [ "${'$'}ENABLED" = "1" ] || exit 13
                 """.trimIndent()
 
                 val process = Shizuku.newProcess(arrayOf("sh", "-c", command), null, null)
                 val output = process.inputStream.bufferedReader().use { it.readText() }
                 val exitCode = process.waitFor()
                 Log.i(TAG, "Shizuku Accessibility enable exit=$exitCode output=$output")
-
                 runOnUiThread {
                     if (exitCode == 0) {
                         window.decorView.postDelayed({
                             val enabled = isAdCloseAccessibilityServiceEnabled()
                             accessibilityServiceEnabled.value = enabled
                             showAccessibilityWarning.value = !enabled
-                            if (enabled) {
-                                showToast("Специальные возможности AdReverse включены")
-                            } else {
-                                showToast(
-                                    "Настройка записана, но Android не подключил службу. " +
-                                        "Включите её вручную в настройках."
-                                )
-                            }
+                            if (enabled) showToast("Специальные возможности AdReverse включены")
+                            else showToast("Настройка записана, но Android не подключил службу. Включите её вручную в настройках.")
                         }, 1_000L)
                     } else {
-                        showToast(
-                            "Не удалось включить службу через Shizuku. " +
-                                "Откройте настройки специальных возможностей."
-                        )
+                        showToast("Не удалось включить службу через Shizuku. Откройте настройки специальных возможностей.")
                     }
                 }
             } catch (e: Exception) {
                 Log.e(TAG, "Ошибка включения Accessibility через Shizuku", e)
-                runOnUiThread {
-                    showToast("Ошибка включения Accessibility: ${e.message ?: "неизвестная ошибка"}")
-                }
+                runOnUiThread { showToast("Ошибка включения Accessibility: ${e.message ?: "неизвестная ошибка"}") }
             }
         }.start()
     }
