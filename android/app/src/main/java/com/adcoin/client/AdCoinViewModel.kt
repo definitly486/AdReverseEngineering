@@ -34,7 +34,9 @@ data class ClientState(
     val rewardVerifiedForAd: Boolean = false,
     val autoShowNext: Boolean = false,
     val retryPending: Boolean = false,
-    val recoverStalledAd: Boolean = false
+    val recoverStalledAd: Boolean = false,
+    // Автоматическая проверка MAX разрешается после фактического старта первого видео.
+    val hasPlaybackStarted: Boolean = false
 )
 
 class AdCoinViewModel(application: Application) : AndroidViewModel(application) {
@@ -311,7 +313,8 @@ class AdCoinViewModel(application: Application) : AndroidViewModel(application) 
 
         _state.value = _state.value.copy(
             adReady = false, adHidden = false,
-            rewardVerifiedForAd = false, autoShowNext = false
+            rewardVerifiedForAd = false, autoShowNext = false,
+            hasPlaybackStarted = true
         )
     }
 
