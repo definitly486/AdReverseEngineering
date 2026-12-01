@@ -9,9 +9,10 @@ import android.os.SystemClock
 import android.util.Log
 
 /**
- * Tracks the single MAX ad Activity shown in Freeform.
- * The Activity is not closed merely because it resumed; black-content detection
- * in AdCloseAccessibilityService decides when the ad window should be dismissed.
+ * Tracks MAX ad Activities shown in Freeform.
+ * Multiple rewarded controllers share the same accessibility watcher preference,
+ * so observation stays armed until every active MAX impression has stopped.
+ * Black-content detection decides when an ad window should be dismissed.
  */
 class AdAutoCloser(
     private val app: Application,
@@ -21,6 +22,7 @@ class AdAutoCloser(
     @Volatile private var adActivity: Activity? = null
     private var tick: Runnable? = null
     @Volatile private var adPackageName: String? = null
+    @Volatile private var watching = false
 
     private val prefs get() = app.getSharedPreferences(PREFS, 0)
 
@@ -62,6 +64,10 @@ class AdAutoCloser(
     fun startWatchingForClose(timeoutMs: Long = 180_000) {
         stop()
         adPackageName = adActivity?.packageName
+        synchronized(watcherLock) {
+            activeWatchers.add(this)
+            watching = true
+        }
         prefs.edit()
             .putBoolean(KEY_ACTIVE, true)
             .putLong("armed_at", SystemClock.elapsedRealtime())
@@ -122,11 +128,29 @@ class AdAutoCloser(
     fun stop() {
         tick?.let(main::removeCallbacks)
         tick = null
-        prefs.edit()
-            .putBoolean(KEY_ACTIVE, false)
-            .remove(KEY_AD_PACKAGE)
-            .putString(KEY_LAST_RESULT, "diagnostics stopped; no input was sent")
-            .apply()
+        val noActiveWatchers = synchronized(watcherLock) {
+            if (watching) {
+                activeWatchers.remove(this)
+                watching = false
+            }
+            activeWatchers.isEmpty()
+        }
+
+        if (noActiveWatchers) {
+            prefs.edit()
+                .putBoolean(KEY_ACTIVE, false)
+                .remove(KEY_AD_PACKAGE)
+                .putString(KEY_LAST_RESULT, "all MAX ad observations stopped; no input was sent")
+                .apply()
+        } else {
+            // Another rewarded instance is still showing. Keep the shared
+            // accessibility detector armed for that remaining Freeform window.
+            prefs.edit()
+                .putBoolean(KEY_ACTIVE, true)
+                .putString(KEY_LAST_RESULT, "one MAX observation stopped; another ad window remains active")
+                .apply()
+            Log.i(TAG, "MAX observation retained; activeInstances=${synchronized(watcherLock) { activeWatchers.size }}")
+        }
         adPackageName = null
         // Keep the last Activity reference until Android reports destruction.
         // The 3-minute observer timeout can coincide with reward-timeout recovery.
@@ -143,6 +167,8 @@ class AdAutoCloser(
         const val KEY_LAST_CLICK = "last_accessibility_click"
         const val KEY_LAST_RESULT = "last_result"
         const val KEY_AD_PACKAGE = "ad_package"
+        private val watcherLock = Any()
+        private val activeWatchers = mutableSetOf<AdAutoCloser>()
         private const val WATCH_INTERVAL_MS = 1_000L
         private const val TAG = "AdCoin.AutoClose"
     }
