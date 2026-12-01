@@ -38,6 +38,7 @@ class MaxRewardedController(
             awaitingDisplayCallback = false
             isShowing.set(false)
             autoCloser?.stop()
+            onAdHidden()
             Log.e("AdCoin.MaxRewarded", "DISPLAY_TIMEOUT: MAX did not call onAdDisplayed() within ${DISPLAY_CALLBACK_TIMEOUT_MS}ms")
             // Ask MAX for a fresh placement. If it is still not ready, the normal
             // retry schedule below will continue with backoff.
