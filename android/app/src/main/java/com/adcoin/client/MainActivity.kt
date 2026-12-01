@@ -1132,8 +1132,10 @@ private fun DashboardScreen(
                     Log.w(TAG, "Watch ad button action failed; reason=MAX_NOT_READY")
                 }
             },
-            enabled = controller?.showBlockReason() == null &&
-                isActivityResumed,
+            // Do not disable the primary manual control just because the
+            // secondary MAX Freeform Activity caused MainActivity.onPause().
+            // Each button is gated only by its own rewarded controller.
+            enabled = controller?.showBlockReason() == null,
             modifier = Modifier.fillMaxWidth()
         ) {
             Text(
