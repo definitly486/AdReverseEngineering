@@ -3,7 +3,7 @@ name: Android Release Build
 on:
   push:
     branches:
-      - feature/freeform-screen-power-modes
+      - feature/full-screen-black-overlay
   workflow_dispatch:
 
 permissions:
@@ -15,7 +15,7 @@ concurrency:
 
 jobs:
   release:
-    if: github.ref == 'refs/heads/feature/freeform-screen-power-modes'
+    if: github.ref == 'refs/heads/feature/full-screen-black-overlay'
     name: Build and publish Release APK
     runs-on: ubuntu-latest
     timeout-minutes: 45
@@ -75,7 +75,7 @@ jobs:
       - name: Upload APK as workflow artifact
         uses: actions/upload-artifact@v4
         with:
-          name: AdCoin-freeform-screen-modes-${{ github.run_number }}
+          name: AdCoin-full-screen-black-overlay-${{ github.run_number }}
           path: android/app/build/outputs/apk/release/app-release.apk
           if-no-files-found: error
           retention-days: 30
@@ -83,13 +83,13 @@ jobs:
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: build-${{ github.run_number }}
-          name: Latest build #${{ github.run_number }}
+          tag_name: full-screen-black-overlay-build-${{ github.run_number }}
+          name: Full-screen black overlay build #${{ github.run_number }}
           body: |
-            Автоматическая сборка ветки `feature/freeform-screen-power-modes`.
+            Автоматическая сборка ветки `feature/full-screen-black-overlay`.
 
             Commit: ${{ github.sha }}
-          target_commitish: feature/freeform-screen-power-modes
+          target_commitish: feature/full-screen-black-overlay
           files: android/app/build/outputs/apk/release/app-release.apk
           fail_on_unmatched_files: true
           make_latest: true
