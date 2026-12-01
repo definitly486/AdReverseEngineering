@@ -350,7 +350,7 @@ class MainActivity : ComponentActivity() {
                     settings put global force_resizable_activities 1
 
                     # Collect every MAX fullscreen task instead of stopping at the first.
-                    TASK_IDS=$(dumpsys activity activities | awk '
+                    TASK_IDS=${'(dumpsys activity activities | awk '
                         /Task(Record)?[{]/ {
                             taskId = ""
                             if (match($0, /#[0-9]+/)) {
@@ -379,6 +379,171 @@ class MainActivity : ComponentActivity() {
                         INDEX=$((INDEX + 1))
                     done
                     echo "MAX_TASKS_RESIZED=$INDEX"
+}(dumpsys activity activities | awk '
+                        /Task(Record)?[{]/ {
+                            taskId = ""
+                            if (match(${'0, /#[0-9]+/)) {
+                                taskId = substr($0, RSTART + 1, RLENGTH - 1)
+                            }
+                        }
+                        /AppLovinFullscreen(Activity|ImmersiveActivity)/ && taskId != "" {
+                            print taskId
+                            taskId = ""
+                        }
+                    ')
+
+                    if [ -z "$TASK_IDS" ]; then
+                        echo "MAX_TASK_NOT_FOUND"
+                        exit 2
+                    fi
+
+                    INDEX=0
+                    for TASK_ID in $TASK_IDS; do
+                        # Preserve the first position and place each additional task beside it.
+                        LEFT=$((INDEX * 70))
+                        RIGHT=$((LEFT + 60))
+                        BOTTOM=30
+                        echo "Resizing MAX task $TASK_ID to $LEFT,0,$RIGHT,$BOTTOM"
+                        am task resize "$TASK_ID" "$LEFT,0,$RIGHT,$BOTTOM" || exit $?
+                        INDEX=$((INDEX + 1))
+                    done
+                    echo "MAX_TASKS_RESIZED=$INDEX"
+}0, /#[0-9]+/)) {
+                                taskId = substr(${'0, RSTART + 1, RLENGTH - 1)
+                            }
+                        }
+                        /AppLovinFullscreen(Activity|ImmersiveActivity)/ && taskId != "" {
+                            print taskId
+                            taskId = ""
+                        }
+                    ')
+
+                    if [ -z "$TASK_IDS" ]; then
+                        echo "MAX_TASK_NOT_FOUND"
+                        exit 2
+                    fi
+
+                    INDEX=0
+                    for TASK_ID in $TASK_IDS; do
+                        # Preserve the first position and place each additional task beside it.
+                        LEFT=$((INDEX * 70))
+                        RIGHT=$((LEFT + 60))
+                        BOTTOM=30
+                        echo "Resizing MAX task $TASK_ID to $LEFT,0,$RIGHT,$BOTTOM"
+                        am task resize "$TASK_ID" "$LEFT,0,$RIGHT,$BOTTOM" || exit $?
+                        INDEX=$((INDEX + 1))
+                    done
+                    echo "MAX_TASKS_RESIZED=$INDEX"
+}0, RSTART + 1, RLENGTH - 1)
+                            }
+                        }
+                        /AppLovinFullscreen(Activity|ImmersiveActivity)/ && taskId != "" {
+                            print taskId
+                            taskId = ""
+                        }
+                    ')
+
+                    if [ -z "${'TASK_IDS" ]; then
+                        echo "MAX_TASK_NOT_FOUND"
+                        exit 2
+                    fi
+
+                    INDEX=0
+                    for TASK_ID in $TASK_IDS; do
+                        # Preserve the first position and place each additional task beside it.
+                        LEFT=$((INDEX * 70))
+                        RIGHT=$((LEFT + 60))
+                        BOTTOM=30
+                        echo "Resizing MAX task $TASK_ID to $LEFT,0,$RIGHT,$BOTTOM"
+                        am task resize "$TASK_ID" "$LEFT,0,$RIGHT,$BOTTOM" || exit $?
+                        INDEX=$((INDEX + 1))
+                    done
+                    echo "MAX_TASKS_RESIZED=$INDEX"
+}TASK_IDS" ]; then
+                        echo "MAX_TASK_NOT_FOUND"
+                        exit 2
+                    fi
+
+                    INDEX=0
+                    for TASK_ID in ${'TASK_IDS; do
+                        # Preserve the first position and place each additional task beside it.
+                        LEFT=$((INDEX * 70))
+                        RIGHT=$((LEFT + 60))
+                        BOTTOM=30
+                        echo "Resizing MAX task $TASK_ID to $LEFT,0,$RIGHT,$BOTTOM"
+                        am task resize "$TASK_ID" "$LEFT,0,$RIGHT,$BOTTOM" || exit $?
+                        INDEX=$((INDEX + 1))
+                    done
+                    echo "MAX_TASKS_RESIZED=$INDEX"
+}TASK_IDS; do
+                        # Preserve the first position and place each additional task beside it.
+                        LEFT=${'((INDEX * 70))
+                        RIGHT=$((LEFT + 60))
+                        BOTTOM=30
+                        echo "Resizing MAX task $TASK_ID to $LEFT,0,$RIGHT,$BOTTOM"
+                        am task resize "$TASK_ID" "$LEFT,0,$RIGHT,$BOTTOM" || exit $?
+                        INDEX=$((INDEX + 1))
+                    done
+                    echo "MAX_TASKS_RESIZED=$INDEX"
+}((INDEX * 70))
+                        RIGHT=${'((LEFT + 60))
+                        BOTTOM=30
+                        echo "Resizing MAX task $TASK_ID to $LEFT,0,$RIGHT,$BOTTOM"
+                        am task resize "$TASK_ID" "$LEFT,0,$RIGHT,$BOTTOM" || exit $?
+                        INDEX=$((INDEX + 1))
+                    done
+                    echo "MAX_TASKS_RESIZED=$INDEX"
+}((LEFT + 60))
+                        BOTTOM=30
+                        echo "Resizing MAX task ${'TASK_ID to $LEFT,0,$RIGHT,$BOTTOM"
+                        am task resize "$TASK_ID" "$LEFT,0,$RIGHT,$BOTTOM" || exit $?
+                        INDEX=$((INDEX + 1))
+                    done
+                    echo "MAX_TASKS_RESIZED=$INDEX"
+}TASK_ID to ${'LEFT,0,$RIGHT,$BOTTOM"
+                        am task resize "$TASK_ID" "$LEFT,0,$RIGHT,$BOTTOM" || exit $?
+                        INDEX=$((INDEX + 1))
+                    done
+                    echo "MAX_TASKS_RESIZED=$INDEX"
+}LEFT,0,${'RIGHT,$BOTTOM"
+                        am task resize "$TASK_ID" "$LEFT,0,$RIGHT,$BOTTOM" || exit $?
+                        INDEX=$((INDEX + 1))
+                    done
+                    echo "MAX_TASKS_RESIZED=$INDEX"
+}RIGHT,${'BOTTOM"
+                        am task resize "$TASK_ID" "$LEFT,0,$RIGHT,$BOTTOM" || exit $?
+                        INDEX=$((INDEX + 1))
+                    done
+                    echo "MAX_TASKS_RESIZED=$INDEX"
+}BOTTOM"
+                        am task resize "${'TASK_ID" "$LEFT,0,$RIGHT,$BOTTOM" || exit $?
+                        INDEX=$((INDEX + 1))
+                    done
+                    echo "MAX_TASKS_RESIZED=$INDEX"
+}TASK_ID" "${'LEFT,0,$RIGHT,$BOTTOM" || exit $?
+                        INDEX=$((INDEX + 1))
+                    done
+                    echo "MAX_TASKS_RESIZED=$INDEX"
+}LEFT,0,${'RIGHT,$BOTTOM" || exit $?
+                        INDEX=$((INDEX + 1))
+                    done
+                    echo "MAX_TASKS_RESIZED=$INDEX"
+}RIGHT,${'BOTTOM" || exit $?
+                        INDEX=$((INDEX + 1))
+                    done
+                    echo "MAX_TASKS_RESIZED=$INDEX"
+}BOTTOM" || exit ${'?
+                        INDEX=$((INDEX + 1))
+                    done
+                    echo "MAX_TASKS_RESIZED=$INDEX"
+}?
+                        INDEX=${'((INDEX + 1))
+                    done
+                    echo "MAX_TASKS_RESIZED=$INDEX"
+}((INDEX + 1))
+                    done
+                    echo "MAX_TASKS_RESIZED=${'INDEX"
+}INDEX"
                 """.trimIndent()
                 val process = Shizuku.newProcess(arrayOf("sh", "-c", command), null, null)
                 val output = process.inputStream.bufferedReader().use { it.readText() }
