@@ -420,8 +420,9 @@ class AdCloseAccessibilityService : AccessibilityService() {
     }
 
     /**
-     * Looks for two bright diagonal strokes forming an X in the upper-right
-     * portion of the MAX content window. No fixed screen coordinates are used.
+     * Finds the strongest two-diagonal X candidate in the upper-right part
+     * of the MAX content window. It deliberately scans all candidates instead
+     * of tapping the first bright pattern (which can be part of the creative).
      */
     private fun findGraphicX(bitmap: Bitmap, window: Rect): Pair<Int, Int>? {
         val left = window.left.coerceAtLeast(0)
@@ -436,41 +437,65 @@ class AdCloseAccessibilityService : AccessibilityService() {
         val maxRadius = (minOf(width, height) * 0.12f).toInt().coerceAtMost(34)
         if (maxRadius < minRadius) return null
 
-        // Search the top-right area of this window, not the top-right of the display.
+        // Search only the upper-right portion of this window, not the display.
         val startX = left + (width * 0.55f).toInt()
         val endX = right - maxRadius - 2
         val startY = top + maxRadius + 2
         val endY = top + (height * 0.40f).toInt()
         if (endX <= startX || endY <= startY) return null
 
+        var bestPoint: Pair<Int, Int>? = null
+        var bestScore = 0
         for (radius in minRadius..maxRadius step 2) {
-            val step = 3
             var cy = startY
             while (cy <= endY) {
                 var cx = startX
                 while (cx <= endX) {
-                    if (matchesBrightX(bitmap, cx, cy, radius)) return cx to cy
-                    cx += step
+                    val score = scoreBrightX(bitmap, cx, cy, radius)
+                    if (score > bestScore) {
+                        bestScore = score
+                        bestPoint = cx to cy
+                    }
+                    cx += 3
                 }
-                cy += step
+                cy += 3
             }
         }
-        return null
+
+        if (bestPoint != null) {
+            Log.d(TAG, "VISUAL_X_BEST candidate=$bestPoint score=$bestScore window=$window")
+        }
+        return bestPoint
     }
 
-    private fun matchesBrightX(bitmap: Bitmap, cx: Int, cy: Int, radius: Int): Boolean {
+    /** Returns zero for a poor match; higher scores indicate two clear strokes. */
+    private fun scoreBrightX(bitmap: Bitmap, cx: Int, cy: Int, radius: Int): Int {
         var diagA = 0
         var diagB = 0
-        val samples = 7
+        var brightnessA = 0
+        var brightnessB = 0
+        val samples = 9
         for (i in 0 until samples) {
-            val t = (i - (samples - 1) / 2f) / ((samples - 1) / 2f) * 0.72f
-            if (isBright(bitmap.getPixel(cx + (t * radius).toInt(), cy + (t * radius).toInt()))) diagA++
-            if (isBright(bitmap.getPixel(cx + (t * radius).toInt(), cy - (t * radius).toInt()))) diagB++
+            val t = (i - (samples - 1) / 2f) / ((samples - 1) / 2f) * 0.78f
+            val x = cx + (t * radius).toInt()
+            val yDown = cy + (t * radius).toInt()
+            val yUp = cy - (t * radius).toInt()
+            val pixelA = brightestNearby(bitmap, x, yDown)
+            val pixelB = brightestNearby(bitmap, x, yUp)
+            if (isBright(pixelA)) {
+                diagA++
+                brightnessA += Color.red(pixelA) + Color.green(pixelA) + Color.blue(pixelA)
+            }
+            if (isBright(pixelB)) {
+                diagB++
+                brightnessB += Color.red(pixelB) + Color.green(pixelB) + Color.blue(pixelB)
+            }
         }
-        if (diagA < 5 || diagB < 5) return false
 
-        // Reject a solid bright square/circle: the four cardinal points around
-        // a thin X should remain substantially darker than its diagonal strokes.
+        // Both diagonals must be present. A single bright line is not a close X.
+        if (diagA < 6 || diagB < 6) return 0
+
+        // A thin X has darker space beside its strokes; reject bright blobs/icons.
         val offset = (radius * 0.68f).toInt().coerceAtLeast(3)
         val darkPoints = listOf(
             bitmap.getPixel(cx - offset, cy),
@@ -478,14 +503,39 @@ class AdCloseAccessibilityService : AccessibilityService() {
             bitmap.getPixel(cx, cy - offset),
             bitmap.getPixel(cx, cy + offset)
         ).count { !isBright(it) }
-        return darkPoints >= 3
+        if (darkPoints < 3) return 0
+
+        // Prefer continuous, brighter diagonals and a clean X-shaped center.
+        return (diagA + diagB) * 10 + darkPoints * 4 +
+            (brightnessA + brightnessB) / (samples * 6)
+    }
+
+    /** Tolerates anti-aliased edges and small coordinate offsets in the screenshot. */
+    private fun brightestNearby(bitmap: Bitmap, x: Int, y: Int): Int {
+        var best = bitmap.getPixel(x, y)
+        var bestBrightness = Color.red(best) + Color.green(best) + Color.blue(best)
+        for (dy in -1..1) {
+            for (dx in -1..1) {
+                val sx = x + dx
+                val sy = y + dy
+                if (sx !in 0 until bitmap.width || sy !in 0 until bitmap.height) continue
+                val pixel = bitmap.getPixel(sx, sy)
+                val brightness = Color.red(pixel) + Color.green(pixel) + Color.blue(pixel)
+                if (brightness > bestBrightness) {
+                    best = pixel
+                    bestBrightness = brightness
+                }
+            }
+        }
+        return best
     }
 
     private fun isBright(pixel: Int): Boolean {
         val r = Color.red(pixel)
         val g = Color.green(pixel)
         val b = Color.blue(pixel)
-        return r > 155 && g > 155 && b > 155
+        // White close glyphs can be anti-aliased or slightly tinted by the ad overlay.
+        return r > 145 && g > 145 && b > 145 && minOf(r, g, b) > 135
     }
 
     private fun dispatchTap(x: Float, y: Float) {
