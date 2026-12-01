@@ -787,6 +787,7 @@ private fun AdCoinApp(
     LaunchedEffect(
         controller,
         isActivityResumed,
+        state.hasPlaybackStarted,
         state.tokenPresent,
         state.checkingReward,
         state.autoShowNext,
@@ -795,13 +796,17 @@ private fun AdCoinApp(
         while (true) {
             val activeController = controller
             val watchButtonAvailable =
+                state.hasPlaybackStarted &&
                 state.tokenPresent &&
                 !state.checkingReward &&
                 isActivityResumed &&
                 activeController != null &&
                 activeController.isReady()
 
-            if (watchButtonAvailable) {
+            if (!state.hasPlaybackStarted) {
+                // На старте приложения ждём ручного запуска первого ролика.
+                // onAdDisplayed активирует этот же цикл без изменения его логики.
+            } else if (watchButtonAvailable) {
                 if (activeController!!.isShowing()) {
                     if (state.autoShowNext) vm.consumeAutoShowRequest()
                 } else {
