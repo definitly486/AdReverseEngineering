@@ -43,8 +43,8 @@ class AdCloseAccessibilityService : AccessibilityService() {
     private var screenshotInFlight = false
 
     // Full-screen black overlay. It is attached only while the MAX ad is active.
-    // Before every screenshot we temporarily detach it so visual detection sees
-    // the real MAX content rather than our own black surface.
+    // Keep the overlay attached during screenshots. Make only its View transparent
+    // briefly so screenshot-based detectors can inspect the MAX content underneath.
     private var blackOverlayView: View? = null
     private var blackOverlayAttached = false
     private var blackOverlayWanted = false
@@ -93,7 +93,7 @@ class AdCloseAccessibilityService : AccessibilityService() {
         }
         screenshotInFlight = true
         lastScreenshotRequestAt = now
-        detachBlackOverlayForScreenshot()
+        makeBlackOverlayTransparentForScreenshot()
         Log.d(TAG, "SCREENSHOT_REQUEST source=$source")
         return true
     }
@@ -103,7 +103,7 @@ class AdCloseAccessibilityService : AccessibilityService() {
         // on the service's main thread, but only if the ad is still being watched.
         mainHandler.post {
             screenshotInFlight = false
-            if (blackOverlayWanted) attachBlackOverlay()
+            if (blackOverlayWanted) restoreBlackOverlayOpacity()
         }
     }
 
@@ -150,15 +150,27 @@ class AdCloseAccessibilityService : AccessibilityService() {
         }
     }
 
-    private fun detachBlackOverlayForScreenshot() {
+    private fun makeBlackOverlayTransparentForScreenshot() {
         if (!blackOverlayAttached) return
         val overlay = blackOverlayView ?: return
         runCatching {
-            (getSystemService(WINDOW_SERVICE) as WindowManager).removeViewImmediate(overlay)
-            blackOverlayAttached = false
-            Log.d(TAG, "BLACK_OVERLAY temporarily detached for real-content screenshot")
+            overlay.alpha = 0f
+            overlay.invalidate()
+            Log.d(TAG, "BLACK_OVERLAY remains attached; alpha=0 for real-content screenshot")
         }.onFailure {
-            Log.w(TAG, "Could not detach black overlay for screenshot", it)
+            Log.w(TAG, "Could not make black overlay transparent for screenshot", it)
+        }
+    }
+
+    private fun restoreBlackOverlayOpacity() {
+        if (!blackOverlayAttached || !blackOverlayWanted) return
+        val overlay = blackOverlayView ?: return
+        runCatching {
+            overlay.alpha = 1f
+            overlay.invalidate()
+            Log.d(TAG, "BLACK_OVERLAY opacity restored; overlay was never detached")
+        }.onFailure {
+            Log.w(TAG, "Could not restore black overlay opacity", it)
         }
     }
 
