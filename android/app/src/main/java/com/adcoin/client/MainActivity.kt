@@ -50,6 +50,7 @@ class MainActivity : ComponentActivity() {
     private val secondAdReady = mutableStateOf(false)
     private val secondAdShowing = mutableStateOf(false)
     private val secondAdLaunchPending = mutableStateOf(false)
+    @Volatile private var secondAdBalanceBefore: Double? = null
 
     private val pipVideoFile = mutableStateOf<File?>(null)
     private val pipMode = mutableStateOf(false)
@@ -253,7 +254,11 @@ class MainActivity : ComponentActivity() {
                 onRewardGranted = { reward ->
                     Log.i(TAG, "Second MAX instance rewarded: ${reward.label} × ${reward.amount}")
                     runOnUiThread {
-                        adCoinViewModel?.onRewarded(reward.label, reward.amount)
+                        adCoinViewModel?.onRewarded(
+                            reward.label,
+                            reward.amount,
+                            secondAdBalanceBefore
+                        )
                     }
                 },
                 onAdLoaded = {
@@ -272,7 +277,8 @@ class MainActivity : ComponentActivity() {
                     }
                 },
                 onAdDisplayed = {
-                    Log.i(TAG, "Second MAX ad displayed")
+                    secondAdBalanceBefore = adCoinViewModel?.state?.value?.balance
+                    Log.i(TAG, "Second MAX ad displayed; reward baseline=$secondAdBalanceBefore")
                     runOnUiThread {
                         secondAdShowing.value = true
                         secondAdReady.value = false
