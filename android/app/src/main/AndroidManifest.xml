@@ -95,7 +95,8 @@
         <activity
             android:name="com.applovin.adview.AppLovinFullscreenActivity"
             tools:replace="android:launchMode"
-            android:launchMode="singleTask"
+            android:launchMode="standard"
+            android:documentLaunchMode="always"
             android:taskAffinity="com.pavloffmedev.dcn.max"
             android:resizeableActivity="true">
             <layout
@@ -107,7 +108,8 @@
         <activity
             android:name="com.applovin.adview.AppLovinFullscreenImmersiveActivity"
             tools:replace="android:launchMode"
-            android:launchMode="singleTask"
+            android:launchMode="standard"
+            android:documentLaunchMode="always"
             android:taskAffinity="com.pavloffmedev.dcn.max.immersive"
             android:resizeableActivity="true">
             <layout
