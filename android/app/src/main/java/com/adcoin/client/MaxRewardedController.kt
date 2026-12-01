@@ -28,6 +28,32 @@ class MaxRewardedController(
     private val retryHandler = Handler(Looper.getMainLooper())
     private var loadRetryAttempt = 0
     private var retryScheduled = false
+    @Volatile private var awaitingDisplayCallback = false
+
+    // This watchdog covers only the interval between showAd() and onAdDisplayed().
+    // It is cancelled as soon as MAX confirms display, so a valid ad is never
+    // closed or timed out based on its viewing duration.
+    private val displayCallbackWatchdog = Runnable {
+        if (awaitingDisplayCallback) {
+            awaitingDisplayCallback = false
+            isShowing.set(false)
+            autoCloser?.stop()
+            Log.e("AdCoin.MaxRewarded", "DISPLAY_TIMEOUT: MAX did not call onAdDisplayed() within ${DISPLAY_CALLBACK_TIMEOUT_MS}ms")
+            // Ask MAX for a fresh placement. If it is still not ready, the normal
+            // retry schedule below will continue with backoff.
+            runCatching { rewardedAd.loadAd() }
+                .onFailure { Log.e("AdCoin.MaxRewarded", "Reload after DISPLAY_TIMEOUT failed", it) }
+            scheduleLoadRetry("DISPLAY_TIMEOUT")
+        }
+    }
+
+    private companion object {
+        const val LOG_TAG = "AdCoin.MaxRewarded.MediaScan"
+        const val MAX_SCAN_ENTRIES = 2500
+        const val MAX_SCAN_DEPTH = 10
+        const val MIN_VIDEO_BYTES = 32L * 1024L
+        const val DISPLAY_CALLBACK_TIMEOUT_MS = 20_000L
+    }
 
     private val loadRetryRunnable = Runnable {
         retryScheduled = false
@@ -209,17 +235,21 @@ class MaxRewardedController(
         }
     }
 
-    private companion object {
-        const val LOG_TAG = "AdCoin.MaxRewarded.MediaScan"
-        const val MAX_SCAN_ENTRIES = 2500
-        const val MAX_SCAN_DEPTH = 10
-        const val MIN_VIDEO_BYTES = 32L * 1024L
-    }
-
     fun isShowing(): Boolean = isShowing.get()
 
+    fun showBlockReason(checkingReward: Boolean = false): String? = when {
+        checkingReward -> "REWARD_CHECKING"
+        isShowing.get() -> "AD_ALREADY_SHOWING"
+        !rewardedAd.isReady -> "MAX_NOT_READY"
+        else -> null
+    }
+
     fun show(): Boolean {
-        if (!rewardedAd.isReady) return false
+        val blockedBy = showBlockReason()
+        if (blockedBy != null) {
+            Log.i("AdCoin.MaxRewarded", "show() blocked: $blockedBy")
+            return false
+        }
         // Prevent a manual tap and the automatic "Watch ad" trigger from opening
         // the same rewarded placement twice.
         if (!isShowing.compareAndSet(false, true)) {
@@ -228,13 +258,20 @@ class MaxRewardedController(
         }
 
         return try {
+            awaitingDisplayCallback = true
+            retryHandler.removeCallbacks(displayCallbackWatchdog)
+            retryHandler.postDelayed(displayCallbackWatchdog, DISPLAY_CALLBACK_TIMEOUT_MS)
             autoCloser?.startWatchingForClose()
             rewardedAd.showAd()
+            Log.i("AdCoin.MaxRewarded", "showAd() accepted; waiting for onAdDisplayed()")
             true
         } catch (error: Exception) {
+            awaitingDisplayCallback = false
+            retryHandler.removeCallbacks(displayCallbackWatchdog)
             isShowing.set(false)
             autoCloser?.stop()
-            Log.e("AdCoin.MaxRewarded", "Unable to show rewarded ad", error)
+            Log.e("AdCoin.MaxRewarded", "Unable to show rewarded ad; retrying", error)
+            scheduleLoadRetry("showAd exception: ${error.message}")
             false
         }
     }
@@ -247,27 +284,39 @@ class MaxRewardedController(
 
     override fun onAdLoadFailed(adUnitId: String, error: MaxError) {
         Log.e("AdCoin.MaxRewarded", "Ad load failed: ${error.message}")
-        isShowing.set(false)
-        scheduleLoadRetry(error.message)
+        if (awaitingDisplayCallback) {
+            awaitingDisplayCallback = false
+            retryHandler.removeCallbacks(displayCallbackWatchdog)
+            isShowing.set(false)
+            autoCloser?.stop()
+        }
+        scheduleLoadRetry("ad load failed: ${error.message}")
     }
 
     override fun onAdDisplayed(ad: MaxAd) {
-        Log.i("AdCoin.MaxRewarded", "Ad displayed")
+        awaitingDisplayCallback = false
+        retryHandler.removeCallbacks(displayCallbackWatchdog)
+        isShowing.set(true)
+        Log.i("AdCoin.MaxRewarded", "Ad displayed; display watchdog cancelled")
         onAdDisplayed()
     }
 
     override fun onAdDisplayFailed(ad: MaxAd, error: MaxError) {
-        Log.e("AdCoin.MaxRewarded", "Ad display failed: ${error.message}")
+        awaitingDisplayCallback = false
+        retryHandler.removeCallbacks(displayCallbackWatchdog)
         isShowing.set(false)
-        autoCloser?.stop() // Исправлено: было disarm()
+        autoCloser?.stop()
+        Log.e("AdCoin.MaxRewarded", "Ad display failed: ${error.message}; scheduling reload")
         onAdHidden()
         scheduleLoadRetry("ad display failed: ${error.message}")
     }
 
     override fun onAdHidden(ad: MaxAd) {
-        Log.i("AdCoin.MaxRewarded", "Ad hidden")
+        awaitingDisplayCallback = false
+        retryHandler.removeCallbacks(displayCallbackWatchdog)
         isShowing.set(false)
-        autoCloser?.stop() // Исправлено: было disarm()
+        autoCloser?.stop()
+        Log.i("AdCoin.MaxRewarded", "Ad hidden; loading next placement")
         onAdHidden()
         load()
     }
