@@ -793,15 +793,34 @@ private fun AdCoinApp(
         state.autoShowNext,
         state.infiniteMode
     ) {
+        var lastLoggedBlockReason: String? = null
         while (true) {
             val activeController = controller
+            val blockReason = when {
+                state.checkingReward -> "REWARD_CHECKING"
+                activeController == null || !activeController.isReady() -> "MAX_NOT_READY"
+                activeController.isShowing() -> "AD_ALREADY_SHOWING"
+                else -> null
+            }
+            if (state.hasPlaybackStarted && state.tokenPresent && isActivityResumed &&
+                blockReason != lastLoggedBlockReason
+            ) {
+                if (blockReason != null) {
+                    Log.i(TAG, "Watch ad button blocked: $blockReason")
+                } else {
+                    Log.i(TAG, "Watch ad button available")
+                }
+                lastLoggedBlockReason = blockReason
+            }
+
             val watchButtonAvailable =
                 state.hasPlaybackStarted &&
                 state.tokenPresent &&
                 !state.checkingReward &&
                 isActivityResumed &&
                 activeController != null &&
-                activeController.isReady()
+                activeController.isReady() &&
+                !activeController.isShowing()
 
             if (!state.hasPlaybackStarted) {
                 // На старте приложения ждём ручного запуска первого ролика.
@@ -937,19 +956,27 @@ private fun DashboardScreen(
 
         Button(
             onClick = {
-                val activeController = controller ?: return@Button
+                val activeController = controller ?: run {
+                    Log.i(TAG, "Watch ad button blocked: MAX_NOT_READY")
+                    return@Button
+                }
+
+                val blockReason = activeController.showBlockReason(state.checkingReward)
+                if (blockReason != null) {
+                    Log.i(TAG, "Watch ad button blocked: $blockReason")
+                    return@Button
+                }
 
                 // Не открываем PiP поверх рекламного Activity MAX:
                 // иначе касания по перекрытой области не попадут в рекламу.
                 val shown = activeController.show()
 
                 if (!shown) {
-                    Log.w(TAG, "Не удалось показать рекламу")
+                    Log.w(TAG, "Watch ad button action failed; reason=MAX_NOT_READY")
                 }
             },
-            enabled = controller?.isReady() == true &&
-                isActivityResumed &&
-                !state.checkingReward,
+            enabled = controller?.showBlockReason(state.checkingReward) == null &&
+                isActivityResumed,
             modifier = Modifier.fillMaxWidth()
         ) {
             Text(
