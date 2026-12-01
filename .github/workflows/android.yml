@@ -3,7 +3,7 @@ name: Android Release Build
 on:
   push:
     branches:
-      - feature/freeform-screen-power-modes
+      - feature/dual-max-freeform-windows
   workflow_dispatch:
 
 permissions:
@@ -15,7 +15,7 @@ concurrency:
 
 jobs:
   release:
-    if: github.ref == 'refs/heads/feature/freeform-screen-power-modes'
+    if: github.ref == 'refs/heads/feature/dual-max-freeform-windows'
     name: Build and publish Release APK
     runs-on: ubuntu-latest
     timeout-minutes: 45
@@ -86,10 +86,10 @@ jobs:
           tag_name: build-${{ github.run_number }}
           name: Latest build #${{ github.run_number }}
           body: |
-            Автоматическая сборка ветки `feature/freeform-screen-power-modes`.
+            Автоматическая сборка ветки `feature/dual-max-freeform-windows`.
 
             Commit: ${{ github.sha }}
-          target_commitish: feature/freeform-screen-power-modes
+          target_commitish: feature/dual-max-freeform-windows
           files: android/app/build/outputs/apk/release/app-release.apk
           fail_on_unmatched_files: true
           make_latest: true
