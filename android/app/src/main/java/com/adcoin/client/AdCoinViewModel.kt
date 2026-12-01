@@ -10,6 +10,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import java.util.ArrayDeque
 
 data class ClientState(
     val email: String = "",
@@ -66,6 +67,17 @@ class AdCoinViewModel(application: Application) : AndroidViewModel(application) 
     // Snapshot taken when MAX actually starts displaying an ad. A reward is
     // considered confirmed only when the AdCoin API reports a higher balance.
     private var balanceBeforeCurrentAd: Double? = null
+
+    private data class PendingMaxReward(
+        val label: String,
+        val amount: Int,
+        val balanceBeforeAd: Double?
+    )
+
+    // Two independent MAX instances may report rewards close together.
+    // Queue checks so each server-side balance increase is verified in turn.
+    private val pendingMaxRewards = ArrayDeque<PendingMaxReward>()
+    private var rewardCheckActive = false
 
     private val _state = MutableStateFlow(
         ClientState(
@@ -344,15 +356,30 @@ class AdCoinViewModel(application: Application) : AndroidViewModel(application) 
         _state.value = _state.value.copy(recoverStalledAd = false)
     }
 
-    fun onRewarded(rewardLabel: String, rewardAmount: Int) {
-        // MAX may emit the callback only once per impression; ignore duplicate
-        // callbacks while the corresponding AdCoin balance check is running.
-        if (_state.value.rewardInFlight) {
-            setMessage("Награда MAX уже проверяется; повторное событие проигнорировано.")
+    fun onRewarded(
+        rewardLabel: String,
+        rewardAmount: Int,
+        balanceBeforeAd: Double? = null
+    ) {
+        val pending = PendingMaxReward(rewardLabel, rewardAmount, balanceBeforeAd)
+        if (rewardCheckActive) {
+            pendingMaxRewards.addLast(pending)
+            Log.i(
+                "AdCoin.Reward",
+                "Queued concurrent MAX reward callback; pending=${pendingMaxRewards.size}"
+            )
             return
         }
+        processReward(pending.label, pending.amount, pending.balanceBeforeAd)
+    }
 
-        val baseline = balanceBeforeCurrentAd ?: _state.value.balance
+    private fun processReward(
+        rewardLabel: String,
+        rewardAmount: Int,
+        adBalanceBefore: Double?
+    ) {
+        rewardCheckActive = true
+        val baseline = adBalanceBefore ?: balanceBeforeCurrentAd ?: _state.value.balance
         Log.i("AdCoin.Reward", "MAX reward callback: label=$rewardLabel amount=$rewardAmount baseline=$baseline")
 
         viewModelScope.launch {
@@ -432,6 +459,12 @@ class AdCoinViewModel(application: Application) : AndroidViewModel(application) 
                 }
             )
             maybeScheduleNextAd()
+
+            rewardCheckActive = false
+            if (pendingMaxRewards.isNotEmpty()) {
+                val next = pendingMaxRewards.removeFirst()
+                processReward(next.label, next.amount, next.balanceBeforeAd)
+            }
         }
     }
 
