@@ -862,7 +862,9 @@ class AdCloseAccessibilityService : AccessibilityService() {
         private const val TREE_DUMP_INTERVAL_MS = 2000L
         private const val VISUAL_SCAN_INTERVAL_MS = 1200L
         private const val BLACK_SCAN_INTERVAL_MS = 2000L
-        private const val SCREENSHOT_MIN_INTERVAL_MS = 10_000L
+        // Keep screenshot requests serialized, but do not let one detector starve the other for 10 seconds.
+        // Android 11+ limits screenshot frequency; 1.2s leaves a small safety margin.
+        private const val SCREENSHOT_MIN_INTERVAL_MS = 1_200L
         private const val CHOOSER_DISMISS_COOLDOWN_MS = 1200L
         private const val MAX_DIAGNOSTIC_NODES = 80
         private const val AGGRESSIVE_AFTER_MS = 12_000L
