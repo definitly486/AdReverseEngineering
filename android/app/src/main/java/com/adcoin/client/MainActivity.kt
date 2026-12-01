@@ -1104,7 +1104,7 @@ private fun DashboardScreen(
                     return@Button
                 }
 
-                val blockReason = activeController.showBlockReason(state.checkingReward)
+                val blockReason = activeController.showBlockReason()
                 if (blockReason != null) {
                     Log.i(TAG, "Watch ad button blocked: $blockReason")
                     return@Button
@@ -1118,7 +1118,7 @@ private fun DashboardScreen(
                     Log.w(TAG, "Watch ad button action failed; reason=MAX_NOT_READY")
                 }
             },
-            enabled = controller?.showBlockReason(state.checkingReward) == null &&
+            enabled = controller?.showBlockReason() == null &&
                 isActivityResumed,
             modifier = Modifier.fillMaxWidth()
         ) {
