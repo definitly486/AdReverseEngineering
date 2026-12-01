@@ -78,6 +78,14 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+
+        // Clear stale ad-watch state left behind if Android killed the app
+        // while a MAX ad was active. A fresh app launch must never start dark.
+        getSharedPreferences(AdAutoCloser.PREFS, MODE_PRIVATE).edit()
+            .putBoolean(AdAutoCloser.KEY_ACTIVE, false)
+            .remove(AdAutoCloser.KEY_AD_PACKAGE)
+            .apply()
+
         Shizuku.addRequestPermissionResultListener(shizukuPermissionListener)
 
         // Resolve the Activity-scoped ViewModel before MAX initialization so
