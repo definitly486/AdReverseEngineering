@@ -348,27 +348,37 @@ class MainActivity : ComponentActivity() {
                 val command = """
                     settings put global enable_freeform_support 1
                     settings put global force_resizable_activities 1
-                    # Минимальное окно MAX: 60 × 30 физических пикселей.
-                    RIGHT=60
-                    BOTTOM=30
-                    TASK_ID=${'$'}(dumpsys activity activities | awk '
+
+                    # Collect every MAX fullscreen task instead of stopping at the first.
+                    TASK_IDS=$(dumpsys activity activities | awk '
                         /Task(Record)?[{]/ {
                             taskId = ""
-                            if (match(${'$'}0, /#[0-9]+/)) {
-                                taskId = substr(${'$'}0, RSTART + 1, RLENGTH - 1)
+                            if (match($0, /#[0-9]+/)) {
+                                taskId = substr($0, RSTART + 1, RLENGTH - 1)
                             }
                         }
                         /AppLovinFullscreen(Activity|ImmersiveActivity)/ && taskId != "" {
                             print taskId
-                            exit
+                            taskId = ""
                         }
                     ')
-                    if [ -n "${'$'}TASK_ID" ]; then
-                        am task resize "${'$'}TASK_ID" "0,0,${'$'}RIGHT,${'$'}BOTTOM"
-                    else
+
+                    if [ -z "$TASK_IDS" ]; then
                         echo "MAX_TASK_NOT_FOUND"
                         exit 2
                     fi
+
+                    INDEX=0
+                    for TASK_ID in $TASK_IDS; do
+                        # Preserve the first position and place each additional task beside it.
+                        LEFT=$((INDEX * 70))
+                        RIGHT=$((LEFT + 60))
+                        BOTTOM=30
+                        echo "Resizing MAX task $TASK_ID to $LEFT,0,$RIGHT,$BOTTOM"
+                        am task resize "$TASK_ID" "$LEFT,0,$RIGHT,$BOTTOM" || exit $?
+                        INDEX=$((INDEX + 1))
+                    done
+                    echo "MAX_TASKS_RESIZED=$INDEX"
                 """.trimIndent()
                 val process = Shizuku.newProcess(arrayOf("sh", "-c", command), null, null)
                 val output = process.inputStream.bufferedReader().use { it.readText() }
