@@ -315,7 +315,17 @@ class AdCloseAccessibilityService : AccessibilityService() {
             return
         }
 
-        // The overlay is shown only after the MAX package has been identified.
+        // A remembered package alone is not proof that a MAX ad is currently
+        // visible. Do not mask the app (or leave it unusable) when there is no
+        // matching MAX accessibility root.
+        if (roots.isEmpty()) {
+            hideBlackOverlay()
+            Log.v(TAG, "waiting for a matching MAX accessibility root; overlay remains hidden")
+            return
+        }
+
+        // The overlay is shown only after a live accessibility root belonging
+        // to the identified MAX package has been found.
         // It is non-touchable and non-focusable: Accessibility node actions and
         // injected gestures continue to target the underlying MAX window.
         showBlackOverlay()
