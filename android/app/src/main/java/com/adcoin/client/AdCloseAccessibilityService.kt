@@ -110,7 +110,7 @@ class AdCloseAccessibilityService : AccessibilityService() {
                 echo "${'$'}{DUMP_OUTPUT}"
                 exit 20
             fi
-            TASK_ID=${'$'}(printf '%s\n' "${'$'}{DUMP_OUTPUT}" | awk -v pkg="${'$'}{EXPECTED_PACKAGE}" '
+            TASK_IDS=${'$'}(printf '%s\\n' "${'$'}{DUMP_OUTPUT}" | awk -v pkg="${'$'}{EXPECTED_PACKAGE}" '
                 /Task(Record)?[{]/ {
                     taskId = ""
                     if (match(${'$'}0, /#[0-9]+/)) {
@@ -119,14 +119,21 @@ class AdCloseAccessibilityService : AccessibilityService() {
                 }
                 taskId != "" && index(${'$'}0, pkg) && /AppLovinFullscreen(Activity|ImmersiveActivity)/ {
                     print taskId
-                    exit
+                    taskId = ""
                 }
             ')
-            if [ -z "${'$'}{TASK_ID}" ]; then
+            TASK_COUNT=${'$'}(printf '%s\\n' "${'$'}{TASK_IDS}" | sed '/^$/d' | wc -l | tr -d ' ')
+            if [ "${'$'}{TASK_COUNT}" -eq 0 ]; then
                 echo "MAX_TASK_NOT_FOUND package=${'$'}{EXPECTED_PACKAGE}"
-                printf '%s\n' "${'$'}{DUMP_OUTPUT}" | grep -E -C 3 "Task\\{| ${'$'}{EXPECTED_PACKAGE}|AppLovinFullscreen" | head -n 100
+                printf '%s\\n' "${'$'}{DUMP_OUTPUT}" | grep -E -C 3 "Task\\{| ${'$'}{EXPECTED_PACKAGE}|AppLovinFullscreen" | head -n 100
                 exit 3
             fi
+            if [ "${'$'}{TASK_COUNT}" -ne 1 ]; then
+                echo "MAX_TASK_CLOSE_SKIPPED_AMBIGUOUS count=${'$'}{TASK_COUNT} package=${'$'}{EXPECTED_PACKAGE}"
+                echo "Refusing to close an arbitrary ad window; black-frame detection remains recorded."
+                exit 4
+            fi
+            TASK_ID=${'$'}{TASK_IDS}
             echo "MAX_TASK_MATCHED taskId=${'$'}{TASK_ID} package=${'$'}{EXPECTED_PACKAGE}"
             am stack remove "${'$'}{TASK_ID}"
             AM_STATUS=${'$'}?
