@@ -348,13 +348,11 @@ class MainActivity : ComponentActivity() {
                 val command = """
                     settings put global enable_freeform_support 1
                     settings put global force_resizable_activities 1
-
-                    # Collect every MAX fullscreen task instead of stopping at the first.
                     TASK_IDS=${'(dumpsys activity activities | awk '
                         /Task(Record)?[{]/ {
                             taskId = ""
-                            if (match($0, /#[0-9]+/)) {
-                                taskId = substr($0, RSTART + 1, RLENGTH - 1)
+                            if (match(§0, /#[0-9]+/)) {
+                                taskId = substr(§0, RSTART + 1, RLENGTH - 1)
                             }
                         }
                         /AppLovinFullscreen(Activity|ImmersiveActivity)/ && taskId != "" {
@@ -362,28 +360,36 @@ class MainActivity : ComponentActivity() {
                             taskId = ""
                         }
                     ')
-
-                    if [ -z "$TASK_IDS" ]; then
+                    if [ -z "§TASK_IDS" ]; then
                         echo "MAX_TASK_NOT_FOUND"
                         exit 2
                     fi
-
                     INDEX=0
-                    for TASK_ID in $TASK_IDS; do
-                        # Preserve the first position and place each additional task beside it.
-                        LEFT=$((INDEX * 70))
-                        RIGHT=$((LEFT + 60))
+                    for TASK_ID in §TASK_IDS; do
+                        LEFT=§((INDEX * 70))
+                        RIGHT=§((LEFT + 60))
                         BOTTOM=30
-                        echo "Resizing MAX task $TASK_ID to $LEFT,0,$RIGHT,$BOTTOM"
-                        am task resize "$TASK_ID" "$LEFT,0,$RIGHT,$BOTTOM" || exit $?
-                        INDEX=$((INDEX + 1))
+                        echo "Resizing MAX task §TASK_ID to §LEFT,0,§RIGHT,§BOTTOM"
+                        am task resize "§TASK_ID" "§LEFT,0,§RIGHT,§BOTTOM" || exit §?
+                        INDEX=§((INDEX + 1))
                     done
-                    echo "MAX_TASKS_RESIZED=$INDEX"
+                    echo "MAX_TASKS_RESIZED=§INDEX"
+                """.trimIndent()
+                val process = Shizuku.newProcess(arrayOf("sh", "-c", command), null, null)
+                val output = process.inputStream.bufferedReader().use { it.readText() }
+                val exitCode = process.waitFor()
+                Log.i(TAG, "MAX Freeform task resize exit=$exitCode output=$output")
+            } catch (e: Exception) {
+                Log.e(TAG, "Не удалось переместить MAX в отдельное Freeform-окно", e)
+            }
+        }.start()
+    }
+
 }(dumpsys activity activities | awk '
                         /Task(Record)?[{]/ {
                             taskId = ""
                             if (match(${'0, /#[0-9]+/)) {
-                                taskId = substr($0, RSTART + 1, RLENGTH - 1)
+                                taskId = substr(§0, RSTART + 1, RLENGTH - 1)
                             }
                         }
                         /AppLovinFullscreen(Activity|ImmersiveActivity)/ && taskId != "" {
@@ -391,23 +397,31 @@ class MainActivity : ComponentActivity() {
                             taskId = ""
                         }
                     ')
-
-                    if [ -z "$TASK_IDS" ]; then
+                    if [ -z "§TASK_IDS" ]; then
                         echo "MAX_TASK_NOT_FOUND"
                         exit 2
                     fi
-
                     INDEX=0
-                    for TASK_ID in $TASK_IDS; do
-                        # Preserve the first position and place each additional task beside it.
-                        LEFT=$((INDEX * 70))
-                        RIGHT=$((LEFT + 60))
+                    for TASK_ID in §TASK_IDS; do
+                        LEFT=§((INDEX * 70))
+                        RIGHT=§((LEFT + 60))
                         BOTTOM=30
-                        echo "Resizing MAX task $TASK_ID to $LEFT,0,$RIGHT,$BOTTOM"
-                        am task resize "$TASK_ID" "$LEFT,0,$RIGHT,$BOTTOM" || exit $?
-                        INDEX=$((INDEX + 1))
+                        echo "Resizing MAX task §TASK_ID to §LEFT,0,§RIGHT,§BOTTOM"
+                        am task resize "§TASK_ID" "§LEFT,0,§RIGHT,§BOTTOM" || exit §?
+                        INDEX=§((INDEX + 1))
                     done
-                    echo "MAX_TASKS_RESIZED=$INDEX"
+                    echo "MAX_TASKS_RESIZED=§INDEX"
+                """.trimIndent()
+                val process = Shizuku.newProcess(arrayOf("sh", "-c", command), null, null)
+                val output = process.inputStream.bufferedReader().use { it.readText() }
+                val exitCode = process.waitFor()
+                Log.i(TAG, "MAX Freeform task resize exit=$exitCode output=$output")
+            } catch (e: Exception) {
+                Log.e(TAG, "Не удалось переместить MAX в отдельное Freeform-окно", e)
+            }
+        }.start()
+    }
+
 }0, /#[0-9]+/)) {
                                 taskId = substr(${'0, RSTART + 1, RLENGTH - 1)
                             }
@@ -417,23 +431,31 @@ class MainActivity : ComponentActivity() {
                             taskId = ""
                         }
                     ')
-
-                    if [ -z "$TASK_IDS" ]; then
+                    if [ -z "§TASK_IDS" ]; then
                         echo "MAX_TASK_NOT_FOUND"
                         exit 2
                     fi
-
                     INDEX=0
-                    for TASK_ID in $TASK_IDS; do
-                        # Preserve the first position and place each additional task beside it.
-                        LEFT=$((INDEX * 70))
-                        RIGHT=$((LEFT + 60))
+                    for TASK_ID in §TASK_IDS; do
+                        LEFT=§((INDEX * 70))
+                        RIGHT=§((LEFT + 60))
                         BOTTOM=30
-                        echo "Resizing MAX task $TASK_ID to $LEFT,0,$RIGHT,$BOTTOM"
-                        am task resize "$TASK_ID" "$LEFT,0,$RIGHT,$BOTTOM" || exit $?
-                        INDEX=$((INDEX + 1))
+                        echo "Resizing MAX task §TASK_ID to §LEFT,0,§RIGHT,§BOTTOM"
+                        am task resize "§TASK_ID" "§LEFT,0,§RIGHT,§BOTTOM" || exit §?
+                        INDEX=§((INDEX + 1))
                     done
-                    echo "MAX_TASKS_RESIZED=$INDEX"
+                    echo "MAX_TASKS_RESIZED=§INDEX"
+                """.trimIndent()
+                val process = Shizuku.newProcess(arrayOf("sh", "-c", command), null, null)
+                val output = process.inputStream.bufferedReader().use { it.readText() }
+                val exitCode = process.waitFor()
+                Log.i(TAG, "MAX Freeform task resize exit=$exitCode output=$output")
+            } catch (e: Exception) {
+                Log.e(TAG, "Не удалось переместить MAX в отдельное Freeform-окно", e)
+            }
+        }.start()
+    }
+
 }0, RSTART + 1, RLENGTH - 1)
                             }
                         }
@@ -442,107 +464,266 @@ class MainActivity : ComponentActivity() {
                             taskId = ""
                         }
                     ')
-
                     if [ -z "${'TASK_IDS" ]; then
                         echo "MAX_TASK_NOT_FOUND"
                         exit 2
                     fi
-
                     INDEX=0
-                    for TASK_ID in $TASK_IDS; do
-                        # Preserve the first position and place each additional task beside it.
-                        LEFT=$((INDEX * 70))
-                        RIGHT=$((LEFT + 60))
+                    for TASK_ID in §TASK_IDS; do
+                        LEFT=§((INDEX * 70))
+                        RIGHT=§((LEFT + 60))
                         BOTTOM=30
-                        echo "Resizing MAX task $TASK_ID to $LEFT,0,$RIGHT,$BOTTOM"
-                        am task resize "$TASK_ID" "$LEFT,0,$RIGHT,$BOTTOM" || exit $?
-                        INDEX=$((INDEX + 1))
+                        echo "Resizing MAX task §TASK_ID to §LEFT,0,§RIGHT,§BOTTOM"
+                        am task resize "§TASK_ID" "§LEFT,0,§RIGHT,§BOTTOM" || exit §?
+                        INDEX=§((INDEX + 1))
                     done
-                    echo "MAX_TASKS_RESIZED=$INDEX"
+                    echo "MAX_TASKS_RESIZED=§INDEX"
+                """.trimIndent()
+                val process = Shizuku.newProcess(arrayOf("sh", "-c", command), null, null)
+                val output = process.inputStream.bufferedReader().use { it.readText() }
+                val exitCode = process.waitFor()
+                Log.i(TAG, "MAX Freeform task resize exit=$exitCode output=$output")
+            } catch (e: Exception) {
+                Log.e(TAG, "Не удалось переместить MAX в отдельное Freeform-окно", e)
+            }
+        }.start()
+    }
+
 }TASK_IDS" ]; then
                         echo "MAX_TASK_NOT_FOUND"
                         exit 2
                     fi
-
                     INDEX=0
                     for TASK_ID in ${'TASK_IDS; do
-                        # Preserve the first position and place each additional task beside it.
-                        LEFT=$((INDEX * 70))
-                        RIGHT=$((LEFT + 60))
+                        LEFT=§((INDEX * 70))
+                        RIGHT=§((LEFT + 60))
                         BOTTOM=30
-                        echo "Resizing MAX task $TASK_ID to $LEFT,0,$RIGHT,$BOTTOM"
-                        am task resize "$TASK_ID" "$LEFT,0,$RIGHT,$BOTTOM" || exit $?
-                        INDEX=$((INDEX + 1))
+                        echo "Resizing MAX task §TASK_ID to §LEFT,0,§RIGHT,§BOTTOM"
+                        am task resize "§TASK_ID" "§LEFT,0,§RIGHT,§BOTTOM" || exit §?
+                        INDEX=§((INDEX + 1))
                     done
-                    echo "MAX_TASKS_RESIZED=$INDEX"
+                    echo "MAX_TASKS_RESIZED=§INDEX"
+                """.trimIndent()
+                val process = Shizuku.newProcess(arrayOf("sh", "-c", command), null, null)
+                val output = process.inputStream.bufferedReader().use { it.readText() }
+                val exitCode = process.waitFor()
+                Log.i(TAG, "MAX Freeform task resize exit=$exitCode output=$output")
+            } catch (e: Exception) {
+                Log.e(TAG, "Не удалось переместить MAX в отдельное Freeform-окно", e)
+            }
+        }.start()
+    }
+
 }TASK_IDS; do
-                        # Preserve the first position and place each additional task beside it.
                         LEFT=${'((INDEX * 70))
-                        RIGHT=$((LEFT + 60))
+                        RIGHT=§((LEFT + 60))
                         BOTTOM=30
-                        echo "Resizing MAX task $TASK_ID to $LEFT,0,$RIGHT,$BOTTOM"
-                        am task resize "$TASK_ID" "$LEFT,0,$RIGHT,$BOTTOM" || exit $?
-                        INDEX=$((INDEX + 1))
+                        echo "Resizing MAX task §TASK_ID to §LEFT,0,§RIGHT,§BOTTOM"
+                        am task resize "§TASK_ID" "§LEFT,0,§RIGHT,§BOTTOM" || exit §?
+                        INDEX=§((INDEX + 1))
                     done
-                    echo "MAX_TASKS_RESIZED=$INDEX"
+                    echo "MAX_TASKS_RESIZED=§INDEX"
+                """.trimIndent()
+                val process = Shizuku.newProcess(arrayOf("sh", "-c", command), null, null)
+                val output = process.inputStream.bufferedReader().use { it.readText() }
+                val exitCode = process.waitFor()
+                Log.i(TAG, "MAX Freeform task resize exit=$exitCode output=$output")
+            } catch (e: Exception) {
+                Log.e(TAG, "Не удалось переместить MAX в отдельное Freeform-окно", e)
+            }
+        }.start()
+    }
+
 }((INDEX * 70))
                         RIGHT=${'((LEFT + 60))
                         BOTTOM=30
-                        echo "Resizing MAX task $TASK_ID to $LEFT,0,$RIGHT,$BOTTOM"
-                        am task resize "$TASK_ID" "$LEFT,0,$RIGHT,$BOTTOM" || exit $?
-                        INDEX=$((INDEX + 1))
+                        echo "Resizing MAX task §TASK_ID to §LEFT,0,§RIGHT,§BOTTOM"
+                        am task resize "§TASK_ID" "§LEFT,0,§RIGHT,§BOTTOM" || exit §?
+                        INDEX=§((INDEX + 1))
                     done
-                    echo "MAX_TASKS_RESIZED=$INDEX"
+                    echo "MAX_TASKS_RESIZED=§INDEX"
+                """.trimIndent()
+                val process = Shizuku.newProcess(arrayOf("sh", "-c", command), null, null)
+                val output = process.inputStream.bufferedReader().use { it.readText() }
+                val exitCode = process.waitFor()
+                Log.i(TAG, "MAX Freeform task resize exit=$exitCode output=$output")
+            } catch (e: Exception) {
+                Log.e(TAG, "Не удалось переместить MAX в отдельное Freeform-окно", e)
+            }
+        }.start()
+    }
+
 }((LEFT + 60))
                         BOTTOM=30
-                        echo "Resizing MAX task ${'TASK_ID to $LEFT,0,$RIGHT,$BOTTOM"
-                        am task resize "$TASK_ID" "$LEFT,0,$RIGHT,$BOTTOM" || exit $?
-                        INDEX=$((INDEX + 1))
+                        echo "Resizing MAX task ${'TASK_ID to §LEFT,0,§RIGHT,§BOTTOM"
+                        am task resize "§TASK_ID" "§LEFT,0,§RIGHT,§BOTTOM" || exit §?
+                        INDEX=§((INDEX + 1))
                     done
-                    echo "MAX_TASKS_RESIZED=$INDEX"
-}TASK_ID to ${'LEFT,0,$RIGHT,$BOTTOM"
-                        am task resize "$TASK_ID" "$LEFT,0,$RIGHT,$BOTTOM" || exit $?
-                        INDEX=$((INDEX + 1))
+                    echo "MAX_TASKS_RESIZED=§INDEX"
+                """.trimIndent()
+                val process = Shizuku.newProcess(arrayOf("sh", "-c", command), null, null)
+                val output = process.inputStream.bufferedReader().use { it.readText() }
+                val exitCode = process.waitFor()
+                Log.i(TAG, "MAX Freeform task resize exit=$exitCode output=$output")
+            } catch (e: Exception) {
+                Log.e(TAG, "Не удалось переместить MAX в отдельное Freeform-окно", e)
+            }
+        }.start()
+    }
+
+}TASK_ID to ${'LEFT,0,§RIGHT,§BOTTOM"
+                        am task resize "§TASK_ID" "§LEFT,0,§RIGHT,§BOTTOM" || exit §?
+                        INDEX=§((INDEX + 1))
                     done
-                    echo "MAX_TASKS_RESIZED=$INDEX"
-}LEFT,0,${'RIGHT,$BOTTOM"
-                        am task resize "$TASK_ID" "$LEFT,0,$RIGHT,$BOTTOM" || exit $?
-                        INDEX=$((INDEX + 1))
+                    echo "MAX_TASKS_RESIZED=§INDEX"
+                """.trimIndent()
+                val process = Shizuku.newProcess(arrayOf("sh", "-c", command), null, null)
+                val output = process.inputStream.bufferedReader().use { it.readText() }
+                val exitCode = process.waitFor()
+                Log.i(TAG, "MAX Freeform task resize exit=$exitCode output=$output")
+            } catch (e: Exception) {
+                Log.e(TAG, "Не удалось переместить MAX в отдельное Freeform-окно", e)
+            }
+        }.start()
+    }
+
+}LEFT,0,${'RIGHT,§BOTTOM"
+                        am task resize "§TASK_ID" "§LEFT,0,§RIGHT,§BOTTOM" || exit §?
+                        INDEX=§((INDEX + 1))
                     done
-                    echo "MAX_TASKS_RESIZED=$INDEX"
+                    echo "MAX_TASKS_RESIZED=§INDEX"
+                """.trimIndent()
+                val process = Shizuku.newProcess(arrayOf("sh", "-c", command), null, null)
+                val output = process.inputStream.bufferedReader().use { it.readText() }
+                val exitCode = process.waitFor()
+                Log.i(TAG, "MAX Freeform task resize exit=$exitCode output=$output")
+            } catch (e: Exception) {
+                Log.e(TAG, "Не удалось переместить MAX в отдельное Freeform-окно", e)
+            }
+        }.start()
+    }
+
 }RIGHT,${'BOTTOM"
-                        am task resize "$TASK_ID" "$LEFT,0,$RIGHT,$BOTTOM" || exit $?
-                        INDEX=$((INDEX + 1))
+                        am task resize "§TASK_ID" "§LEFT,0,§RIGHT,§BOTTOM" || exit §?
+                        INDEX=§((INDEX + 1))
                     done
-                    echo "MAX_TASKS_RESIZED=$INDEX"
+                    echo "MAX_TASKS_RESIZED=§INDEX"
+                """.trimIndent()
+                val process = Shizuku.newProcess(arrayOf("sh", "-c", command), null, null)
+                val output = process.inputStream.bufferedReader().use { it.readText() }
+                val exitCode = process.waitFor()
+                Log.i(TAG, "MAX Freeform task resize exit=$exitCode output=$output")
+            } catch (e: Exception) {
+                Log.e(TAG, "Не удалось переместить MAX в отдельное Freeform-окно", e)
+            }
+        }.start()
+    }
+
 }BOTTOM"
-                        am task resize "${'TASK_ID" "$LEFT,0,$RIGHT,$BOTTOM" || exit $?
-                        INDEX=$((INDEX + 1))
+                        am task resize "${'TASK_ID" "§LEFT,0,§RIGHT,§BOTTOM" || exit §?
+                        INDEX=§((INDEX + 1))
                     done
-                    echo "MAX_TASKS_RESIZED=$INDEX"
-}TASK_ID" "${'LEFT,0,$RIGHT,$BOTTOM" || exit $?
-                        INDEX=$((INDEX + 1))
+                    echo "MAX_TASKS_RESIZED=§INDEX"
+                """.trimIndent()
+                val process = Shizuku.newProcess(arrayOf("sh", "-c", command), null, null)
+                val output = process.inputStream.bufferedReader().use { it.readText() }
+                val exitCode = process.waitFor()
+                Log.i(TAG, "MAX Freeform task resize exit=$exitCode output=$output")
+            } catch (e: Exception) {
+                Log.e(TAG, "Не удалось переместить MAX в отдельное Freeform-окно", e)
+            }
+        }.start()
+    }
+
+}TASK_ID" "${'LEFT,0,§RIGHT,§BOTTOM" || exit §?
+                        INDEX=§((INDEX + 1))
                     done
-                    echo "MAX_TASKS_RESIZED=$INDEX"
-}LEFT,0,${'RIGHT,$BOTTOM" || exit $?
-                        INDEX=$((INDEX + 1))
+                    echo "MAX_TASKS_RESIZED=§INDEX"
+                """.trimIndent()
+                val process = Shizuku.newProcess(arrayOf("sh", "-c", command), null, null)
+                val output = process.inputStream.bufferedReader().use { it.readText() }
+                val exitCode = process.waitFor()
+                Log.i(TAG, "MAX Freeform task resize exit=$exitCode output=$output")
+            } catch (e: Exception) {
+                Log.e(TAG, "Не удалось переместить MAX в отдельное Freeform-окно", e)
+            }
+        }.start()
+    }
+
+}LEFT,0,${'RIGHT,§BOTTOM" || exit §?
+                        INDEX=§((INDEX + 1))
                     done
-                    echo "MAX_TASKS_RESIZED=$INDEX"
-}RIGHT,${'BOTTOM" || exit $?
-                        INDEX=$((INDEX + 1))
+                    echo "MAX_TASKS_RESIZED=§INDEX"
+                """.trimIndent()
+                val process = Shizuku.newProcess(arrayOf("sh", "-c", command), null, null)
+                val output = process.inputStream.bufferedReader().use { it.readText() }
+                val exitCode = process.waitFor()
+                Log.i(TAG, "MAX Freeform task resize exit=$exitCode output=$output")
+            } catch (e: Exception) {
+                Log.e(TAG, "Не удалось переместить MAX в отдельное Freeform-окно", e)
+            }
+        }.start()
+    }
+
+}RIGHT,${'BOTTOM" || exit §?
+                        INDEX=§((INDEX + 1))
                     done
-                    echo "MAX_TASKS_RESIZED=$INDEX"
+                    echo "MAX_TASKS_RESIZED=§INDEX"
+                """.trimIndent()
+                val process = Shizuku.newProcess(arrayOf("sh", "-c", command), null, null)
+                val output = process.inputStream.bufferedReader().use { it.readText() }
+                val exitCode = process.waitFor()
+                Log.i(TAG, "MAX Freeform task resize exit=$exitCode output=$output")
+            } catch (e: Exception) {
+                Log.e(TAG, "Не удалось переместить MAX в отдельное Freeform-окно", e)
+            }
+        }.start()
+    }
+
 }BOTTOM" || exit ${'?
-                        INDEX=$((INDEX + 1))
+                        INDEX=§((INDEX + 1))
                     done
-                    echo "MAX_TASKS_RESIZED=$INDEX"
+                    echo "MAX_TASKS_RESIZED=§INDEX"
+                """.trimIndent()
+                val process = Shizuku.newProcess(arrayOf("sh", "-c", command), null, null)
+                val output = process.inputStream.bufferedReader().use { it.readText() }
+                val exitCode = process.waitFor()
+                Log.i(TAG, "MAX Freeform task resize exit=$exitCode output=$output")
+            } catch (e: Exception) {
+                Log.e(TAG, "Не удалось переместить MAX в отдельное Freeform-окно", e)
+            }
+        }.start()
+    }
+
 }?
                         INDEX=${'((INDEX + 1))
                     done
-                    echo "MAX_TASKS_RESIZED=$INDEX"
+                    echo "MAX_TASKS_RESIZED=§INDEX"
+                """.trimIndent()
+                val process = Shizuku.newProcess(arrayOf("sh", "-c", command), null, null)
+                val output = process.inputStream.bufferedReader().use { it.readText() }
+                val exitCode = process.waitFor()
+                Log.i(TAG, "MAX Freeform task resize exit=$exitCode output=$output")
+            } catch (e: Exception) {
+                Log.e(TAG, "Не удалось переместить MAX в отдельное Freeform-окно", e)
+            }
+        }.start()
+    }
+
 }((INDEX + 1))
                     done
                     echo "MAX_TASKS_RESIZED=${'INDEX"
+                """.trimIndent()
+                val process = Shizuku.newProcess(arrayOf("sh", "-c", command), null, null)
+                val output = process.inputStream.bufferedReader().use { it.readText() }
+                val exitCode = process.waitFor()
+                Log.i(TAG, "MAX Freeform task resize exit=$exitCode output=$output")
+            } catch (e: Exception) {
+                Log.e(TAG, "Не удалось переместить MAX в отдельное Freeform-окно", e)
+            }
+        }.start()
+    }
+
 }INDEX"
                 """.trimIndent()
                 val process = Shizuku.newProcess(arrayOf("sh", "-c", command), null, null)
