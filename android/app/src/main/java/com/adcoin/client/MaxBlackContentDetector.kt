@@ -51,6 +51,14 @@ internal class MaxBlackContentDetector(
             return
         }
 
+        val activeWindowKeys = windowRects.map(::rectKey).toSet()
+        val removedWindowState = windowStates.keys.retainAll(activeWindowKeys)
+        if (removedWindowState && windowStates.values.none { it.reported }) {
+            service.getSharedPreferences(AdAutoCloser.PREFS, 0).edit()
+                .putBoolean(KEY_DETECTED, false)
+                .apply()
+        }
+
         Log.d(TAG, "BLACK_SCAN_WINDOWS package=$expectedPackage count=${windowRects.size} bounds=${windowRects.joinToString()}")
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
             scanWithShizukuScreenshot(windowRects, expectedPackage)
