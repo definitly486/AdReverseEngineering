@@ -7,14 +7,19 @@ import android.graphics.BitmapFactory
 import android.graphics.Color
 import android.graphics.Rect
 import android.graphics.Path
+import android.graphics.PixelFormat
 import android.os.Build
 import android.accessibilityservice.GestureDescription
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
+import android.view.Gravity
+import android.view.View
+import android.view.WindowManager
 import java.util.concurrent.Executor
 import android.util.Log
 import android.view.accessibility.AccessibilityEvent
+import android.view.accessibility.AccessibilityWindowInfo
 import android.view.accessibility.AccessibilityNodeInfo
 import rikka.shizuku.Shizuku
 
@@ -36,6 +41,25 @@ class AdCloseAccessibilityService : AccessibilityService() {
     private var lastBlackScanAt = 0L
     private var lastScreenshotRequestAt = 0L
     private var screenshotInFlight = false
+
+    // Full-screen black overlay. It is attached only while the MAX ad is active.
+    // Before every screenshot we temporarily detach it so visual detection sees
+    // the real MAX content rather than our own black surface.
+    private var blackOverlayView: View? = null
+    private var blackOverlayAttached = false
+    private var blackOverlayWanted = false
+
+    private val adWatchPrefsListener =
+        android.content.SharedPreferences.OnSharedPreferenceChangeListener { prefs, key ->
+            if (key == AdAutoCloser.KEY_ACTIVE) {
+                mainHandler.post {
+                    if (!prefs.getBoolean(AdAutoCloser.KEY_ACTIVE, false)) {
+                        hideBlackOverlay()
+                        blackContentDetector.reset("ad_watch_stopped")
+                    }
+                }
+            }
+        }
     private val blackContentDetector by lazy {
         MaxBlackContentDetector(this, mainHandler, { beginSharedScreenshot("black-content") }, ::endSharedScreenshot) { expectedPackage ->
         val prefs = getSharedPreferences(AdAutoCloser.PREFS, MODE_PRIVATE)
@@ -69,12 +93,88 @@ class AdCloseAccessibilityService : AccessibilityService() {
         }
         screenshotInFlight = true
         lastScreenshotRequestAt = now
+        detachBlackOverlayForScreenshot()
         Log.d(TAG, "SCREENSHOT_REQUEST source=$source")
         return true
     }
 
     private fun endSharedScreenshot() {
-        screenshotInFlight = false
+        // Screenshot callbacks can arrive on worker threads. Restore the overlay
+        // on the service's main thread, but only if the ad is still being watched.
+        mainHandler.post {
+            screenshotInFlight = false
+            if (blackOverlayWanted) attachBlackOverlay()
+        }
+    }
+
+    private fun showBlackOverlay() {
+        blackOverlayWanted = true
+        if (!screenshotInFlight) attachBlackOverlay()
+    }
+
+    private fun attachBlackOverlay() {
+        if (!blackOverlayWanted || screenshotInFlight || blackOverlayAttached) return
+
+        val overlay = blackOverlayView ?: View(this).apply {
+            setBackgroundColor(Color.BLACK)
+            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
+            isFocusable = false
+            isClickable = false
+        }.also { blackOverlayView = it }
+
+        val params = WindowManager.LayoutParams(
+            WindowManager.LayoutParams.MATCH_PARENT,
+            WindowManager.LayoutParams.MATCH_PARENT,
+            WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
+                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
+                WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS or
+                WindowManager.LayoutParams.FLAG_FULLSCREEN,
+            PixelFormat.OPAQUE
+        ).apply {
+            gravity = Gravity.TOP or Gravity.START
+            x = 0
+            y = 0
+            alpha = 1f
+        }
+
+        runCatching {
+            (getSystemService(WINDOW_SERVICE) as WindowManager).addView(overlay, params)
+            blackOverlayAttached = true
+            Log.i(TAG, "BLACK_OVERLAY attached: full display is masked; Accessibility remains active")
+        }.onFailure {
+            Log.e(TAG, "Could not attach full-screen black overlay", it)
+            blackOverlayView = null
+            blackOverlayAttached = false
+        }
+    }
+
+    private fun detachBlackOverlayForScreenshot() {
+        if (!blackOverlayAttached) return
+        val overlay = blackOverlayView ?: return
+        runCatching {
+            (getSystemService(WINDOW_SERVICE) as WindowManager).removeViewImmediate(overlay)
+            blackOverlayAttached = false
+            Log.d(TAG, "BLACK_OVERLAY temporarily detached for real-content screenshot")
+        }.onFailure {
+            Log.w(TAG, "Could not detach black overlay for screenshot", it)
+        }
+    }
+
+    private fun hideBlackOverlay() {
+        blackOverlayWanted = false
+        val overlay = blackOverlayView
+        if (overlay != null && blackOverlayAttached) {
+            runCatching {
+                (getSystemService(WINDOW_SERVICE) as WindowManager).removeViewImmediate(overlay)
+            }.onFailure {
+                Log.w(TAG, "Could not remove black overlay", it)
+            }
+        }
+        blackOverlayView = null
+        blackOverlayAttached = false
+        Log.d(TAG, "BLACK_OVERLAY hidden")
     }
 
     /**
@@ -146,6 +246,8 @@ class AdCloseAccessibilityService : AccessibilityService() {
 
     override fun onServiceConnected() {
         super.onServiceConnected()
+        getSharedPreferences(AdAutoCloser.PREFS, MODE_PRIVATE)
+            .registerOnSharedPreferenceChangeListener(adWatchPrefsListener)
         Log.i(TAG, "accessibility service connected")
     }
 
@@ -155,6 +257,7 @@ class AdCloseAccessibilityService : AccessibilityService() {
         val prefs = getSharedPreferences(AdAutoCloser.PREFS, MODE_PRIVATE)
         if (!prefs.getBoolean(AdAutoCloser.KEY_ACTIVE, false)) {
             armedAt = 0L
+            hideBlackOverlay()
             blackContentDetector.reset("ad_watch_stopped")
             return
         }
@@ -193,6 +296,9 @@ class AdCloseAccessibilityService : AccessibilityService() {
         }
         runCatching {
             windows.forEach { window ->
+                if (window.type == AccessibilityWindowInfo.TYPE_ACCESSIBILITY_OVERLAY) {
+                    return@forEach
+                }
                 val candidate = window.root
                 if (candidate != null &&
                     expectedPackage != null &&
@@ -204,14 +310,21 @@ class AdCloseAccessibilityService : AccessibilityService() {
         }.onFailure { Log.w(TAG, "cannot enumerate windows", it) }
 
         if (expectedPackage == null) {
+            hideBlackOverlay()
             Log.v(TAG, "armed; waiting to identify ad package")
             return
         }
+
+        // The overlay is shown only after the MAX package has been identified.
+        // It is non-touchable and non-focusable: Accessibility node actions and
+        // injected gestures continue to target the underlying MAX window.
+        showBlackOverlay()
 
         // Android's "Open with app" resolver belongs to the system package,
         // not the MAX ad package. Detect it in all visible accessibility windows.
         val chooserBounds = findOpenWithChooserBounds()
         if (chooserBounds != null) {
+            hideBlackOverlay()
             // Dismiss Android's resolver directly instead of tapping behind it.
             // This avoids selecting an app or sending an accidental tap to the ad.
             if (now - lastChooserDismissAt >= CHOOSER_DISMISS_COOLDOWN_MS) {
@@ -854,7 +967,16 @@ class AdCloseAccessibilityService : AccessibilityService() {
         return false
     }
 
-    override fun onInterrupt() = Unit
+    override fun onInterrupt() {
+        hideBlackOverlay()
+    }
+
+    override fun onDestroy() {
+        getSharedPreferences(AdAutoCloser.PREFS, MODE_PRIVATE)
+            .unregisterOnSharedPreferenceChangeListener(adWatchPrefsListener)
+        hideBlackOverlay()
+        super.onDestroy()
+    }
 
     companion object {
         private const val TAG = "AdCoin.AccessClose"
