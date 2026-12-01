@@ -3,6 +3,7 @@ package com.adcoin.client
 import android.accessibilityservice.AccessibilityService
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.graphics.Color
 import android.graphics.Rect
 import android.graphics.Path
@@ -274,11 +275,15 @@ class AdCloseAccessibilityService : AccessibilityService() {
 
         // Keep the existing Accessibility-node search above. If it cannot see
         // the graphic X, add a screenshot-based scan as a second independent path.
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R &&
-            now - lastVisualScanAt >= VISUAL_SCAN_INTERVAL_MS
-        ) {
+        if (now - lastVisualScanAt >= VISUAL_SCAN_INTERVAL_MS) {
             lastVisualScanAt = now
-            scanForGraphicCloseX(roots)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                // Keep Android 11+ on the native Accessibility screenshot API.
+                scanForGraphicCloseX(roots)
+            } else {
+                // Android 10 has no AccessibilityService.takeScreenshot().
+                scanForGraphicCloseXAndroid10(roots)
+            }
         }
 
         Log.v(TAG, "armed; no Accessibility target; visual X scan requested")
@@ -350,6 +355,68 @@ class AdCloseAccessibilityService : AccessibilityService() {
             endSharedScreenshot()
             Log.w(TAG, "SCREENSHOT_START_FAILED source=visual-x", it)
         }
+    }
+
+    /**
+     * Android 10 fallback for visual close-X detection.
+     *
+     * API 29 does not provide AccessibilityService.takeScreenshot(), so use
+     * the Shizuku authorization already required by this app to run screencap.
+     * The same image matcher and coordinate tap path are shared with Android 11+.
+     */
+    private fun scanForGraphicCloseXAndroid10(roots: List<AccessibilityNodeInfo>) {
+        if (roots.isEmpty()) {
+            Log.d(TAG, "SCREENSHOT_SKIP source=visual-x-android10 reason=no_accessibility_roots")
+            return
+        }
+        if (!Shizuku.pingBinder() ||
+            Shizuku.checkSelfPermission() != PackageManager.PERMISSION_GRANTED
+        ) {
+            Log.w(TAG, "SCREENSHOT_SKIP source=visual-x-android10 reason=shizuku_permission_missing")
+            return
+        }
+        if (!beginSharedScreenshot("visual-x-android10")) return
+
+        // Copy window bounds before leaving the service callback thread.
+        val windowRects = roots.map { Rect().also(it::getBoundsInScreen) }.filterNot { it.isEmpty }
+        Thread({
+            var bitmap: Bitmap? = null
+            try {
+                val process = Shizuku.newProcess(arrayOf("sh", "-c", "screencap -p"), null, null)
+                val png = process.inputStream.use { it.readBytes() }
+                val exitCode = process.waitFor()
+                if (exitCode != 0 || png.isEmpty()) {
+                    Log.w(TAG, "SCREENSHOT_FAILED source=visual-x-android10 exit=$exitCode bytes=${png.size}")
+                    return@Thread
+                }
+
+                bitmap = BitmapFactory.decodeByteArray(png, 0, png.size)
+                val captured = bitmap
+                if (captured == null) {
+                    Log.w(TAG, "SCREENSHOT_FAILED source=visual-x-android10 reason=decode_failed bytes=${png.size}")
+                    return@Thread
+                }
+
+                Log.d(TAG, "SCREENSHOT_OK source=visual-x-android10 bitmap=${captured.width}x${captured.height} roots=${windowRects.size}")
+                for (windowRect in windowRects) {
+                    val center = findGraphicX(captured, windowRect)
+                    if (center != null) {
+                        Log.i(TAG, "VISUAL_X_FOUND source=android10 center=$center window=$windowRect")
+                        mainHandler.post {
+                            dispatchTap(center.first.toFloat(), center.second.toFloat())
+                        }
+                        return@Thread
+                    }
+                    Log.d(TAG, "VISUAL_X_NOT_FOUND source=android10 window=$windowRect bitmap=${captured.width}x${captured.height}")
+                }
+                Log.d(TAG, "VISUAL_X_SCAN_COMPLETE source=android10 result=not_found scannedWindows=${windowRects.size}")
+            } catch (error: Throwable) {
+                Log.w(TAG, "SCREENSHOT_FAILED source=visual-x-android10", error)
+            } finally {
+                bitmap?.recycle()
+                mainHandler.post { endSharedScreenshot() }
+            }
+        }, "adcoin-visual-x-android10").start()
     }
 
     /**
