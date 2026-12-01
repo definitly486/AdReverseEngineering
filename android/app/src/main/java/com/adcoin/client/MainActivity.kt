@@ -248,7 +248,7 @@ class MainActivity : ComponentActivity() {
             secondAdInitialized.value = true
             secondAdLaunchPending.value = true
             val secondCloser = AdAutoCloser(application)
-            secondControllerState.value = MaxRewardedController(
+            val newSecondController = MaxRewardedController(
                 activity = this,
                 adUnitId = adUnitId,
                 onRewardGranted = { reward ->
@@ -289,7 +289,21 @@ class MainActivity : ComponentActivity() {
                 },
                 autoCloser = secondCloser
             )
-            Log.i(TAG, "Second independent MaxRewardedController created")
+            secondControllerState.value = newSecondController
+
+            // MAX may already have a cached placement when this controller is
+            // created. In that case loadAd() does not emit a fresh onAdLoaded
+            // callback, so explicitly synchronize readiness after construction.
+            val alreadyReady = newSecondController.isReady()
+            secondAdReady.value = alreadyReady
+            Log.i(
+                TAG,
+                "Second MAX controller created controller=${System.identityHashCode(newSecondController)} " +
+                    "ready=$alreadyReady activity=${this.javaClass.simpleName}@${System.identityHashCode(this)}"
+            )
+            if (alreadyReady && secondAdLaunchPending.value) {
+                showSecondAd()
+            }
         } catch (e: Exception) {
             secondAdInitialized.value = false
             secondAdLaunchPending.value = false
