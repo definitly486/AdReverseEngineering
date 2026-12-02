@@ -351,23 +351,31 @@ class MainActivity : ComponentActivity() {
                 val command = """
                     settings put global enable_freeform_support 1
                     settings put global force_resizable_activities 1
-                    # Минимальное окно MAX: 60 × 30 физических пикселей.
-                    RIGHT=60
-                    BOTTOM=30
+                    # Keep the MAX ad large enough for its video SurfaceView.
+                    SIZE=${'$'}(wm size | tail -n 1 | sed 's/.*: //')
+                    WIDTH=${'$'}{SIZE%x*}
+                    HEIGHT=${'$'}{SIZE#*x}
+                    case "${'$'}SIZE" in
+                        *x*) ;;
+                        *) echo "INVALID_DISPLAY_SIZE: ${'$'}SIZE"; exit 3 ;;
+                    esac
+                    WIN_WIDTH=${'$'}((WIDTH * 80 / 100))
+                    WIN_HEIGHT=${'$'}((HEIGHT * 80 / 100))
+                    LEFT=${'$'}(( (WIDTH - WIN_WIDTH) / 2 ))
+                    TOP=${'$'}(( (HEIGHT - WIN_HEIGHT) / 2 ))
+                    RIGHT=${'$'}((LEFT + WIN_WIDTH))
+                    BOTTOM=${'$'}((TOP + WIN_HEIGHT))
                     TASK_ID=${'$'}(dumpsys activity activities | awk '
-                        /Task(Record)?[{]/ {
-                            taskId = ""
-                            if (match(${'$'}0, /#[0-9]+/)) {
-                                taskId = substr(${'$'}0, RSTART + 1, RLENGTH - 1)
+                        /AppLovinFullscreen(Activity|ImmersiveActivity)/ {
+                            if (match(${'$'}0, / t[0-9]+/)) {
+                                print substr(${'$'}0, RSTART + 2, RLENGTH - 2)
+                                exit
                             }
-                        }
-                        /AppLovinFullscreen(Activity|ImmersiveActivity)/ && taskId != "" {
-                            print taskId
-                            exit
                         }
                     ')
                     if [ -n "${'$'}TASK_ID" ]; then
-                        am task resize "${'$'}TASK_ID" "0,0,${'$'}RIGHT,${'$'}BOTTOM"
+                        echo "MAX_TASK_ID=${'$'}TASK_ID bounds=${'$'}LEFT,${'$'}TOP,${'$'}RIGHT,${'$'}BOTTOM"
+                        am task resize "${'$'}TASK_ID" "${'$'}LEFT" "${'$'}TOP" "${'$'}RIGHT" "${'$'}BOTTOM"
                     else
                         echo "MAX_TASK_NOT_FOUND"
                         exit 2
@@ -408,19 +416,15 @@ class MainActivity : ComponentActivity() {
                     am start --windowingMode 5 -f 0x10000000 -n com.pavloffmedev.dcn/com.adcoin.client.TimerActivity
                     sleep 1
                     TASK_ID=${'$'}(dumpsys activity activities | awk '
-                        /Task(Record)?[{]/ {
-                            taskId = ""
-                            if (match(${'$'}0, /#[0-9]+/)) {
-                                taskId = substr(${'$'}0, RSTART + 1, RLENGTH - 1)
+                        /TimerActivity([[:space:]}]|$)/ {
+                            if (match(${'$'}0, / t[0-9]+/)) {
+                                print substr(${'$'}0, RSTART + 2, RLENGTH - 2)
+                                exit
                             }
-                        }
-                        /([/.])TimerActivity([[:space:]}]|$)/ && taskId != "" {
-                            print taskId
-                            exit
                         }
                     ')
                     if [ -n "${'$'}TASK_ID" ]; then
-                        am task resize "${'$'}TASK_ID" "0,0,${'$'}RIGHT,${'$'}BOTTOM"
+                        am task resize "${'$'}TASK_ID" 0 0 "${'$'}RIGHT" "${'$'}BOTTOM"
                     else
                         echo "Не удалось определить TASK_ID для TimerActivity"
                         exit 1
@@ -487,19 +491,15 @@ class MainActivity : ComponentActivity() {
                     sleep 1
 
                     TASK_ID=$(dumpsys activity activities | awk '
-                        /Task(Record)?[{]/ {
-                            taskId = ""
-                            if (match($0, /#[0-9]+/)) {
-                                taskId = substr($0, RSTART + 1, RLENGTH - 1)
+                        /StatsActivity([[:space:]}]|$)/ {
+                            if (match($0, / t[0-9]+/)) {
+                                print substr($0, RSTART + 2, RLENGTH - 2)
+                                exit
                             }
-                        }
-                        /([/.])StatsActivity([[:space:]}]|$)/ && taskId != "" {
-                            print taskId
-                            exit
                         }
                     ')
                     if [ -n "${'$'}TASK_ID" ]; then
-                        am task resize "${'$'}TASK_ID" "${'$'}LEFT,0,${'$'}WIDTH,260"
+                        am task resize "${'$'}TASK_ID" "${'$'}LEFT" 0 "${'$'}WIDTH" 260
                     else
                         echo "Не удалось определить TASK_ID для StatsActivity"
                         exit 1
@@ -533,19 +533,15 @@ class MainActivity : ComponentActivity() {
                     HEIGHT=${'$'}{SIZE#*x}
                     LEFT=${'$'}((WIDTH / 2))
                     TASK_ID=${'$'}(dumpsys activity activities | awk '
-                        /Task(Record)?[{]/ {
-                            taskId = ""
-                            if (match(${'$'}0, /#[0-9]+/)) {
-                                taskId = substr(${'$'}0, RSTART + 1, RLENGTH - 1)
+                        /MainActivity([[:space:]}]|$)/ {
+                            if (match(${'$'}0, / t[0-9]+/)) {
+                                print substr(${'$'}0, RSTART + 2, RLENGTH - 2)
+                                exit
                             }
-                        }
-                        /([/.])MainActivity([[:space:]}]|$)/ && taskId != "" {
-                            print taskId
-                            exit
                         }
                     ')
                     if [ -n "${'$'}TASK_ID" ]; then
-                        am task resize "${'$'}TASK_ID" "${'$'}LEFT,0,${'$'}WIDTH,${'$'}HEIGHT"
+                        am task resize "${'$'}TASK_ID" "${'$'}LEFT" 0 "${'$'}WIDTH" "${'$'}HEIGHT"
                     else
                         echo "MAIN_TASK_NOT_FOUND"
                         exit 2

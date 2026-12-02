@@ -14,6 +14,7 @@ internal object RootShell {
     }
 
     fun run(command: String): Result {
+        require(command.isNotBlank()) { "Root command must not be blank" }
         val process = ProcessBuilder("su", "-c", command)
             .redirectErrorStream(true)
             .start()
@@ -23,8 +24,10 @@ internal object RootShell {
         return Result(exitCode, output)
     }
 
-    fun start(command: String): Process =
-        ProcessBuilder("su", "-c", command).redirectErrorStream(true).start()
+    fun start(command: String): Process {
+        require(command.isNotBlank()) { "Root command must not be blank" }
+        return ProcessBuilder("su", "-c", command).redirectErrorStream(true).start()
+    }
 
     fun isAvailable(): Boolean = run("id").let {
         it.success && it.output.contains("uid=0")
