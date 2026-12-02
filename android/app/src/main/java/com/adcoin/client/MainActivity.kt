@@ -171,7 +171,6 @@ class MainActivity : ComponentActivity() {
                 onAdDisplayed = {
                     Log.i(TAG, "Реклама показана")
                     runOnUiThread { adCoinViewModel?.onMaxAdDisplayed() }
-                    moveMaxAdToSeparateFreeform()
                 },
 
                 autoCloser = closer
