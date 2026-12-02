@@ -156,12 +156,17 @@ class AdCoinViewModel(application: Application) : AndroidViewModel(application) 
             runCatching { api.sendCode(email) }
                 .onSuccess { result ->
                     if (result.optBoolean("status", false)) {
-                        _state.value = _state.value.copy(codeSent = true, loading = false, message = "Код отправлен на почту")
+                        Log.i("AdCoin.ADB", "Email code request accepted by API")
+                        _state.value = _state.value.copy(codeSent = true, loading = false, message = "Сервер принял запрос отправки кода")
                     } else {
+                        Log.w("AdCoin.ADB", "Email code request rejected by API: status=false")
                         _state.value = _state.value.copy(loading = false, message = "Сервер не подтвердил отправку кода")
                     }
                 }
-                .onFailure { _state.value = _state.value.copy(loading = false, message = it.message ?: "Ошибка сети") }
+                .onFailure {
+                    Log.e("AdCoin.ADB", "Email code request failed: ${it.javaClass.simpleName}: ${it.message ?: "no details"}")
+                    _state.value = _state.value.copy(loading = false, message = it.message ?: "Ошибка сети")
+                }
         }
     }
 
