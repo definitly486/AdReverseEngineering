@@ -26,8 +26,6 @@ import rikka.shizuku.Shizuku
 import kotlinx.coroutines.delay
 
 private const val TAG = "AdCoin"
-private const val EXTRA_FREEFORM_RELAUNCH = "freeform_relaunch"
-private const val SHIZUKU_REQUEST_CODE = 4107
 private const val SHIZUKU_STATS_REQUEST_CODE = 4108
 private const val SHIZUKU_LOGCAT_REQUEST_CODE = 4109
 private const val SHIZUKU_TIMER_REQUEST_CODE = 4110
@@ -43,19 +41,16 @@ class MainActivity : ComponentActivity() {
     private val showAccessibilityWarning = mutableStateOf(false)
 
     private var adCoinViewModel: AdCoinViewModel? = null
-    private var autoFreeformLaunchAttempted = false
 
     private val shizukuPermissionListener =
         Shizuku.OnRequestPermissionResultListener { requestCode, grantResult ->
-            if (requestCode == SHIZUKU_REQUEST_CODE ||
-                requestCode == SHIZUKU_STATS_REQUEST_CODE ||
+            if (requestCode == SHIZUKU_STATS_REQUEST_CODE ||
                 requestCode == SHIZUKU_LOGCAT_REQUEST_CODE ||
                 requestCode == SHIZUKU_TIMER_REQUEST_CODE ||
                 requestCode == SHIZUKU_ACCESSIBILITY_REQUEST_CODE
             ) {
                 if (grantResult == PackageManager.PERMISSION_GRANTED) {
                     when (requestCode) {
-                        SHIZUKU_REQUEST_CODE -> launchInFreeform()
                         SHIZUKU_STATS_REQUEST_CODE -> launchStatsInFreeform()
                         SHIZUKU_LOGCAT_REQUEST_CODE -> launchLogcatInFreeform()
                         SHIZUKU_TIMER_REQUEST_CODE -> launchTimerInFreeform()
@@ -86,7 +81,6 @@ class MainActivity : ComponentActivity() {
                 onOpenAccessibilitySettings = ::openAccessibilitySettings,
                 onEnableAccessibilityViaShizuku = ::requestEnableAccessibilityViaShizuku,
                 onDismissAccessibilityWarning = { showAccessibilityWarning.value = false },
-                onLaunchFreeform = ::requestFreeformLaunch,
                 onOpenStatsWindow = ::requestStatsWindow,
                 onOpenTimerWindow = ::requestTimerWindow,
                 onOpenLogcatWindow = ::requestLogcatWindow,
@@ -199,15 +193,6 @@ class MainActivity : ComponentActivity() {
         showAccessibilityWarning.value = !enabled
         Log.i(TAG, "AdCloseAccessibilityService enabled=$enabled")
 
-        // The launcher starts Activities fullscreen by default. Automatically move
-        // the first launch into Freeform; the marker prevents a relaunch loop.
-        if (!autoFreeformLaunchAttempted &&
-            !isInMultiWindowMode &&
-            !intent.getBooleanExtra(EXTRA_FREEFORM_RELAUNCH, false)
-        ) {
-            autoFreeformLaunchAttempted = true
-            window.decorView.post { requestFreeformLaunch() }
-        }
     }
 
     private fun isAdCloseAccessibilityServiceEnabled(): Boolean {
@@ -315,72 +300,6 @@ class MainActivity : ComponentActivity() {
         } catch (e: Exception) {
             Log.e(TAG, "Не удалось открыть настройки специальных возможностей", e)
             showToast("Не удалось открыть настройки специальных возможностей")
-        }
-    }
-
-    /**
-     * MAX opens its fullscreen Activity in a separate singleTask task (see manifest).
-     * Move that task into a minimal 60 × 30 px Freeform window after the SDK confirms that the ad is displayed. Android 10 reports task headers as TaskRecord{...}; newer releases use Task{...}.
-     */
-    private fun moveMaxAdToSeparateFreeform() {
-        if (!Shizuku.pingBinder() ||
-            Shizuku.checkSelfPermission() != PackageManager.PERMISSION_GRANTED
-        ) {
-            Log.w(TAG, "Shizuku unavailable; MAX ad remains in its separate task without custom bounds")
-            return
-        }
-
-        Thread {
-            try {
-                val command = """
-                    settings put global enable_freeform_support 1
-                    settings put global force_resizable_activities 1
-                    # Минимальное окно MAX: 60 × 30 физических пикселей.
-                    RIGHT=60
-                    BOTTOM=30
-                    TASK_ID=${'$'}(dumpsys activity activities | awk '
-                        /Task(Record)?[{]/ {
-                            taskId = ""
-                            if (match(${'$'}0, /#[0-9]+/)) {
-                                taskId = substr(${'$'}0, RSTART + 1, RLENGTH - 1)
-                            }
-                        }
-                        /AppLovinFullscreen(Activity|ImmersiveActivity)/ && taskId != "" {
-                            print taskId
-                            exit
-                        }
-                    ')
-                    if [ -n "${'$'}TASK_ID" ]; then
-                        am task resize "${'$'}TASK_ID" "0,0,${'$'}RIGHT,${'$'}BOTTOM"
-                    else
-                        echo "MAX_TASK_NOT_FOUND"
-                        exit 2
-                    fi
-                """.trimIndent()
-                val process = Shizuku.newProcess(arrayOf("sh", "-c", command), null, null)
-                val output = process.inputStream.bufferedReader().use { it.readText() }
-                val exitCode = process.waitFor()
-                Log.i(TAG, "MAX Freeform task resize exit=$exitCode output=$output")
-            } catch (e: Exception) {
-                Log.e(TAG, "Не удалось переместить MAX в отдельное Freeform-окно", e)
-            }
-        }.start()
-    }
-
-    private fun requestFreeformLaunch() {
-        if (!Shizuku.pingBinder()) {
-            showToast("Shizuku не запущен. Запустите сервер Shizuku и повторите попытку.")
-            return
-        }
-
-        try {
-            when (Shizuku.checkSelfPermission()) {
-                PackageManager.PERMISSION_GRANTED -> launchInFreeform()
-                else -> Shizuku.requestPermission(SHIZUKU_REQUEST_CODE)
-            }
-        } catch (e: Exception) {
-            Log.e(TAG, "Не удалось запросить разрешение Shizuku", e)
-            showToast("Ошибка доступа Shizuku: ${e.message ?: "неизвестная ошибка"}")
         }
     }
 
@@ -571,65 +490,6 @@ class MainActivity : ComponentActivity() {
         }.start()
     }
 
-    private fun launchInFreeform() {
-        Thread {
-            try {
-                if (!Shizuku.pingBinder() ||
-                    Shizuku.checkSelfPermission() != PackageManager.PERMISSION_GRANTED
-                ) {
-                    runOnUiThread { showToast("Shizuku отключён или разрешение отозвано") }
-                    return@Thread
-                }
-
-                val command = """
-                    settings put global enable_freeform_support 1
-                    settings put global force_resizable_activities 1
-                    am start --windowingMode 5 --activity-reorder-to-front --ez freeform_relaunch true -n com.pavloffmedev.dcn/com.adcoin.client.MainActivity
-                    sleep 1
-                    SIZE=${'$'}(wm size | tail -n 1 | sed 's/.*: //')
-                    WIDTH=${'$'}{SIZE%x*}
-                    HEIGHT=${'$'}{SIZE#*x}
-                    LEFT=${'$'}((WIDTH / 2))
-                    TASK_ID=${'$'}(dumpsys activity activities | awk '
-                        /Task(Record)?[{]/ {
-                            taskId = ""
-                            if (match(${'$'}0, /#[0-9]+/)) {
-                                taskId = substr(${'$'}0, RSTART + 1, RLENGTH - 1)
-                            }
-                        }
-                        /([/.])MainActivity([[:space:]}]|$)/ && taskId != "" {
-                            print taskId
-                            exit
-                        }
-                    ')
-                    if [ -n "${'$'}TASK_ID" ]; then
-                        am task resize "${'$'}TASK_ID" "${'$'}LEFT,0,${'$'}WIDTH,${'$'}HEIGHT"
-                    else
-                        echo "MAIN_TASK_NOT_FOUND"
-                        exit 2
-                    fi
-                """.trimIndent()
-                val process = Shizuku.newProcess(arrayOf("sh", "-c", command), null, null)
-                val output = process.inputStream.bufferedReader().use { it.readText() }
-                val exitCode = process.waitFor()
-
-                Log.i(TAG, "Shizuku Freeform command exit=$exitCode output=$output")
-                runOnUiThread {
-                    if (exitCode == 0) {
-                        showToast("Запуск AdReverse в Freeform выполнен")
-                    } else {
-                        showToast("Не удалось запустить Freeform: $output")
-                    }
-                }
-            } catch (e: Exception) {
-                Log.e(TAG, "Ошибка запуска Freeform через Shizuku", e)
-                runOnUiThread {
-                    showToast("Ошибка Shizuku: ${e.message ?: "неизвестная ошибка"}")
-                }
-            }
-        }.start()
-    }
-
     private fun showToast(message: String) {
         Toast.makeText(this, message, Toast.LENGTH_LONG).show()
     }
@@ -656,7 +516,6 @@ private fun AdCoinApp(
     onOpenAccessibilitySettings: () -> Unit,
     onEnableAccessibilityViaShizuku: () -> Unit,
     onDismissAccessibilityWarning: () -> Unit,
-    onLaunchFreeform: () -> Unit,
     onOpenStatsWindow: () -> Unit,
     onOpenTimerWindow: () -> Unit,
     onOpenLogcatWindow: () -> Unit,
@@ -700,7 +559,6 @@ private fun AdCoinApp(
                 vm = vm,
                 controller = controller,
                 isActivityResumed = isActivityResumed,
-                onLaunchFreeform = onLaunchFreeform,
                 onOpenStatsWindow = onOpenStatsWindow,
                 onOpenTimerWindow = onOpenTimerWindow,
                 onOpenLogcatWindow = onOpenLogcatWindow
@@ -799,7 +657,6 @@ private fun DashboardScreen(
     vm: AdCoinViewModel,
     controller: MaxRewardedController?,
     isActivityResumed: Boolean,
-    onLaunchFreeform: () -> Unit,
     onOpenStatsWindow: () -> Unit,
     onOpenTimerWindow: () -> Unit,
     onOpenLogcatWindow: () -> Unit
@@ -866,15 +723,6 @@ private fun DashboardScreen(
                     "Смотреть рекламу"
                 }
             )
-        }
-
-        Spacer(modifier = Modifier.height(8.dp))
-
-        OutlinedButton(
-            onClick = onLaunchFreeform,
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            Text("Запустить в Freeform")
         }
 
         Spacer(modifier = Modifier.height(8.dp))
