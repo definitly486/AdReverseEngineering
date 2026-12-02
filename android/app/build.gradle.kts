@@ -50,6 +50,19 @@ android {
         }
     }
 
+    flavorDimensions += "install"
+    productFlavors {
+        create("primary") {
+            dimension = "install"
+            manifestPlaceholders["appLabel"] = "AdReverse"
+        }
+        create("second") {
+            dimension = "install"
+            applicationIdSuffix = ".second"
+            manifestPlaceholders["appLabel"] = "AdReverse 2"
+        }
+    }
+
     buildTypes {
         getByName("release") {
             signingConfig = signingConfigs.getByName("release")
