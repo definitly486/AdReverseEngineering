@@ -437,11 +437,14 @@ class AdCloseAccessibilityService : AccessibilityService() {
         val maxRadius = (minOf(width, height) * 0.12f).toInt().coerceAtMost(34)
         if (maxRadius < minRadius) return null
 
-        // Search only the upper-right portion of this window, not the display.
+        // Search the right-side ad content, not just the top 40%.
+        // MAX creatives may show multiple close X glyphs vertically stacked.
+        // Skip the Freeform title bar (roughly the first 16% of the window),
+        // but scan almost the entire remaining height.
         val startX = left + (width * 0.55f).toInt()
         val endX = right - maxRadius - 2
-        val startY = top + maxRadius + 2
-        val endY = top + (height * 0.40f).toInt()
+        val startY = maxOf(top + maxRadius + 2, top + (height * 0.16f).toInt())
+        val endY = bottom - maxRadius - 2
         if (endX <= startX || endY <= startY) return null
 
         var bestPoint: Pair<Int, Int>? = null
@@ -462,6 +465,11 @@ class AdCloseAccessibilityService : AccessibilityService() {
             }
         }
 
+        // Reject weak accidental crossings in ad artwork.
+        if (bestScore < 150) {
+            Log.d(TAG, "VISUAL_X_REJECT score=$bestScore window=$window")
+            return null
+        }
         if (bestPoint != null) {
             Log.d(TAG, "VISUAL_X_BEST candidate=$bestPoint score=$bestScore window=$window")
         }
