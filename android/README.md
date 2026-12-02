@@ -69,13 +69,21 @@ the app by tapping its normal home-screen icon may still open it fullscreen;
 use the ADB launcher script (or the device launcher's own “Freeform” action)
 to start it in a floating window. No root access is required.
 
-## Android 10 (API 29) compatibility
+## Magisk / Root (Android 12+)
 
-The Android module keeps its existing minimum SDK and can be installed on Android 10.
-Android 10 does not provide `AccessibilityService.takeScreenshot()` (available from
-Android 11 / API 30), so the MAX black-window detector uses the already-authorized
-Shizuku shell's `screencap -p` command on API 29. Android 11 and newer continue to
-use the Accessibility screenshot API. The detector still samples only the MAX
-Freeform window bounds and retains the existing 60% / 3-second confirmation rule.
-Shizuku authorization is required for both the Android 10 capture fallback and
-the isolated MAX task removal.
+Shizuku has been replaced with Magisk root (`su`).
+
+Privileged operations that previously used Shizuku now go through `RootShell`:
+
+- Enabling the Accessibility service (`settings put secure …`)
+- Launching activities in Freeform / resizing tasks (`am start --windowingMode 5`, `am task resize`)
+- Closing only the MAX Freeform task (`am stack remove`)
+- Optional `screencap -p` fallback on Android 10
+
+On Android 11+ (including Android 12) the black-window detector uses the native
+`AccessibilityService.takeScreenshot()` API. The detector still samples only the
+MAX Freeform window bounds and keeps the 60% / 3-second confirmation rule.
+
+Grant the app permanent root in Magisk Manager. Without root the automatic
+button clicking still works via Accessibility, but Freeform launch, task
+removal and the Android 10 screenshot path will be unavailable.

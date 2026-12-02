@@ -26,7 +26,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import rikka.shizuku.Shizuku
+
 
 class LogcatActivity : ComponentActivity() {
     private val logLines = mutableStateListOf<String>()
@@ -133,20 +133,14 @@ class LogcatActivity : ComponentActivity() {
     private fun startLogcatReader() {
         readerThread = Thread({
             try {
-                if (!Shizuku.pingBinder() ||
-                    Shizuku.checkSelfPermission() != android.content.pm.PackageManager.PERMISSION_GRANTED
-                ) {
-                    appendLine("ОШИБКА: Shizuku отключён или разрешение не предоставлено.")
+                if (!RootShell.isRootAvailable()) {
+                    appendLine("ОШИБКА: Root (Magisk) недоступен. Выдайте su приложению.")
                     return@Thread
                 }
 
-                val process = Shizuku.newProcess(
-                    arrayOf("logcat", "-v", "time", "-T", "500"),
-                    null,
-                    null
-                )
+                val process = Runtime.getRuntime().exec(arrayOf("su", "-c", "logcat -v time -T 500"))
                 logcatProcess = process
-                appendLine("Подключено к полному системному ADB Logcat через Shizuku.")
+                appendLine("Подключено к полному системному ADB Logcat через Magisk.")
                 process.inputStream.bufferedReader().useLines { lines ->
                     lines.forEach { line ->
                         if (Thread.currentThread().isInterrupted) return@forEach
@@ -155,7 +149,7 @@ class LogcatActivity : ComponentActivity() {
                 }
                 if (!isFinishing) appendLine("Поток Logcat завершился.")
             } catch (e: Exception) {
-                Log.e("AdCoin.Logcat", "Не удалось читать ADB Logcat через Shizuku", e)
+                Log.e("AdCoin.Logcat", "Не удалось читать ADB Logcat через Magisk", e)
                 appendLine("ОШИБКА: ${e.message ?: e.javaClass.simpleName}")
             }
         }, "AdCoin-Logcat-Reader").apply {

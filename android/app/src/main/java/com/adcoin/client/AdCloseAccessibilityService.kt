@@ -16,7 +16,6 @@ import java.util.concurrent.Executor
 import android.util.Log
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
-import rikka.shizuku.Shizuku
 
 /**
  * Opt-in helper. Armed only while a MAX ad is displayed.
@@ -26,6 +25,8 @@ import rikka.shizuku.Shizuku
  * - After clicking Google Play immediately presses BACK (to avoid leaving the ad)
  * - After ~12 seconds of no success switches to aggressive mode
  *   (clicks small clickable control in the top-right corner)
+ *
+ * Privileged operations (task removal, optional screencap) use Magisk/root via RootShell.
  */
 class AdCloseAccessibilityService : AccessibilityService() {
 
@@ -80,19 +81,15 @@ class AdCloseAccessibilityService : AccessibilityService() {
     /**
      * AccessibilityManager.appTasks only exposes tasks owned by this app,
      * while MAX's fullscreen Activity is hosted in the target application.
-     * Use the already-authorized Shizuku shell and remove only the MAX task.
+     * Use Magisk/root shell and remove only the MAX task.
      */
     private fun closeMaxFreeformTask(expectedPackage: String): Boolean {
         if (!expectedPackage.matches(Regex("[A-Za-z0-9_.]+"))) {
             Log.w(TAG, "Refusing MAX task close: invalid package name")
             return false
         }
-        if (!Shizuku.pingBinder()) {
-            Log.w(TAG, "Cannot close MAX task: Shizuku binder unavailable")
-            return false
-        }
-        if (Shizuku.checkSelfPermission() != PackageManager.PERMISSION_GRANTED) {
-            Log.w(TAG, "Cannot close MAX task: Shizuku permission missing")
+        if (!RootShell.isRootAvailable()) {
+            Log.w(TAG, "Cannot close MAX task: root (Magisk/su) unavailable")
             return false
         }
 
@@ -134,11 +131,9 @@ class AdCloseAccessibilityService : AccessibilityService() {
             exit "${'$'}{AM_STATUS}"
         """.trimIndent()
         return runCatching {
-            val process = Shizuku.newProcess(arrayOf("sh", "-c", command), null, null)
-            val output = process.inputStream.bufferedReader().use { it.readText() }.trim()
-            val exitCode = process.waitFor()
-            Log.i(TAG, "MAX task removal exit=$exitCode taskOutput=$output package=$expectedPackage")
-            exitCode == 0
+            val result = RootShell.exec(command)
+            Log.i(TAG, "MAX task removal exit=${result.exitCode} taskOutput=${result.output} package=$expectedPackage")
+            result.success
         }.onFailure {
             Log.e(TAG, "Failed to remove MAX Freeform task package=$expectedPackage", it)
         }.getOrDefault(false)
@@ -361,18 +356,16 @@ class AdCloseAccessibilityService : AccessibilityService() {
      * Android 10 fallback for visual close-X detection.
      *
      * API 29 does not provide AccessibilityService.takeScreenshot(), so use
-     * the Shizuku authorization already required by this app to run screencap.
-     * The same image matcher and coordinate tap path are shared with Android 11+.
+     * Magisk/root screencap. The same image matcher and coordinate tap path
+     * are shared with Android 11+.
      */
     private fun scanForGraphicCloseXAndroid10(roots: List<AccessibilityNodeInfo>) {
         if (roots.isEmpty()) {
             Log.d(TAG, "SCREENSHOT_SKIP source=visual-x-android10 reason=no_accessibility_roots")
             return
         }
-        if (!Shizuku.pingBinder() ||
-            Shizuku.checkSelfPermission() != PackageManager.PERMISSION_GRANTED
-        ) {
-            Log.w(TAG, "SCREENSHOT_SKIP source=visual-x-android10 reason=shizuku_permission_missing")
+        if (!RootShell.isRootAvailable()) {
+            Log.w(TAG, "SCREENSHOT_SKIP source=visual-x-android10 reason=root_unavailable")
             return
         }
         if (!beginSharedScreenshot("visual-x-android10")) return
@@ -382,7 +375,8 @@ class AdCloseAccessibilityService : AccessibilityService() {
         Thread({
             var bitmap: Bitmap? = null
             try {
-                val process = Shizuku.newProcess(arrayOf("sh", "-c", "screencap -p"), null, null)
+                // screencap -p writes PNG to stdout when run as root
+                val process = Runtime.getRuntime().exec(arrayOf("su", "-c", "screencap -p"))
                 val png = process.inputStream.use { it.readBytes() }
                 val exitCode = process.waitFor()
                 if (exitCode != 0 || png.isEmpty()) {

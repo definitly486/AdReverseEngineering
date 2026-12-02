@@ -5,8 +5,6 @@ import android.graphics.Bitmap
 import android.graphics.Color
 import android.graphics.BitmapFactory
 import android.os.Build
-import android.content.pm.PackageManager
-import rikka.shizuku.Shizuku
 import android.graphics.Rect
 import android.os.Handler
 import android.os.SystemClock
@@ -43,7 +41,7 @@ internal class MaxBlackContentDetector(
         }
 
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
-            scanWithShizukuScreenshot(windowRect, expectedPackage)
+            scanWithRootScreenshot(windowRect, expectedPackage)
             return
         }
 
@@ -147,18 +145,18 @@ internal class MaxBlackContentDetector(
 
     /**
      * Android 10 compatibility path: takeScreenshot() was added in API 30.
-     * Reuse the already-authorized Shizuku shell; no MediaProjection prompt is needed.
+     * Use Magisk/root screencap; no MediaProjection prompt is needed.
      */
-    private fun scanWithShizukuScreenshot(windowRect: Rect, expectedPackage: String) {
-        if (!Shizuku.pingBinder() || Shizuku.checkSelfPermission() != PackageManager.PERMISSION_GRANTED) {
-            Log.w(TAG, "Android 10 black-content scan unavailable: Shizuku permission missing")
+    private fun scanWithRootScreenshot(windowRect: Rect, expectedPackage: String) {
+        if (!RootShell.isRootAvailable()) {
+            Log.w(TAG, "Android 10 black-content scan unavailable: root (Magisk/su) missing")
             return
         }
         if (!beginScreenshot()) return
         Thread({
             var transferred = false
             try {
-                val process = Shizuku.newProcess(arrayOf("sh", "-c", "screencap -p"), null, null)
+                val process = Runtime.getRuntime().exec(arrayOf("su", "-c", "screencap -p"))
                 val png = process.inputStream.use { it.readBytes() }
                 val exitCode = process.waitFor()
                 if (exitCode != 0 || png.isEmpty()) {
@@ -176,7 +174,7 @@ internal class MaxBlackContentDetector(
                 }
                 transferred = true
             } catch (error: Throwable) {
-                Log.w(TAG, "Android 10 Shizuku screenshot failed", error)
+                Log.w(TAG, "Android 10 root screenshot failed", error)
             } finally {
                 if (!transferred) endScreenshot()
             }
