@@ -49,11 +49,14 @@ internal class MaxBlackContentDetector(
 
         if (!beginScreenshot()) return
 
+        val targetWindowId = root.windowId
+        // Capture the MAX window layer directly on Android 14+ so a separate
+        // FakeStandby accessibility overlay cannot make every frame look black.
+        val captureMaxWindowOnly =
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE && targetWindowId >= 0
+
         runCatching {
-            service.takeScreenshot(
-                Display.DEFAULT_DISPLAY,
-                Executor { command -> handler.post(command) },
-                object : AccessibilityService.TakeScreenshotCallback {
+            val callback = object : AccessibilityService.TakeScreenshotCallback {
                     override fun onSuccess(result: AccessibilityService.ScreenshotResult) {
                         val buffer = result.hardwareBuffer
                         try {
@@ -66,12 +69,16 @@ internal class MaxBlackContentDetector(
                                     return
                                 }
                             try {
-                                val bounds = Rect(
-                                    windowRect.left.coerceAtLeast(0),
-                                    windowRect.top.coerceAtLeast(0),
-                                    windowRect.right.coerceAtMost(bitmap.width),
-                                    windowRect.bottom.coerceAtMost(bitmap.height)
-                                )
+                                val bounds = if (captureMaxWindowOnly) {
+                                    Rect(0, 0, bitmap.width, bitmap.height)
+                                } else {
+                                    Rect(
+                                        windowRect.left.coerceAtLeast(0),
+                                        windowRect.top.coerceAtLeast(0),
+                                        windowRect.right.coerceAtMost(bitmap.width),
+                                        windowRect.bottom.coerceAtMost(bitmap.height)
+                                    )
+                                }
                                 if (bounds.width() < MIN_WINDOW_SIZE || bounds.height() < MIN_WINDOW_SIZE) {
                                     reset("window_out_of_screenshot")
                                     return
@@ -138,7 +145,22 @@ internal class MaxBlackContentDetector(
                         Log.w(TAG, "MAX black-content screenshot unavailable: code=$errorCode")
                     }
                 }
-            )
+            }
+            if (captureMaxWindowOnly) {
+                Log.d(TAG, "MAX black-content screenshot capture=window windowId=$targetWindowId")
+                service.takeScreenshotOfWindow(
+                    targetWindowId,
+                    Executor { command -> handler.post(command) },
+                    callback
+                )
+            } else {
+                Log.d(TAG, "MAX black-content screenshot capture=display windowId=$targetWindowId")
+                service.takeScreenshot(
+                    Display.DEFAULT_DISPLAY,
+                    Executor { command -> handler.post(command) },
+                    callback
+                )
+            }
         }.onFailure {
             endScreenshot()
             Log.w(TAG, "MAX black-content scan could not start", it)
