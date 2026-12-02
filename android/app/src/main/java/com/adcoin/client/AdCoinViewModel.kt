@@ -273,16 +273,12 @@ class AdCoinViewModel(application: Application) : AndroidViewModel(application) 
     fun onMaxAdLoaded() {
         val current = _state.value
         if (current.infiniteMode && current.retryPending) {
-            // A timeout recovery reload is not permission to start another ad.
-            // The next impression still requires a server-confirmed reward and
-            // the normal hidden + ready gate in maybeScheduleNextAd().
             _state.value = current.copy(
                 adReady = true,
                 retryPending = false,
-                autoShowNext = false,
-                message = "MAX перезапущен после таймаута. Ожидаем подтверждения награды AdCoin; автоматический повторный показ заблокирован."
+                autoShowNext = true,
+                message = "Рекламное окно перезапущено. Запускаем новый просмотр…"
             )
-            maybeScheduleNextAd()
         } else {
             _state.value = current.copy(adReady = true)
             maybeScheduleNextAd()
