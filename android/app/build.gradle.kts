@@ -34,11 +34,25 @@ android {
         versionCode = androidVersionCode
         versionName = androidVersionName
         manifestPlaceholders["applovinSdkKey"] = applovinSdkKey
+        manifestPlaceholders["appLabel"] = "AdReverse"
         buildConfigField("String", "APPLOVIN_SDK_KEY", "\"$applovinSdkKey\"")
         buildConfigField("String", "APPLOVIN_REWARDED_AD_UNIT_ID", "\"$rewardedAdUnitId\"")
         buildConfigField("String", "BUILD_BRANCH", "\"$buildBranch\"")
         buildConfigField("String", "BUILD_COMMIT", "\"$buildCommit\"")
         buildConfigField("String", "BUILD_TIME", "\"$buildTime\"")
+    }
+
+    flavorDimensions += "installation"
+    productFlavors {
+        create("main") {
+            dimension = "installation"
+        }
+        create("second") {
+            dimension = "installation"
+            applicationIdSuffix = ".second"
+            versionNameSuffix = "-second"
+            manifestPlaceholders["appLabel"] = "AdReverse 2"
+        }
     }
 
     signingConfigs {
