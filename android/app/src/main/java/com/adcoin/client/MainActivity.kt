@@ -908,16 +908,6 @@ private fun DashboardScreen(
             Spacer(modifier = Modifier.height(16.dp))
         }
 
-        OutlinedButton(
-            onClick = { onEnterPip(controller?.getLatestVideoFile()) },
-            enabled = isActivityResumed,
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            Text("Мини-окно приложения")
-        }
-
-        Spacer(modifier = Modifier.height(8.dp))
-
         Button(
             onClick = {
                 val activeController = controller ?: run {
