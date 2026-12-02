@@ -3,7 +3,7 @@ name: Android Release Build
 on:
   push:
     branches:
-      - feature/freeform-screen-power-modes
+      - feature/dual-install-apps
   workflow_dispatch:
 
 permissions:
@@ -15,7 +15,7 @@ concurrency:
 
 jobs:
   release:
-    if: github.ref == 'refs/heads/feature/freeform-screen-power-modes'
+    if: github.ref == 'refs/heads/feature/dual-install-apps'
     name: Build and publish Release APK
     runs-on: ubuntu-latest
     timeout-minutes: 45
@@ -58,7 +58,7 @@ jobs:
       - name: Record build timestamp
         run: echo "BUILD_TIME=$(date -u +%Y-%m-%dT%H:%M:%SZ)" >> "$GITHUB_ENV"
 
-      - name: Build signed Release APK
+      - name: Build signed Release APKs
         working-directory: android
         env:
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
@@ -70,13 +70,15 @@ jobs:
           ANDROID_VERSION_CODE: ${{ github.run_number }}
           BUILD_BRANCH: ${{ github.ref_name }}
           BUILD_COMMIT: ${{ github.sha }}
-        run: gradle --no-daemon --stacktrace assembleRelease
+        run: gradle --no-daemon --stacktrace assembleMainRelease assembleSecondRelease
 
       - name: Upload APK as workflow artifact
         uses: actions/upload-artifact@v4
         with:
-          name: AdCoin-freeform-screen-modes-${{ github.run_number }}
-          path: android/app/build/outputs/apk/release/app-release.apk
+          name: AdReverse-two-installers-${{ github.run_number }}
+          path: |
+            android/app/build/outputs/apk/main/release/*.apk
+            android/app/build/outputs/apk/second/release/*.apk
           if-no-files-found: error
           retention-days: 30
 
@@ -86,11 +88,16 @@ jobs:
           tag_name: build-${{ github.run_number }}
           name: Latest build #${{ github.run_number }}
           body: |
-            Автоматическая сборка ветки `feature/freeform-screen-power-modes`.
+            Автоматическая сборка двух устанавливаемых копий из ветки `feature/dual-install-apps`.
+
+- `main` — основное приложение (`com.pavloffmedev.dcn`).
+- `second` — вторая копия (`com.pavloffmedev.dcn.second`).
 
             Commit: ${{ github.sha }}
-          target_commitish: feature/freeform-screen-power-modes
-          files: android/app/build/outputs/apk/release/app-release.apk
+          target_commitish: feature/dual-install-apps
+          files: |
+            android/app/build/outputs/apk/main/release/*.apk
+            android/app/build/outputs/apk/second/release/*.apk
           fail_on_unmatched_files: true
           make_latest: true
           generate_release_notes: true
