@@ -31,16 +31,19 @@ internal class MaxBlackContentDetector(
     private var reported = false
 
     fun scan(roots: List<AccessibilityNodeInfo>, expectedPackage: String) {
-        val root = roots.firstOrNull { it.packageName?.toString() == expectedPackage }
+        // MAX can expose multiple accessibility roots in Freeform mode.
+        // Select the largest valid surface instead of depending on root ordering.
+        val windowRect = roots
+            .asSequence()
+            .filter { it.packageName?.toString() == expectedPackage }
+            .map { Rect().also(it::getBoundsInScreen) }
+            .filterNot { it.isEmpty }
+            .maxByOrNull { it.width().toLong() * it.height().toLong() }
             ?: run {
-                Log.d(TAG, "SCREENSHOT_SKIP source=black-content reason=no_matching_root package=" + expectedPackage + " roots=" + roots.size)
+                Log.d(TAG, "SCREENSHOT_SKIP source=black-content reason=no_valid_matching_root package=" + expectedPackage + " roots=" + roots.size)
+                reset("no_valid_matching_root")
                 return
             }
-        val windowRect = Rect().also(root::getBoundsInScreen)
-        if (windowRect.isEmpty) {
-            Log.d(TAG, "SCREENSHOT_SKIP source=black-content reason=empty_window package=" + expectedPackage)
-            return
-        }
 
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
             scanWithShizukuScreenshot(windowRect, expectedPackage)
@@ -135,12 +138,14 @@ internal class MaxBlackContentDetector(
 
                     override fun onFailure(errorCode: Int) {
                         endScreenshot()
+                        reset("screenshot_failure_$errorCode")
                         Log.w(TAG, "MAX black-content screenshot unavailable: code=$errorCode")
                     }
                 }
             )
         }.onFailure {
             endScreenshot()
+            reset("screenshot_start_failure")
             Log.w(TAG, "MAX black-content scan could not start", it)
         }
     }
