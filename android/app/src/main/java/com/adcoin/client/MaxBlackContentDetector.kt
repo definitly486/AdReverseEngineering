@@ -3,10 +3,6 @@ package com.adcoin.client
 import android.accessibilityservice.AccessibilityService
 import android.graphics.Bitmap
 import android.graphics.Color
-import android.graphics.BitmapFactory
-import android.os.Build
-import android.content.pm.PackageManager
-import rikka.shizuku.Shizuku
 import android.graphics.Rect
 import android.os.Handler
 import android.os.SystemClock
@@ -42,12 +38,7 @@ internal class MaxBlackContentDetector(
             return
         }
 
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
-            scanWithShizukuScreenshot(windowRect, expectedPackage)
-            return
-        }
-
-        if (!beginScreenshot()) return
+if (!beginScreenshot()) return
 
         runCatching {
             service.takeScreenshot(
@@ -145,44 +136,6 @@ internal class MaxBlackContentDetector(
         }
     }
 
-    /**
-     * Android 10 compatibility path: takeScreenshot() was added in API 30.
-     * Reuse the already-authorized Shizuku shell; no MediaProjection prompt is needed.
-     */
-    private fun scanWithShizukuScreenshot(windowRect: Rect, expectedPackage: String) {
-        if (!Shizuku.pingBinder() || Shizuku.checkSelfPermission() != PackageManager.PERMISSION_GRANTED) {
-            Log.w(TAG, "Android 10 black-content scan unavailable: Shizuku permission missing")
-            return
-        }
-        if (!beginScreenshot()) return
-        Thread({
-            var transferred = false
-            try {
-                val process = Shizuku.newProcess(arrayOf("sh", "-c", "screencap -p"), null, null)
-                val png = process.inputStream.use { it.readBytes() }
-                val exitCode = process.waitFor()
-                if (exitCode != 0 || png.isEmpty()) {
-                    Log.w(TAG, "Android 10 screencap failed exit=$exitCode bytes=${png.size}")
-                    return@Thread
-                }
-                val bitmap = BitmapFactory.decodeByteArray(png, 0, png.size)
-                if (bitmap == null) {
-                    Log.w(TAG, "Android 10 screencap returned an unreadable image")
-                    return@Thread
-                }
-                handler.post {
-                    try { analyzeBitmap(bitmap, windowRect, expectedPackage) }
-                    finally { bitmap.recycle(); endScreenshot() }
-                }
-                transferred = true
-            } catch (error: Throwable) {
-                Log.w(TAG, "Android 10 Shizuku screenshot failed", error)
-            } finally {
-                if (!transferred) endScreenshot()
-            }
-        }, "max-black-screenshot").start()
-    }
-
     private fun analyzeBitmap(bitmap: Bitmap, windowRect: Rect, expectedPackage: String) {
         val bounds = Rect(windowRect.left.coerceAtLeast(0), windowRect.top.coerceAtLeast(0),
             windowRect.right.coerceAtMost(bitmap.width), windowRect.bottom.coerceAtMost(bitmap.height))
@@ -203,7 +156,7 @@ internal class MaxBlackContentDetector(
             }
         }
         val ratio = blackPixels.toFloat() / total
-        Log.d(TAG, "SCREENSHOT_OK source=black-content-android10 bitmap=${bitmap.width}x${bitmap.height} window=$bounds sampled=${columns}x${rows} blackRatio=${String.format(Locale.US, "%.3f", ratio)}")
+        Log.d(TAG, "SCREENSHOT_OK source=black-content-android12plus bitmap=${bitmap.width}x${bitmap.height} window=$bounds sampled=${columns}x${rows} blackRatio=${String.format(Locale.US, "%.3f", ratio)}")
         val now = SystemClock.elapsedRealtime()
         if (ratio >= BLACK_RATIO_THRESHOLD) {
             if (blackSince == 0L) blackSince = now
