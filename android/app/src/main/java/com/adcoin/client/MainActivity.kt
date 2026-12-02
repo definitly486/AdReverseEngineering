@@ -745,8 +745,11 @@ private fun AdCoinApp(
 
             val firstAdRequestedByAutomation =
                 state.infiniteMode && state.autoShowNext && !state.hasPlaybackStarted
+            val autoShowRequested =
+                state.autoShowNext &&
+                (state.hasPlaybackStarted || firstAdRequestedByAutomation)
             val watchButtonAvailable =
-                (state.hasPlaybackStarted || firstAdRequestedByAutomation) &&
+                autoShowRequested &&
                 state.tokenPresent &&
                 !state.checkingReward &&
                 isActivityResumed &&
@@ -754,9 +757,10 @@ private fun AdCoinApp(
                 activeController.isReady() &&
                 !activeController.isShowing()
 
-            if (!state.hasPlaybackStarted && !firstAdRequestedByAutomation) {
-                // Обычный запуск ждёт ручного первого ролика; ADB-автозапуск
-                // разрешает первый показ только после явного startInfiniteMode().
+            if (!autoShowRequested) {
+                // Не запускаем MAX повторно только потому, что предыдущая
+                // Activity была закрыта извне. Следующий показ разрешён лишь
+                // явным autoShowNext после подтверждения награды и закрытия рекламы.
             } else if (watchButtonAvailable) {
                 if (activeController!!.isShowing()) {
                     if (state.autoShowNext) vm.consumeAutoShowRequest()
