@@ -146,7 +146,6 @@ internal class MaxBlackContentDetector(
                         Log.w(TAG, "MAX black-content screenshot unavailable: code=$errorCode")
                     }
                 }
-            }
             if (Build.VERSION.SDK_INT >= 34 && windowId != null) {
                 service.takeScreenshotOfWindow(windowId, screenshotExecutor, screenshotCallback)
             } else {
@@ -168,7 +167,7 @@ internal class MaxBlackContentDetector(
             Log.w(TAG, "Android 10 black-content scan unavailable: Shizuku permission missing")
             return
         }
-        if (!beginScreenshot()) return
+        val screenshotRequestId = beginScreenshot() ?: return
         Thread({
             var transferred = false
             try {
