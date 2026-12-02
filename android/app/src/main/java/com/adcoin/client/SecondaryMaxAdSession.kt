@@ -8,7 +8,7 @@ import com.applovin.mediation.MaxReward
  * Owns the secondary rewarded placement only.
  *
  * State transitions:
- * IDLE/FAILED -> LOADING -> READY -> SHOWING -> LOADING.
+ * IDLE -> LOADING -> READY -> SHOWING -> LOADING.
  * The primary rewarded controller is deliberately not referenced here.
  */
 class SecondaryMaxAdSession(
@@ -38,8 +38,8 @@ class SecondaryMaxAdSession(
         },
         onAdHidden = {
             launchRequested = false
-            // MAX may already have another cached placement after dismissal.
-            setState(if (controller.isReady()) State.READY else State.LOADING)
+            // MaxRewardedController starts loading the next placement immediately.
+            setState(State.LOADING)
         },
         onAdDisplayed = {
             balanceBefore = balanceProvider()
@@ -62,7 +62,7 @@ class SecondaryMaxAdSession(
                 Log.i(TAG, "Secondary ad is already showing; ignoring duplicate tap")
             }
             State.READY -> show()
-            State.IDLE, State.LOADING, State.FAILED -> {
+            State.IDLE, State.LOADING -> {
                 launchRequested = true
                 setState(State.LOADING)
                 controller.load()
