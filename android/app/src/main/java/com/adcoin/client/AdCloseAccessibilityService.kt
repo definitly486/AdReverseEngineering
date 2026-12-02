@@ -295,10 +295,6 @@ class AdCloseAccessibilityService : AccessibilityService() {
      * to each MAX window's screen bounds, so the window may be anywhere.
      */
     private fun scanForGraphicCloseX(roots: List<AccessibilityNodeInfo>) {
-        if (roots.isEmpty()) {
-            Log.d(TAG, "SCREENSHOT_SKIP source=visual-x reason=no_accessibility_roots")
-            return
-        }
         if (!beginSharedScreenshot("visual-x")) return
         runCatching {
             takeScreenshot(
@@ -321,9 +317,16 @@ class AdCloseAccessibilityService : AccessibilityService() {
                                 }
                             try {
                                 Log.d(TAG, "SCREENSHOT_OK source=visual-x bitmap=" + bitmap.width + "x" + bitmap.height + " roots=" + roots.size)
+                                val scanRects = roots.map { Rect().also(it::getBoundsInScreen) }
+                                    .filterNot { it.isEmpty }
+                                    .ifEmpty {
+                                        // Fullscreen MAX Activities can temporarily expose no
+                                        // accessibility root. Fall back to the captured display.
+                                        listOf(Rect(0, 0, bitmap.width, bitmap.height))
+                                    }
+                                Log.d(TAG, "VISUAL_X_SCAN_BOUNDS roots=${roots.size} rects=$scanRects")
                                 var scannedWindows = 0
-                                for (root in roots) {
-                                    val windowRect = Rect().also(root::getBoundsInScreen)
+                                for (windowRect in scanRects) {
                                     scannedWindows++
                                     val center = findGraphicX(bitmap, windowRect)
                                     if (center == null) {
@@ -365,10 +368,6 @@ class AdCloseAccessibilityService : AccessibilityService() {
      * The same image matcher and coordinate tap path are shared with Android 11+.
      */
     private fun scanForGraphicCloseXAndroid10(roots: List<AccessibilityNodeInfo>) {
-        if (roots.isEmpty()) {
-            Log.d(TAG, "SCREENSHOT_SKIP source=visual-x-android10 reason=no_accessibility_roots")
-            return
-        }
         if (!Shizuku.pingBinder() ||
             Shizuku.checkSelfPermission() != PackageManager.PERMISSION_GRANTED
         ) {
@@ -378,7 +377,12 @@ class AdCloseAccessibilityService : AccessibilityService() {
         if (!beginSharedScreenshot("visual-x-android10")) return
 
         // Copy window bounds before leaving the service callback thread.
-        val windowRects = roots.map { Rect().also(it::getBoundsInScreen) }.filterNot { it.isEmpty }
+        val windowRects = roots.map { Rect().also(it::getBoundsInScreen) }
+            .filterNot { it.isEmpty }
+            .ifEmpty {
+                val metrics = resources.displayMetrics
+                listOf(Rect(0, 0, metrics.widthPixels, metrics.heightPixels))
+            }
         Thread({
             var bitmap: Bitmap? = null
             try {
@@ -443,7 +447,14 @@ class AdCloseAccessibilityService : AccessibilityService() {
         // but scan almost the entire remaining height.
         val startX = left + (width * 0.55f).toInt()
         val endX = right - maxRadius - 2
-        val startY = maxOf(top + maxRadius + 2, top + (height * 0.16f).toInt())
+        val isFullscreen = left <= 2 && top <= 2 &&
+            right >= bitmap.width - 2 && bottom >= bitmap.height - 2
+        // Fullscreen ads have no Freeform title bar, so include the top edge.
+        val startY = if (isFullscreen) {
+            top + maxRadius + 2
+        } else {
+            maxOf(top + maxRadius + 2, top + (height * 0.16f).toInt())
+        }
         val endY = bottom - maxRadius - 2
         if (endX <= startX || endY <= startY) return null
 
