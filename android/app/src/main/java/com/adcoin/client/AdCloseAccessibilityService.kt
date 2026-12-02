@@ -325,47 +325,60 @@ class AdCloseAccessibilityService : AccessibilityService() {
                 object : TakeScreenshotCallback {
                     override fun onSuccess(result: ScreenshotResult) {
                         val buffer = result.hardwareBuffer
-                        try {
-                            val hardwareBitmap = Bitmap.wrapHardwareBuffer(buffer, result.colorSpace)
-                                ?: run {
-                                    Log.w(TAG, "SCREENSHOT_BITMAP_UNAVAILABLE source=visual-x")
-                                    return
-                                }
-                            val bitmap = hardwareBitmap.copy(Bitmap.Config.ARGB_8888, false)
-                                ?: run {
-                                    hardwareBitmap.recycle()
-                                    Log.w(TAG, "visual X screenshot could not create software bitmap")
-                                    return
-                                }
-                            try {
-                                Log.d(TAG, "SCREENSHOT_OK source=visual-x bitmap=" + bitmap.width + "x" + bitmap.height + " windows=" + windowRects.size)
-                                var scannedWindows = 0
-                                for (windowRect in windowRects) {
-                                    scannedWindows++
-                                    val center = findGraphicX(bitmap, windowRect)
-                                    if (center == null) {
-                                        Log.d(TAG, "VISUAL_X_NOT_FOUND window=$windowRect bitmap=" + bitmap.width + "x" + bitmap.height)
-                                        continue
-                                    }
-                                    Log.i(TAG, "VISUAL_X_FOUND center=$center window=$windowRect")
-                                    mainHandler.post {
-                                        dispatchTap(center.first.toFloat(), center.second.toFloat())
-                                    }
-                                    return
-                                }
-                                Log.d(TAG, "VISUAL_X_SCAN_COMPLETE result=not_found scannedWindows=$scannedWindows")
-                            } finally {
-                                bitmap.recycle()
-                                hardwareBitmap.recycle()
-                            }
-                        } finally {
-                            // A buffer-close failure must never permanently block
-                            // both screenshot paths.
+                        var screenshotReleased = false
+                        fun releaseScreenshot() {
+                            if (screenshotReleased) return
+                            screenshotReleased = true
                             try {
                                 buffer.close()
                             } finally {
                                 endSharedScreenshot()
                             }
+                        }
+
+                        var hardwareBitmap: Bitmap? = null
+                        var bitmap: Bitmap? = null
+                        try {
+                            hardwareBitmap = Bitmap.wrapHardwareBuffer(buffer, result.colorSpace)
+                            if (hardwareBitmap == null) {
+                                Log.w(TAG, "SCREENSHOT_BITMAP_UNAVAILABLE source=visual-x")
+                                return
+                            }
+                            bitmap = hardwareBitmap.copy(Bitmap.Config.ARGB_8888, false)
+                            if (bitmap == null) {
+                                Log.w(TAG, "visual X screenshot could not create software bitmap")
+                                return
+                            }
+
+                            // Release the global screenshot gate immediately after copying
+                            // the frame. Pixel analysis can be expensive and must never
+                            // block MAX black-content detection from taking its next frame.
+                            releaseScreenshot()
+
+                            Log.d(TAG, "SCREENSHOT_OK source=visual-x bitmap=" + bitmap.width + "x" + bitmap.height + " windows=" + windowRects.size)
+                            var scannedWindows = 0
+                            for (windowRect in windowRects) {
+                                scannedWindows++
+                                val center = findGraphicX(bitmap, windowRect)
+                                if (center == null) {
+                                    Log.d(TAG, "VISUAL_X_NOT_FOUND window=$windowRect bitmap=" + bitmap.width + "x" + bitmap.height)
+                                    continue
+                                }
+                                Log.i(TAG, "VISUAL_X_FOUND center=$center window=$windowRect")
+                                mainHandler.post {
+                                    dispatchTap(center.first.toFloat(), center.second.toFloat())
+                                }
+                                break
+                            }
+                            Log.d(TAG, "VISUAL_X_SCAN_COMPLETE scannedWindows=$scannedWindows")
+                        } catch (error: Throwable) {
+                            Log.e(TAG, "VISUAL_X_CALLBACK_FAILED", error)
+                        } finally {
+                            bitmap?.recycle()
+                            hardwareBitmap?.recycle()
+                            // Covers every early return and exception before the
+                            // normal release point above.
+                            releaseScreenshot()
                         }
                     }
 
