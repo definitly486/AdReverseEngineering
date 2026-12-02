@@ -5,6 +5,7 @@ import android.app.Application
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.os.PowerManager
 import android.os.SystemClock
 import android.util.Log
 import android.view.WindowManager
@@ -22,6 +23,7 @@ class AdAutoCloser(
     @Volatile private var adActivity: Activity? = null
     private var tick: Runnable? = null
     @Volatile private var adPackageName: String? = null
+    @Volatile private var displayWakeLock: PowerManager.WakeLock? = null
 
     private val prefs get() = app.getSharedPreferences(PREFS, 0)
 
@@ -37,6 +39,7 @@ class AdAutoCloser(
                         prefs.edit().putString(KEY_AD_PACKAGE, adPackageName).apply()
                     }
                     setAdScreenOn(a, true)
+                    acquireDisplayWakeLock()
                     Log.i(TAG, "ad Activity observed: ${a.javaClass.name} package=${a.packageName}; keep-screen-on enabled")
                     // Track the ad Activity only. Do not close a normal,
                     // actively playing ad; the black-content detector owns
@@ -56,6 +59,7 @@ class AdAutoCloser(
         override fun onActivityDestroyed(a: Activity) {
             if (a === adActivity) {
                 setAdScreenOn(a, false)
+                releaseDisplayWakeLock()
                 adActivity = null
             }
         }
@@ -85,6 +89,41 @@ class AdAutoCloser(
         }
     }
 
+    /**
+     * Keep the physical display awake while MAX is playing an ad.
+     * The Activity flag handles normal window policy; this display wake lock
+     * is a fallback for Freeform/OEM window-manager behavior.
+     */
+    @Suppress("DEPRECATION")
+    private fun acquireDisplayWakeLock() {
+        val current = displayWakeLock
+        if (current?.isHeld == true) return
+        runCatching {
+            val powerManager = app.getSystemService(PowerManager::class.java)
+            val wakeLock = powerManager.newWakeLock(
+                PowerManager.SCREEN_BRIGHT_WAKE_LOCK or PowerManager.ACQUIRE_CAUSES_WAKEUP,
+                "${app.packageName}:MAXAdDisplay"
+            )
+            wakeLock.setReferenceCounted(false)
+            wakeLock.acquire()
+            displayWakeLock = wakeLock
+            Log.i(TAG, "MAX display wake lock acquired")
+        }.onFailure {
+            Log.e(TAG, "Could not acquire MAX display wake lock", it)
+        }
+    }
+
+    private fun releaseDisplayWakeLock() {
+        displayWakeLock?.let { wakeLock ->
+            runCatching {
+                if (wakeLock.isHeld) wakeLock.release()
+            }.onFailure {
+                Log.w(TAG, "Could not release MAX display wake lock", it)
+            }
+        }
+        displayWakeLock = null
+    }
+
     /** Start observing the MAX window; closing is triggered only by black-content detection. */
     fun startWatchingForClose(timeoutMs: Long = 180_000) {
         stop()
@@ -101,6 +140,7 @@ class AdAutoCloser(
         adActivity?.let { activity ->
             if (adPackageName == null || activity.packageName == adPackageName) {
                 setAdScreenOn(activity, true)
+                acquireDisplayWakeLock()
                 Log.i(TAG, "keep-screen-on enabled for active MAX ad package=${activity.packageName}")
             }
         }
@@ -157,6 +197,7 @@ class AdAutoCloser(
         tick?.let(main::removeCallbacks)
         tick = null
         adActivity?.let { setAdScreenOn(it, false) }
+        releaseDisplayWakeLock()
         prefs.edit()
             .putBoolean(KEY_ACTIVE, false)
             .remove(KEY_AD_PACKAGE)
