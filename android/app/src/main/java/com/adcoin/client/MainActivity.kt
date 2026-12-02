@@ -8,7 +8,6 @@ import android.provider.Settings
 import android.content.res.Configuration
 import android.os.Build
 import android.os.Bundle
-import android.content.pm.PackageManager
 import android.widget.Toast
 import android.util.Log
 import android.util.Rational
