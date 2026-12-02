@@ -144,8 +144,16 @@ class MainActivity : ComponentActivity() {
                 },
 
                 onAdDisplayed = {
-                    Log.i(TAG, "Реклама показана")
-                    runOnUiThread { adCoinViewModel?.onMaxAdDisplayed() }
+                    Log.i(TAG, "Реклама показана; перемещаем задачу AdReverse назад, чтобы MAX был виден")
+                    runOnUiThread {
+                        // MAX fullscreen Activities use a separate task affinity.
+                        // Move only the AdReverse task behind the ad after MAX confirms
+                        // that the ad is displayed. Android will resume this task again
+                        // when the fullscreen ad Activity finishes.
+                        val movedToBack = moveTaskToBack(true)
+                        Log.i(TAG, "AD_WINDOW_ORDER moveTaskToBack=$movedToBack")
+                        adCoinViewModel?.onMaxAdDisplayed()
+                    }
                 },
 
                 autoCloser = closer
