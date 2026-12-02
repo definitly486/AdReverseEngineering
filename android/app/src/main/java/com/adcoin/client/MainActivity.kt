@@ -276,10 +276,6 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun requestEnableAccessibilityViaRoot() {
-        if (!RootShell.isAvailable()) {
-            showToast("Не предоставлен root-доступ Magisk для AdReverse")
-            return
-        }
         enableAccessibilityViaRoot()
     }
 
@@ -388,7 +384,6 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun requestFreeformLaunch() {
-        if (!RootShell.isAvailable()) { showToast("Нужен root-доступ Magisk"); return }
         launchInFreeform()
     }
 
