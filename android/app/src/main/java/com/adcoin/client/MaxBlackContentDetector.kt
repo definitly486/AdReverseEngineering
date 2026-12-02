@@ -44,6 +44,8 @@ internal class MaxBlackContentDetector(
                 return
             }
 
+        // A valid MAX root returned; stop the temporary-absence grace timer.
+        missingRootSince = 0L
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
             scanWithShizukuScreenshot(windowRect, expectedPackage)
             return
