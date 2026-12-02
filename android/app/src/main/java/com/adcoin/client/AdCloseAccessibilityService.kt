@@ -479,7 +479,6 @@ class AdCloseAccessibilityService : AccessibilityService() {
                         Log.w(TAG, "SCREENSHOT_FAILED source=visual-x code=$errorCode")
                     }
                 }
-            }
             if (Build.VERSION.SDK_INT >= 34 && targetWindowId != null) {
                 takeScreenshotOfWindow(targetWindowId, screenshotExecutor, screenshotCallback)
             } else {
