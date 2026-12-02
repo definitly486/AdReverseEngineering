@@ -26,11 +26,13 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.lifecycle.lifecycleScope
 import com.applovin.sdk.AppLovinSdk
 import com.applovin.sdk.AppLovinSdkInitializationConfiguration
 import rikka.shizuku.Shizuku
 import java.io.File
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 private const val TAG = "AdCoin"
 private const val EXTRA_FREEFORM_RELAUNCH = "freeform_relaunch"
@@ -57,6 +59,7 @@ class MainActivity : ComponentActivity() {
 
     private var adCoinViewModel: AdCoinViewModel? = null
     private var autoFreeformLaunchAttempted = false
+    private var configuredMaxUserId: String? = null
 
     private val shizukuPermissionListener =
         Shizuku.OnRequestPermissionResultListener { requestCode, grantResult ->
@@ -112,6 +115,22 @@ class MainActivity : ComponentActivity() {
                 },
                 vm = vm
             )
+        }
+
+        lifecycleScope.launch {
+            val vm = adCoinViewModel ?: return@launch
+            vm.state.collect { current ->
+                val userId = current.userId
+                if (!userId.isNullOrBlank() && userId != configuredMaxUserId) {
+                    runCatching {
+                        AppLovinSdk.getInstance(this@MainActivity).settings.userIdentifier = userId
+                        configuredMaxUserId = userId
+                        Log.i(TAG, "AppLovin userIdentifier updated after AdCoin login")
+                    }.onFailure {
+                        Log.e(TAG, "Не удалось обновить AppLovin userIdentifier после входа", it)
+                    }
+                }
+            }
         }
 
         handleAdbIntent(intent)
