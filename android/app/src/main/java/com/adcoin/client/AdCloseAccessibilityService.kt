@@ -13,6 +13,7 @@ import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
 import java.util.concurrent.Executor
+import java.util.concurrent.Executors
 import android.util.Log
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
@@ -36,6 +37,9 @@ class AdCloseAccessibilityService : AccessibilityService() {
     private var lastBlackScanAt = 0L
     private var lastScreenshotRequestAt = 0L
     private var screenshotInFlight = false
+    private val screenshotExecutor = Executors.newSingleThreadExecutor { runnable ->
+        Thread(runnable, "adcoin-visual-scan").apply { isDaemon = true }
+    }
     private val blackContentDetector by lazy {
         MaxBlackContentDetector(this, mainHandler, { beginSharedScreenshot("black-content") }, ::endSharedScreenshot) { expectedPackage ->
         val prefs = getSharedPreferences(AdAutoCloser.PREFS, MODE_PRIVATE)
@@ -62,9 +66,14 @@ class AdCloseAccessibilityService : AccessibilityService() {
             Log.d(TAG, "SCREENSHOT_SKIP source=$source reason=in_flight")
             return false
         }
+        val minInterval = when {
+            Build.VERSION.SDK_INT <= Build.VERSION_CODES.Q -> ANDROID_10_SCREENSHOT_INTERVAL_MS
+            Build.VERSION.SDK_INT <= Build.VERSION_CODES.S_V2 -> ANDROID_11_12_SCREENSHOT_INTERVAL_MS
+            else -> SCREENSHOT_MIN_INTERVAL_MS
+        }
         val elapsed = now - lastScreenshotRequestAt
-        if (elapsed < SCREENSHOT_MIN_INTERVAL_MS) {
-            Log.d(TAG, "SCREENSHOT_SKIP source=$source reason=rate_limited elapsedMs=$elapsed minIntervalMs=$SCREENSHOT_MIN_INTERVAL_MS")
+        if (elapsed < minInterval) {
+            Log.d(TAG, "SCREENSHOT_SKIP source=${source} reason=rate_limited elapsedMs=${elapsed} minIntervalMs=${minInterval} sdk=${Build.VERSION.SDK_INT}")
             return false
         }
         screenshotInFlight = true
@@ -75,6 +84,11 @@ class AdCloseAccessibilityService : AccessibilityService() {
 
     private fun endSharedScreenshot() {
         screenshotInFlight = false
+    }
+
+    override fun onDestroy() {
+        screenshotExecutor.shutdownNow()
+        super.onDestroy()
     }
 
     /**
@@ -299,11 +313,24 @@ class AdCloseAccessibilityService : AccessibilityService() {
             Log.d(TAG, "SCREENSHOT_SKIP source=visual-x reason=no_accessibility_roots")
             return
         }
+        // Snapshot bounds on the service thread; AccessibilityNodeInfo must not
+        // be traversed from the screenshot worker.
+        val windowRects = roots.map { Rect().also(it::getBoundsInScreen) }.filterNot { it.isEmpty }
+        if (windowRects.isEmpty()) {
+            Log.d(TAG, "SCREENSHOT_SKIP source=visual-x reason=empty_window_bounds")
+            return
+        }
         if (!beginSharedScreenshot("visual-x")) return
         runCatching {
             takeScreenshot(
                 android.view.Display.DEFAULT_DISPLAY,
-                Executor { command -> mainHandler.post(command) },
+                Executor { command ->
+                    if (Build.VERSION.SDK_INT <= Build.VERSION_CODES.S_V2) {
+                        screenshotExecutor.execute(command)
+                    } else {
+                        mainHandler.post(command)
+                    }
+                },
                 object : TakeScreenshotCallback {
                     override fun onSuccess(result: ScreenshotResult) {
                         val buffer = result.hardwareBuffer
@@ -320,10 +347,9 @@ class AdCloseAccessibilityService : AccessibilityService() {
                                     return
                                 }
                             try {
-                                Log.d(TAG, "SCREENSHOT_OK source=visual-x bitmap=" + bitmap.width + "x" + bitmap.height + " roots=" + roots.size)
+                                Log.d(TAG, "SCREENSHOT_OK source=visual-x bitmap=" + bitmap.width + "x" + bitmap.height + " windows=" + windowRects.size)
                                 var scannedWindows = 0
-                                for (root in roots) {
-                                    val windowRect = Rect().also(root::getBoundsInScreen)
+                                for (windowRect in windowRects) {
                                     scannedWindows++
                                     val center = findGraphicX(bitmap, windowRect)
                                     if (center == null) {
@@ -331,7 +357,9 @@ class AdCloseAccessibilityService : AccessibilityService() {
                                         continue
                                     }
                                     Log.i(TAG, "VISUAL_X_FOUND center=$center window=$windowRect")
-                                    dispatchTap(center.first.toFloat(), center.second.toFloat())
+                                    mainHandler.post {
+                                        dispatchTap(center.first.toFloat(), center.second.toFloat())
+                                    }
                                     return
                                 }
                                 Log.d(TAG, "VISUAL_X_SCAN_COMPLETE result=not_found scannedWindows=$scannedWindows")
@@ -862,6 +890,10 @@ class AdCloseAccessibilityService : AccessibilityService() {
         private const val TREE_DUMP_INTERVAL_MS = 2000L
         private const val VISUAL_SCAN_INTERVAL_MS = 1200L
         private const val BLACK_SCAN_INTERVAL_MS = 2000L
+        // API 29 uses Shizuku screencap; API 30-32 use takeScreenshot().
+        // The old 10s throttle let black-content scans starve visual-X scans.
+        private const val ANDROID_10_SCREENSHOT_INTERVAL_MS = 250L
+        private const val ANDROID_11_12_SCREENSHOT_INTERVAL_MS = 1200L
         private const val SCREENSHOT_MIN_INTERVAL_MS = 10_000L
         private const val CHOOSER_DISMISS_COOLDOWN_MS = 1200L
         private const val MAX_DIAGNOSTIC_NODES = 80
