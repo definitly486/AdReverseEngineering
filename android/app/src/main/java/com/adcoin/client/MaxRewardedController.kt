@@ -69,6 +69,11 @@ class MaxRewardedController(
     }
 
     init {
+        Log.i(
+            "AdCoin.MaxRewarded",
+            "Controller created: controllerIdentity=${System.identityHashCode(this)} " +
+                "rewardedAdIdentity=${System.identityHashCode(rewardedAd)} adUnitId=$adUnitId"
+        )
         rewardedAd.setListener(this)
         rewardedAd.loadAd()
     }
