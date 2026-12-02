@@ -223,10 +223,10 @@ class MainActivity : ComponentActivity() {
                     runOnUiThread { adCoinViewModel?.onMaxAdHidden() }
                 },
 
-                onAdDisplayed = {
-                    Log.i(TAG, "Реклама показана")
+                onAdDisplayed = { moveToFreeform ->
+                    Log.i(TAG, "Реклама показана; freeform=$moveToFreeform")
                     runOnUiThread { adCoinViewModel?.onMaxAdDisplayed() }
-                    moveMaxAdToSeparateFreeform()
+                    if (moveToFreeform) moveMaxAdToSeparateFreeform()
                 },
 
                 autoCloser = closer
@@ -765,7 +765,8 @@ private fun AdCoinApp(
                     )
                     // Не переводим MainActivity в PiP перед показом рекламы:
                     // PiP перекрывает рекламное Activity и перехватывает касания.
-                    val shown = activeController.show()
+                    // Автоматический просмотр сохраняет прежний режим Freeform.
+                    val shown = activeController.show(moveToFreeform = true)
                     if (shown) {
                         if (state.autoShowNext) vm.consumeAutoShowRequest()
                     } else {
@@ -868,10 +869,10 @@ private fun DashboardScreen(
 
                 // Не открываем PiP поверх рекламного Activity MAX:
                 // иначе касания по перекрытой области не попадут в рекламу.
-                val shown = activeController.show()
+                val shown = activeController.show(moveToFreeform = true)
 
                 if (shown) {
-                    Log.i(TAG, "WATCH_AD_BUTTON_ACCEPTED: showAd() requested")
+                    Log.i(TAG, "WATCH_AD_BUTTON_ACCEPTED: mode=FREEFORM showAd() requested")
                 } else {
                     Log.w(TAG, "WATCH_AD_BUTTON_FAILED: showAd() rejected after tap")
                 }
@@ -887,6 +888,33 @@ private fun DashboardScreen(
                     "Смотреть рекламу"
                 }
             )
+        }
+
+        Spacer(modifier = Modifier.height(8.dp))
+
+        OutlinedButton(
+            onClick = {
+                val activeController = controller ?: run {
+                    Log.w(TAG, "WATCH_AD_FULLSCREEN_BLOCKED: reason=CONTROLLER_NOT_INITIALIZED")
+                    return@OutlinedButton
+                }
+                val blockReason = activeController.showBlockReason(state.checkingReward)
+                if (blockReason != null) {
+                    Log.w(TAG, "WATCH_AD_FULLSCREEN_BLOCKED: reason=$blockReason")
+                    return@OutlinedButton
+                }
+                Log.i(TAG, "WATCH_AD_FULLSCREEN_TAP")
+                val shown = activeController.show(moveToFreeform = false)
+                if (shown) {
+                    Log.i(TAG, "WATCH_AD_FULLSCREEN_ACCEPTED: showAd() requested")
+                } else {
+                    Log.w(TAG, "WATCH_AD_FULLSCREEN_FAILED: showAd() rejected")
+                }
+            },
+            enabled = isActivityResumed,
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Text("Смотреть рекламу на весь экран")
         }
 
         Spacer(modifier = Modifier.height(8.dp))
