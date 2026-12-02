@@ -270,7 +270,7 @@ class MainActivity : ComponentActivity() {
             try {
 val command = """
                     settings put global enable_freeform_support 1
-                    settings put global force_resizable_activities 1
+                    settings put global force_resizable_activities 0
                     SIZE=$(wm size | tail -n 1 | sed 's/.*: //')
                     WIDTH=${'$'}{SIZE%x*}
                     RIGHT=${'$'}((WIDTH / 2))
@@ -320,7 +320,7 @@ val command = """
             try {
 val command = """
                     settings put global enable_freeform_support 1
-                    settings put global force_resizable_activities 1
+                    settings put global force_resizable_activities 0
                     am start --windowingMode 5 -f 0x10000000 -n com.pavloffmedev.dcn/com.adcoin.client.LogcatActivity
                 """.trimIndent()
                 val process = RootShell.start(command)
@@ -345,7 +345,7 @@ val command = """
             try {
 val command = """
                     settings put global enable_freeform_support 1
-                    settings put global force_resizable_activities 1
+                    settings put global force_resizable_activities 0
                     SIZE=${'$'}(wm size | tail -n 1 | sed 's/.*: //')
                     WIDTH=${'$'}{SIZE%x*}
                     LEFT=${'$'}((WIDTH - 400))
@@ -393,7 +393,7 @@ val command = """
             try {
 val command = """
                     settings put global enable_freeform_support 1
-                    settings put global force_resizable_activities 1
+                    settings put global force_resizable_activities 0
                     am start --windowingMode 5 --activity-reorder-to-front --ez freeform_relaunch true -n com.pavloffmedev.dcn/com.adcoin.client.MainActivity
                     sleep 1
                     SIZE=${'$'}(wm size | tail -n 1 | sed 's/.*: //')
