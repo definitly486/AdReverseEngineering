@@ -826,11 +826,8 @@ private fun DashboardScreen(
             onClick = {
                 Log.i(
                     TAG,
-                    "WATCH_AD_BUTTON_TAP: activityResumed=" + isActivityResumed +
-                        " controllerAvailable=" + (controller != null) +
-                        " maxReady=" + (controller?.isReady() == true) +
-                        " adShowing=" + (controller?.isShowing() == true) +
-                        " checkingReward=" + state.checkingReward
+                    "WATCH_AD_BUTTON_TAP activityResumed=$isActivityResumed " +
+                        "controllerAvailable=${controller != null} checkingReward=${state.checkingReward}"
                 )
 
                 val activeController = controller ?: run {
