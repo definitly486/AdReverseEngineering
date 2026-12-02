@@ -483,9 +483,9 @@ class AdCloseAccessibilityService : AccessibilityService() {
     }
 
     /**
-     * Finds the strongest two-diagonal X candidate in the upper-right part
-     * of the MAX content window. It deliberately scans all candidates instead
-     * of tapping the first bright pattern (which can be part of the creative).
+     * Finds a two-diagonal close X on the right side of the MAX window.
+     * The vertical search deliberately includes lower content because MAX
+     * creatives can place one or more X glyphs below the title bar.
      */
     private fun findGraphicX(bitmap: Bitmap, window: Rect): Pair<Int, Int>? {
         val left = window.left.coerceAtLeast(0)
@@ -500,11 +500,13 @@ class AdCloseAccessibilityService : AccessibilityService() {
         val maxRadius = (minOf(width, height) * 0.12f).toInt().coerceAtMost(34)
         if (maxRadius < minRadius) return null
 
-        // Search only the upper-right portion of this window, not the display.
-        val startX = left + (width * 0.55f).toInt()
-        val endX = right - maxRadius - 2
-        val startY = top + maxRadius + 2
-        val endY = top + (height * 0.40f).toInt()
+        // MAX may place its graphic close controls well below the Freeform
+        // title bar (some creatives show two vertically stacked X glyphs).
+        // Search the right side through most of the content, not just the top 40%.
+        val startX = left + (width * 0.42f).toInt()
+        val endX = right - maxRadius - 3
+        val startY = top + (height * 0.08f).toInt() + maxRadius + 2
+        val endY = top + (height * 0.88f).toInt()
         if (endX <= startX || endY <= startY) return null
 
         var bestPoint: Pair<Int, Int>? = null
