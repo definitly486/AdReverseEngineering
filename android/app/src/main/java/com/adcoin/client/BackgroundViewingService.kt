@@ -67,20 +67,24 @@ class BackgroundViewingService : Service() {
         Log.i(TAG, "background session service stopped")
     }
 
-    /**
-     * Keep CPU work alive in either mode.
-     *
-     * DIM additionally holds the display in Android's dimmed-on state. This is
-     * deliberately separate from the Activity window flag: it protects the
-     * display during long-running Freeform/MAX sessions even if Android
-     * temporarily stops treating one of those windows as resumed.
-     *
-     * SCREEN_OFF keeps only the CPU wake lock and lets the display turn off.
-     */
+    /** Keep CPU work alive without changing display brightness or power state. */
     private fun acquireCpuWakeLock() {
         releaseModeWakeLock()
 
         val powerManager = getSystemService(PowerManager::class.java)
+        val cpuWakeLock = powerManager.newWakeLock(
+            PowerManager.PARTIAL_WAKE_LOCK,
+            "${packageName}:FreeformSession"
+        )
+        try {
+            cpuWakeLock.setReferenceCounted(false)
+            cpuWakeLock.acquire()
+            modeWakeLock = cpuWakeLock
+            Log.i(TAG, "CPU wake lock acquired; display power and brightness unchanged")
+        } catch (error: Exception) {
+            Log.e(TAG, "Could not acquire CPU wake lock", error)
+            runCatching { if (cpuWakeLock.isHeld) cpuWakeLock.release() }
+        }
     }
 
     private fun releaseModeWakeLock() {
