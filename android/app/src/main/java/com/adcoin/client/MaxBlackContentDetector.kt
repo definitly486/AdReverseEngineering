@@ -43,7 +43,6 @@ internal class MaxBlackContentDetector(
             Log.d(TAG, "SCREENSHOT_SKIP source=black-content reason=no_matching_visible_root package=" + expectedPackage + " roots=" + roots.size + " matching=" + matchingRoots.size)
             return
         }
-        val root = selected.first
         val windowRect = selected.second
         Log.d(TAG, "BLACK_SCAN_TARGET package=" + expectedPackage + " roots=" + matchingRoots.size + " selectedBounds=" + windowRect)
         if (!beginScreenshot()) return
@@ -170,7 +169,7 @@ internal class MaxBlackContentDetector(
         const val KEY_DETECTED_AT = "black_screen_detected_at"
         private const val TAG = "AdCoin.MaxBlack"
         private const val SAMPLE_SIZE = 48
-        private const val CHANNEL_THRESHOLD = 32
+        private const val CHANNEL_THRESHOLD = 64
         private const val BLACK_RATIO_THRESHOLD = 0.60f
         // Require sustained black content, not a single transition frame.
         // If screenshots stop arriving, the next frame starts a fresh confirmation period.
