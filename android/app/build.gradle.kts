@@ -44,7 +44,7 @@ android {
 
     flavorDimensions += "installation"
     productFlavors {
-        create("main") {
+        create("primary") {
             dimension = "installation"
         }
         create("second") {
