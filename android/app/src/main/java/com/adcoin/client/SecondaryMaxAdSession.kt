@@ -19,7 +19,7 @@ class SecondaryMaxAdSession(
     private val onRewardGranted: (MaxReward, Double?) -> Unit,
     private val onAdDisplayed: () -> Unit
 ) {
-    enum class State { IDLE, LOADING, READY, SHOWING, FAILED }
+    enum class State { IDLE, LOADING, READY, SHOWING }
 
     private var state = State.IDLE
     private var launchRequested = false
@@ -38,8 +38,8 @@ class SecondaryMaxAdSession(
         },
         onAdHidden = {
             launchRequested = false
-            // MaxRewardedController immediately requests the next placement.
-            setState(State.LOADING)
+            // MAX may already have another cached placement after dismissal.
+            setState(if (controller.isReady()) State.READY else State.LOADING)
         },
         onAdDisplayed = {
             balanceBefore = balanceProvider()
