@@ -57,6 +57,47 @@ class AdCloseAccessibilityService : AccessibilityService() {
         Log.w(TAG, "MAX black content confirmed; closing only MAX task (fullscreen or Freeform) package=$expectedPackage success=$closed")
     } }
     private val mainHandler = Handler(Looper.getMainLooper())
+    private var blackScanScheduled = false
+
+    // Accessibility events are not guaranteed to arrive while a fullscreen
+    // MAX creative is displaying a static/black frame. Poll the visible MAX
+    // window independently so the 3-second confirmation uses real samples.
+    private val blackScanRunnable = object : Runnable {
+        override fun run() {
+            val prefs = getSharedPreferences(AdAutoCloser.PREFS, MODE_PRIVATE)
+            if (!prefs.getBoolean(AdAutoCloser.KEY_ACTIVE, false)) {
+                blackScanScheduled = false
+                blackContentDetector.reset("ad_watch_stopped")
+                return
+            }
+
+            val expectedPackage = prefs.getString(AdAutoCloser.KEY_AD_PACKAGE, null)
+            if (!expectedPackage.isNullOrBlank()) {
+                val scanRoots = ArrayList<AccessibilityNodeInfo>()
+                rootInActiveWindow?.let { root ->
+                    if (root.packageName?.toString() == expectedPackage) scanRoots.add(root)
+                }
+                runCatching {
+                    windows.forEach { window ->
+                        val candidate = window.root
+                        if (candidate != null && candidate.packageName?.toString() == expectedPackage) {
+                            scanRoots.add(candidate)
+                        }
+                    }
+                }.onFailure { Log.w(TAG, "cannot enumerate MAX windows for black scan", it) }
+                blackContentDetector.scan(scanRoots, expectedPackage)
+            }
+
+            mainHandler.postDelayed(this, BLACK_SCAN_INTERVAL_MS)
+        }
+    }
+
+    private fun ensureBlackScanScheduled() {
+        if (blackScanScheduled) return
+        blackScanScheduled = true
+        mainHandler.post(blackScanRunnable)
+        Log.d(TAG, "BLACK_SCAN_POLLING_STARTED intervalMs=$BLACK_SCAN_INTERVAL_MS")
+    }
 
     // Serialize both screenshot paths; Android rate-limits takeScreenshot().
     private fun beginSharedScreenshot(source: String): Boolean = synchronized(screenshotGate) {
@@ -166,6 +207,8 @@ class AdCloseAccessibilityService : AccessibilityService() {
         val prefs = getSharedPreferences(AdAutoCloser.PREFS, MODE_PRIVATE)
         if (!prefs.getBoolean(AdAutoCloser.KEY_ACTIVE, false)) {
             armedAt = 0L
+            mainHandler.removeCallbacks(blackScanRunnable)
+            blackScanScheduled = false
             blackContentDetector.reset("ad_watch_stopped")
             return
         }
@@ -239,11 +282,9 @@ class AdCloseAccessibilityService : AccessibilityService() {
             return
         }
 
-        // Check the actual MAX window independently from close-button detection.
-        if (now - lastBlackScanAt >= BLACK_SCAN_INTERVAL_MS) {
-            lastBlackScanAt = now
-            blackContentDetector.scan(roots, expectedPackage)
-        }
+        // Keep black-content sampling alive even when the ad emits no
+        // AccessibilityEvents (common for a static fullscreen SurfaceView).
+        ensureBlackScanScheduled()
 
         if (now - lastTreeDumpAt >= TREE_DUMP_INTERVAL_MS) {
             lastTreeDumpAt = now
