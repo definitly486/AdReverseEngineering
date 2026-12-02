@@ -33,6 +33,7 @@ import rikka.shizuku.Shizuku
 import java.io.File
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.flow.collect
 
 private const val TAG = "AdCoin"
 private const val EXTRA_FREEFORM_RELAUNCH = "freeform_relaunch"
