@@ -19,7 +19,7 @@ class MaxRewardedController(
     private val onRewardGranted: (MaxReward) -> Unit,
     private val onAdLoaded: () -> Unit,
     private val onAdHidden: () -> Unit,
-    private val onAdDisplayed: () -> Unit,
+    private val onAdDisplayed: (moveToFreeform: Boolean) -> Unit,
     private val autoCloser: AdAutoCloser? = null
 ) : MaxRewardedAdListener {
 
@@ -29,6 +29,7 @@ class MaxRewardedController(
     private var loadRetryAttempt = 0
     private var retryScheduled = false
     @Volatile private var awaitingDisplayCallback = false
+    @Volatile private var moveCurrentAdToFreeform = true
 
     // This watchdog covers only the interval between showAd() and onAdDisplayed().
     // It is cancelled as soon as MAX confirms display, so a valid ad is never
@@ -244,7 +245,7 @@ class MaxRewardedController(
         else -> null
     }
 
-    fun show(): Boolean {
+    fun show(moveToFreeform: Boolean = true): Boolean {
         val blockedBy = showBlockReason()
         if (blockedBy != null) {
             Log.i("AdCoin.MaxRewarded", "show() blocked: $blockedBy")
@@ -256,6 +257,8 @@ class MaxRewardedController(
             Log.i("AdCoin.MaxRewarded", "show() ignored: an ad is already opening/showing")
             return false
         }
+        moveCurrentAdToFreeform = moveToFreeform
+        Log.i("AdCoin.MaxRewarded", "Show mode selected: ${if (moveToFreeform) "FREEFORM" else "FULLSCREEN"}")
 
         return try {
             awaitingDisplayCallback = true
@@ -297,8 +300,8 @@ class MaxRewardedController(
         awaitingDisplayCallback = false
         retryHandler.removeCallbacks(displayCallbackWatchdog)
         isShowing.set(true)
-        Log.i("AdCoin.MaxRewarded", "Ad displayed; display watchdog cancelled")
-        onAdDisplayed()
+        Log.i("AdCoin.MaxRewarded", "Ad displayed; display watchdog cancelled; freeform=$moveCurrentAdToFreeform")
+        onAdDisplayed(moveCurrentAdToFreeform)
     }
 
     override fun onAdDisplayFailed(ad: MaxAd, error: MaxError) {
