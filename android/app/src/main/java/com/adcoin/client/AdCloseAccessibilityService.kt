@@ -1,13 +1,10 @@
 package com.adcoin.client
 
 import android.accessibilityservice.AccessibilityService
-import android.content.pm.PackageManager
 import android.graphics.Bitmap
-import android.graphics.BitmapFactory
 import android.graphics.Color
 import android.graphics.Rect
 import android.graphics.Path
-import android.os.Build
 import android.accessibilityservice.GestureDescription
 import android.os.Handler
 import android.os.Looper
@@ -16,7 +13,6 @@ import java.util.concurrent.Executor
 import android.util.Log
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
-import rikka.shizuku.Shizuku
 
 /**
  * Opt-in helper. Armed only while a MAX ad is displayed.
@@ -44,7 +40,7 @@ class AdCloseAccessibilityService : AccessibilityService() {
         val lastClick = prefs.getLong(AdAutoCloser.KEY_LAST_CLICK, 0L)
         if (now - lastClick < CLICK_COOLDOWN_MS) return@MaxBlackContentDetector
 
-        val closed = closeMaxFreeformTask(expectedPackage)
+        val closed = closeMaxTask(expectedPackage)
         prefs.edit()
             .putLong(AdAutoCloser.KEY_LAST_CLICK, now)
             .putBoolean(MaxBlackContentDetector.KEY_DETECTED, true)
@@ -80,67 +76,59 @@ class AdCloseAccessibilityService : AccessibilityService() {
     /**
      * AccessibilityManager.appTasks only exposes tasks owned by this app,
      * while MAX's fullscreen Activity is hosted in the target application.
-     * Use the already-authorized Shizuku shell and remove only the MAX task.
+     * Use the Magisk-granted root shell and remove only the MAX task.
      */
-    private fun closeMaxFreeformTask(expectedPackage: String): Boolean {
+    private fun closeMaxTask(expectedPackage: String): Boolean {
         if (!expectedPackage.matches(Regex("[A-Za-z0-9_.]+"))) {
             Log.w(TAG, "Refusing MAX task close: invalid package name")
             return false
         }
-        if (!Shizuku.pingBinder()) {
-            Log.w(TAG, "Cannot close MAX task: Shizuku binder unavailable")
-            return false
-        }
-        if (Shizuku.checkSelfPermission() != PackageManager.PERMISSION_GRANTED) {
-            Log.w(TAG, "Cannot close MAX task: Shizuku permission missing")
-            return false
-        }
 
-        // Merge stderr into stdout so shell, dumpsys and am errors are visible in logcat.
-        // Match the ActivityRecord line while retaining the task ID from its Task{... #ID} or TaskRecord{... #ID} header.
+        // Android 12 on this device does not implement "am task remove".
+        // Resolve MAX's own RootTask ID from am stack list and remove only that stack.
         val command = """
-            exec 2>&1
             echo MAX_CLOSE_DIAG_BEGIN
             id
             EXPECTED_PACKAGE='${expectedPackage}'
-            DUMP_OUTPUT=${'$'}(dumpsys activity activities 2>&1)
-            DUMP_STATUS=${'$'}?
-            if [ "${'$'}{DUMP_STATUS}" -ne 0 ]; then
-                echo "DUMPSYS_FAILED exit=${'$'}{DUMP_STATUS}"
-                echo "${'$'}{DUMP_OUTPUT}"
+            STACK_OUTPUT=${'$'}(am stack list 2>&1)
+            STACK_STATUS=${'$'}?
+            if [ "${'$'}{STACK_STATUS}" -ne 0 ]; then
+                echo "AM_STACK_LIST_FAILED exit=${'$'}{STACK_STATUS}"
+                printf '%s\n' "${'$'}{STACK_OUTPUT}"
                 exit 20
             fi
-            TASK_ID=${'$'}(printf '%s\n' "${'$'}{DUMP_OUTPUT}" | awk -v pkg="${'$'}{EXPECTED_PACKAGE}" '
-                /Task(Record)?[{]/ {
-                    taskId = ""
-                    if (match(${'$'}0, /#[0-9]+/)) {
-                        taskId = substr(${'$'}0, RSTART + 1, RLENGTH - 1)
-                    }
+
+            STACK_ID=${'$'}(printf '%s\n' "${'$'}{STACK_OUTPUT}" | awk -v pkg="${'$'}{EXPECTED_PACKAGE}" '
+                /^RootTask id=/ {
+                    stackId = $2
+                    sub(/^id=/, "", stackId)
                 }
-                taskId != "" && index(${'$'}0, pkg) && /AppLovinFullscreen(Activity|ImmersiveActivity)/ {
-                    print taskId
+                /^[[:space:]]*taskId=/ && index($0, pkg) && index($0, "AppLovinFullscreen") {
+                    print stackId
                     exit
                 }
             ')
-            if [ -z "${'$'}{TASK_ID}" ]; then
-                echo "MAX_TASK_NOT_FOUND package=${'$'}{EXPECTED_PACKAGE}"
-                printf '%s\n' "${'$'}{DUMP_OUTPUT}" | grep -E -C 3 "Task\\{| ${'$'}{EXPECTED_PACKAGE}|AppLovinFullscreen" | head -n 100
+
+            if [ -z "${'$'}{STACK_ID}" ]; then
+                echo "MAX_STACK_NOT_FOUND package=${'$'}{EXPECTED_PACKAGE}"
+                printf '%s\n' "${'$'}{STACK_OUTPUT}" | grep -F -e "${'$'}{EXPECTED_PACKAGE}" -e "AppLovinFullscreen" || true
                 exit 3
             fi
-            echo "MAX_TASK_MATCHED taskId=${'$'}{TASK_ID} package=${'$'}{EXPECTED_PACKAGE}"
-            am stack remove "${'$'}{TASK_ID}"
-            AM_STATUS=${'$'}?
-            echo "MAX_TASK_REMOVE_EXIT=${'$'}{AM_STATUS} taskId=${'$'}{TASK_ID}"
-            exit "${'$'}{AM_STATUS}"
+
+            echo "MAX_STACK_MATCHED stackId=${'$'}{STACK_ID} package=${'$'}{EXPECTED_PACKAGE}"
+            am stack remove "${'$'}{STACK_ID}"
+            REMOVE_STATUS=${'$'}?
+            echo "MAX_STACK_REMOVE_EXIT=${'$'}{REMOVE_STATUS} stackId=${'$'}{STACK_ID}"
+            exit "${'$'}{REMOVE_STATUS}"
         """.trimIndent()
         return runCatching {
-            val process = Shizuku.newProcess(arrayOf("sh", "-c", command), null, null)
+            val process = RootShell.start(command)
             val output = process.inputStream.bufferedReader().use { it.readText() }.trim()
             val exitCode = process.waitFor()
-            Log.i(TAG, "MAX task removal exit=$exitCode taskOutput=$output package=$expectedPackage")
+            Log.i(TAG, "MAX stack removal exit=$exitCode taskOutput=$output package=$expectedPackage")
             exitCode == 0
         }.onFailure {
-            Log.e(TAG, "Failed to remove MAX Freeform task package=$expectedPackage", it)
+            Log.e(TAG, "Failed to remove MAX RootTask package=$expectedPackage", it)
         }.getOrDefault(false)
     }
 
@@ -277,13 +265,7 @@ class AdCloseAccessibilityService : AccessibilityService() {
         // the graphic X, add a screenshot-based scan as a second independent path.
         if (now - lastVisualScanAt >= VISUAL_SCAN_INTERVAL_MS) {
             lastVisualScanAt = now
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                // Keep Android 11+ on the native Accessibility screenshot API.
-                scanForGraphicCloseX(roots)
-            } else {
-                // Android 10 has no AccessibilityService.takeScreenshot().
-                scanForGraphicCloseXAndroid10(roots)
-            }
+            scanForGraphicCloseX(roots)
         }
 
         Log.v(TAG, "armed; no Accessibility target; visual X scan requested")
@@ -357,73 +339,6 @@ class AdCloseAccessibilityService : AccessibilityService() {
         }
     }
 
-    /**
-     * Android 10 fallback for visual close-X detection.
-     *
-     * API 29 does not provide AccessibilityService.takeScreenshot(), so use
-     * the Shizuku authorization already required by this app to run screencap.
-     * The same image matcher and coordinate tap path are shared with Android 11+.
-     */
-    private fun scanForGraphicCloseXAndroid10(roots: List<AccessibilityNodeInfo>) {
-        if (roots.isEmpty()) {
-            Log.d(TAG, "SCREENSHOT_SKIP source=visual-x-android10 reason=no_accessibility_roots")
-            return
-        }
-        if (!Shizuku.pingBinder() ||
-            Shizuku.checkSelfPermission() != PackageManager.PERMISSION_GRANTED
-        ) {
-            Log.w(TAG, "SCREENSHOT_SKIP source=visual-x-android10 reason=shizuku_permission_missing")
-            return
-        }
-        if (!beginSharedScreenshot("visual-x-android10")) return
-
-        // Copy window bounds before leaving the service callback thread.
-        val windowRects = roots.map { Rect().also(it::getBoundsInScreen) }.filterNot { it.isEmpty }
-        Thread({
-            var bitmap: Bitmap? = null
-            try {
-                val process = Shizuku.newProcess(arrayOf("sh", "-c", "screencap -p"), null, null)
-                val png = process.inputStream.use { it.readBytes() }
-                val exitCode = process.waitFor()
-                if (exitCode != 0 || png.isEmpty()) {
-                    Log.w(TAG, "SCREENSHOT_FAILED source=visual-x-android10 exit=$exitCode bytes=${png.size}")
-                    return@Thread
-                }
-
-                bitmap = BitmapFactory.decodeByteArray(png, 0, png.size)
-                val captured = bitmap
-                if (captured == null) {
-                    Log.w(TAG, "SCREENSHOT_FAILED source=visual-x-android10 reason=decode_failed bytes=${png.size}")
-                    return@Thread
-                }
-
-                Log.d(TAG, "SCREENSHOT_OK source=visual-x-android10 bitmap=${captured.width}x${captured.height} roots=${windowRects.size}")
-                for (windowRect in windowRects) {
-                    val center = findGraphicX(captured, windowRect)
-                    if (center != null) {
-                        Log.i(TAG, "VISUAL_X_FOUND source=android10 center=$center window=$windowRect")
-                        mainHandler.post {
-                            dispatchTap(center.first.toFloat(), center.second.toFloat())
-                        }
-                        return@Thread
-                    }
-                    Log.d(TAG, "VISUAL_X_NOT_FOUND source=android10 window=$windowRect bitmap=${captured.width}x${captured.height}")
-                }
-                Log.d(TAG, "VISUAL_X_SCAN_COMPLETE source=android10 result=not_found scannedWindows=${windowRects.size}")
-            } catch (error: Throwable) {
-                Log.w(TAG, "SCREENSHOT_FAILED source=visual-x-android10", error)
-            } finally {
-                bitmap?.recycle()
-                mainHandler.post { endSharedScreenshot() }
-            }
-        }, "adcoin-visual-x-android10").start()
-    }
-
-    /**
-     * Finds the strongest two-diagonal X candidate in the upper-right part
-     * of the MAX content window. It deliberately scans all candidates instead
-     * of tapping the first bright pattern (which can be part of the creative).
-     */
     private fun findGraphicX(bitmap: Bitmap, window: Rect): Pair<Int, Int>? {
         val left = window.left.coerceAtLeast(0)
         val top = window.top.coerceAtLeast(0)
