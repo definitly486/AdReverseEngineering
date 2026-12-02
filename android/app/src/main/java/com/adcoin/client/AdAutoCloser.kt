@@ -101,7 +101,7 @@ class AdAutoCloser(
         runCatching {
             val powerManager = app.getSystemService(PowerManager::class.java)
             val wakeLock = powerManager.newWakeLock(
-                PowerManager.SCREEN_BRIGHT_WAKE_LOCK or PowerManager.ACQUIRE_CAUSES_WAKEUP,
+                PowerManager.SCREEN_BRIGHT_WAKE_LOCK,
                 "${app.packageName}:MAXAdDisplay"
             )
             wakeLock.setReferenceCounted(false)
