@@ -377,11 +377,16 @@ class AdCloseAccessibilityService : AccessibilityService() {
             return
         }
         if (!beginSharedScreenshot("visual-x")) return
+        val targetRoot = roots.maxByOrNull { root ->
+            val rect = Rect().also(root::getBoundsInScreen)
+            rect.width().toLong() * rect.height().toLong()
+        } ?: run { endSharedScreenshot(); return }
+        val targetPackage = targetRoot.packageName?.toString()
+        val targetWindowId = targetPackage?.let(::findMaxWindowId)
+        val targetWindowRect = Rect().also(targetRoot::getBoundsInScreen)
         runCatching {
-            takeScreenshot(
-                android.view.Display.DEFAULT_DISPLAY,
-                Executor { command -> mainHandler.post(command) },
-                object : TakeScreenshotCallback {
+            val screenshotExecutor = Executor { command -> mainHandler.post(command) }
+            val screenshotCallback = object : TakeScreenshotCallback {
                     override fun onSuccess(result: ScreenshotResult) {
                         val buffer = result.hardwareBuffer
                         try {
@@ -398,20 +403,26 @@ class AdCloseAccessibilityService : AccessibilityService() {
                                 }
                             try {
                                 Log.d(TAG, "SCREENSHOT_OK source=visual-x bitmap=" + bitmap.width + "x" + bitmap.height + " roots=" + roots.size)
-                                var scannedWindows = 0
-                                for (root in roots) {
-                                    val windowRect = Rect().also(root::getBoundsInScreen)
-                                    scannedWindows++
-                                    val center = findGraphicX(bitmap, windowRect)
-                                    if (center == null) {
-                                        Log.d(TAG, "VISUAL_X_NOT_FOUND window=$windowRect bitmap=" + bitmap.width + "x" + bitmap.height)
-                                        continue
-                                    }
-                                    Log.i(TAG, "VISUAL_X_FOUND center=$center window=$windowRect")
-                                    dispatchTap(center.first.toFloat(), center.second.toFloat())
-                                    return
+                                val croppedToWindow = Build.VERSION.SDK_INT >= 34 && targetWindowId != null
+                                val searchRect = if (croppedToWindow) {
+                                    Rect(0, 0, bitmap.width, bitmap.height)
+                                } else {
+                                    Rect(
+                                        targetWindowRect.left.coerceAtLeast(0),
+                                        targetWindowRect.top.coerceAtLeast(0),
+                                        targetWindowRect.right.coerceAtMost(bitmap.width),
+                                        targetWindowRect.bottom.coerceAtMost(bitmap.height)
+                                    )
                                 }
-                                Log.d(TAG, "VISUAL_X_SCAN_COMPLETE result=not_found scannedWindows=$scannedWindows")
+                                val center = findGraphicX(bitmap, searchRect)
+                                if (center == null) {
+                                    Log.d(TAG, "VISUAL_X_NOT_FOUND window=$searchRect bitmap=" + bitmap.width + "x" + bitmap.height + " windowScoped=$croppedToWindow")
+                                } else {
+                                    val screenX = center.first + if (croppedToWindow) targetWindowRect.left else 0
+                                    val screenY = center.second + if (croppedToWindow) targetWindowRect.top else 0
+                                    Log.i(TAG, "VISUAL_X_FOUND center=$center screen=(" + screenX + "," + screenY + ") window=$targetWindowRect windowScoped=$croppedToWindow")
+                                    dispatchTap(screenX.toFloat(), screenY.toFloat())
+                                }
                             } finally {
                                 bitmap.recycle()
                                 hardwareBitmap.recycle()
@@ -427,7 +438,12 @@ class AdCloseAccessibilityService : AccessibilityService() {
                         Log.w(TAG, "SCREENSHOT_FAILED source=visual-x code=$errorCode")
                     }
                 }
-            )
+            }
+            if (Build.VERSION.SDK_INT >= 34 && targetWindowId != null) {
+                takeScreenshotOfWindow(targetWindowId, screenshotExecutor, screenshotCallback)
+            } else {
+                takeScreenshot(android.view.Display.DEFAULT_DISPLAY, screenshotExecutor, screenshotCallback)
+            }
         }.onFailure {
             endSharedScreenshot()
             Log.w(TAG, "SCREENSHOT_START_FAILED source=visual-x", it)
