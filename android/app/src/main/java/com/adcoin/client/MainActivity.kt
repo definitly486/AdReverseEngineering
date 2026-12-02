@@ -5,7 +5,6 @@ import android.content.ComponentName
 import android.content.Intent
 import android.provider.Settings
 import android.os.Bundle
-import android.content.pm.PackageManager
 import android.widget.Toast
 import android.util.Log
 import androidx.activity.ComponentActivity
@@ -21,16 +20,10 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.applovin.sdk.AppLovinSdk
 import com.applovin.sdk.AppLovinSdkInitializationConfiguration
-import rikka.shizuku.Shizuku
 import kotlinx.coroutines.delay
 
 private const val TAG = "AdCoin"
 private const val EXTRA_FREEFORM_RELAUNCH = "freeform_relaunch"
-private const val SHIZUKU_REQUEST_CODE = 4107
-private const val SHIZUKU_STATS_REQUEST_CODE = 4108
-private const val SHIZUKU_LOGCAT_REQUEST_CODE = 4109
-private const val SHIZUKU_TIMER_REQUEST_CODE = 4110
-private const val SHIZUKU_ACCESSIBILITY_REQUEST_CODE = 4111
 
 class MainActivity : ComponentActivity() {
 
@@ -44,31 +37,8 @@ class MainActivity : ComponentActivity() {
     private var adCoinViewModel: AdCoinViewModel? = null
     private var autoFreeformLaunchAttempted = false
 
-    private val shizukuPermissionListener =
-        Shizuku.OnRequestPermissionResultListener { requestCode, grantResult ->
-            if (requestCode == SHIZUKU_REQUEST_CODE ||
-                requestCode == SHIZUKU_STATS_REQUEST_CODE ||
-                requestCode == SHIZUKU_LOGCAT_REQUEST_CODE ||
-                requestCode == SHIZUKU_TIMER_REQUEST_CODE ||
-                requestCode == SHIZUKU_ACCESSIBILITY_REQUEST_CODE
-            ) {
-                if (grantResult == PackageManager.PERMISSION_GRANTED) {
-                    when (requestCode) {
-                        SHIZUKU_REQUEST_CODE -> launchInFreeform()
-                        SHIZUKU_STATS_REQUEST_CODE -> launchStatsInFreeform()
-                        SHIZUKU_LOGCAT_REQUEST_CODE -> launchLogcatInFreeform()
-                        SHIZUKU_TIMER_REQUEST_CODE -> launchTimerInFreeform()
-                    SHIZUKU_ACCESSIBILITY_REQUEST_CODE -> enableAccessibilityViaShizuku()
-                    }
-                } else {
-                    showToast("Разрешение Shizuku не предоставлено")
-                }
-            }
-        }
-
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        Shizuku.addRequestPermissionResultListener(shizukuPermissionListener)
 
         // Resolve the Activity-scoped ViewModel before MAX initialization so
         // SDK callbacks cannot race a Compose LaunchedEffect assignment.
@@ -83,7 +53,7 @@ class MainActivity : ComponentActivity() {
                 accessibilityServiceEnabled = accessibilityServiceEnabled.value,
                 showAccessibilityWarning = showAccessibilityWarning.value,
                 onOpenAccessibilitySettings = ::openAccessibilitySettings,
-                onEnableAccessibilityViaShizuku = ::requestEnableAccessibilityViaShizuku,
+                onEnableAccessibilityViaRoot = ::requestEnableAccessibilityViaRoot,
                 onDismissAccessibilityWarning = { showAccessibilityWarning.value = false },
                 onLaunchFreeform = ::requestFreeformLaunch,
                 onOpenStatsWindow = ::requestStatsWindow,
@@ -223,40 +193,13 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    private fun requestEnableAccessibilityViaShizuku() {
-        if (isAdCloseAccessibilityServiceEnabled()) {
-            accessibilityServiceEnabled.value = true
-            showAccessibilityWarning.value = false
-            showToast("Служба специальных возможностей уже включена")
-            return
-        }
-
-        if (!Shizuku.pingBinder()) {
-            showToast("Shizuku не запущен. Запустите сервер Shizuku и повторите попытку.")
-            return
-        }
-
-        try {
-            when (Shizuku.checkSelfPermission()) {
-                PackageManager.PERMISSION_GRANTED -> enableAccessibilityViaShizuku()
-                else -> Shizuku.requestPermission(SHIZUKU_ACCESSIBILITY_REQUEST_CODE)
-            }
-        } catch (e: Exception) {
-            Log.e(TAG, "Не удалось запросить Shizuku для включения Accessibility", e)
-            showToast("Ошибка Shizuku: ${e.message ?: "неизвестная ошибка"}")
-        }
+    private fun requestEnableAccessibilityViaRoot() {
+        enableAccessibilityViaRoot()
     }
 
-    private fun enableAccessibilityViaShizuku() {
+    private fun enableAccessibilityViaRoot() {
         Thread {
             try {
-                if (!Shizuku.pingBinder() ||
-                    Shizuku.checkSelfPermission() != PackageManager.PERMISSION_GRANTED
-                ) {
-                    runOnUiThread { showToast("Shizuku отключён или разрешение отозвано") }
-                    return@Thread
-                }
-
                 val target = ComponentName(this, AdCloseAccessibilityService::class.java).flattenToString()
                 // Preserve every other accessibility service already enabled by the user.
                 val command = """
@@ -283,10 +226,10 @@ class MainActivity : ComponentActivity() {
                     [ "${'$'}ENABLED" = "1" ] || exit 13
                 """.trimIndent()
 
-                val process = Shizuku.newProcess(arrayOf("sh", "-c", command), null, null)
+                val process = RootShell.start(command)
                 val output = process.inputStream.bufferedReader().use { it.readText() }
                 val exitCode = process.waitFor()
-                Log.i(TAG, "Shizuku Accessibility enable exit=$exitCode output=$output")
+                Log.i(TAG, "Root Accessibility enable exit=$exitCode output=$output")
                 runOnUiThread {
                     if (exitCode == 0) {
                         window.decorView.postDelayed({
@@ -297,11 +240,11 @@ class MainActivity : ComponentActivity() {
                             else showToast("Настройка записана, но Android не подключил службу. Включите её вручную в настройках.")
                         }, 1_000L)
                     } else {
-                        showToast("Не удалось включить службу через Shizuku. Откройте настройки специальных возможностей.")
+                        showToast("Не удалось включить службу через root. Откройте настройки специальных возможностей.")
                     }
                 }
             } catch (e: Exception) {
-                Log.e(TAG, "Ошибка включения Accessibility через Shizuku", e)
+                Log.e(TAG, "Ошибка включения Accessibility через root", e)
                 runOnUiThread { showToast("Ошибка включения Accessibility: ${e.message ?: "неизвестная ошибка"}") }
             }
         }.start()
@@ -316,65 +259,16 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    private fun requestFreeformLaunch() {
-        if (!Shizuku.pingBinder()) {
-            showToast("Shizuku не запущен. Запустите сервер Shizuku и повторите попытку.")
-            return
-        }
+    private fun requestFreeformLaunch() = launchInFreeform()
 
-        try {
-            when (Shizuku.checkSelfPermission()) {
-                PackageManager.PERMISSION_GRANTED -> launchInFreeform()
-                else -> Shizuku.requestPermission(SHIZUKU_REQUEST_CODE)
-            }
-        } catch (e: Exception) {
-            Log.e(TAG, "Не удалось запросить разрешение Shizuku", e)
-            showToast("Ошибка доступа Shizuku: ${e.message ?: "неизвестная ошибка"}")
-        }
-    }
+    private fun requestStatsWindow() = launchStatsInFreeform()
 
-    private fun requestStatsWindow() {
-        if (!Shizuku.pingBinder()) {
-            showToast("Для отдельного окна статистики нужен запущенный Shizuku")
-            return
-        }
-        try {
-            when (Shizuku.checkSelfPermission()) {
-                PackageManager.PERMISSION_GRANTED -> launchStatsInFreeform()
-                else -> Shizuku.requestPermission(SHIZUKU_STATS_REQUEST_CODE)
-            }
-        } catch (e: Exception) {
-            Log.e(TAG, "Не удалось запросить Shizuku для окна статистики", e)
-            showToast("Ошибка Shizuku: ${e.message ?: "неизвестная ошибка"}")
-        }
-    }
-
-    private fun requestTimerWindow() {
-        if (!Shizuku.pingBinder()) {
-            showToast("Для отдельного окна таймера нужен запущенный Shizuku")
-            return
-        }
-        try {
-            when (Shizuku.checkSelfPermission()) {
-                PackageManager.PERMISSION_GRANTED -> launchTimerInFreeform()
-                else -> Shizuku.requestPermission(SHIZUKU_TIMER_REQUEST_CODE)
-            }
-        } catch (e: Exception) {
-            Log.e(TAG, "Не удалось запросить Shizuku для окна таймера", e)
-            showToast("Ошибка Shizuku: ${e.message ?: "неизвестная ошибка"}")
-        }
-    }
+    private fun requestTimerWindow() = launchTimerInFreeform()
 
     private fun launchTimerInFreeform() {
         Thread {
             try {
-                if (!Shizuku.pingBinder() ||
-                    Shizuku.checkSelfPermission() != PackageManager.PERMISSION_GRANTED
-                ) {
-                    runOnUiThread { showToast("Shizuku отключён или разрешение отозвано") }
-                    return@Thread
-                }
-                val command = """
+val command = """
                     settings put global enable_freeform_support 1
                     settings put global force_resizable_activities 1
                     SIZE=$(wm size | tail -n 1 | sed 's/.*: //')
@@ -402,7 +296,7 @@ class MainActivity : ComponentActivity() {
                         exit 1
                     fi
                 """.trimIndent()
-                val process = Shizuku.newProcess(arrayOf("sh", "-c", command), null, null)
+                val process = RootShell.start(command)
                 val output = process.inputStream.bufferedReader().use { it.readText() }
                 val exitCode = process.waitFor()
                 Log.i(TAG, "Timer Freeform command exit=$exitCode output=$output")
@@ -419,37 +313,17 @@ class MainActivity : ComponentActivity() {
         }.start()
     }
 
-    private fun requestLogcatWindow() {
-        if (!Shizuku.pingBinder()) {
-            showToast("Для просмотра ADB логов нужен запущенный Shizuku")
-            return
-        }
-        try {
-            when (Shizuku.checkSelfPermission()) {
-                PackageManager.PERMISSION_GRANTED -> launchLogcatInFreeform()
-                else -> Shizuku.requestPermission(SHIZUKU_LOGCAT_REQUEST_CODE)
-            }
-        } catch (e: Exception) {
-            Log.e(TAG, "Не удалось запросить Shizuku для ADB Logcat", e)
-            showToast("Ошибка Shizuku: ${e.message ?: "неизвестная ошибка"}")
-        }
-    }
+    private fun requestLogcatWindow() = launchLogcatInFreeform()
 
     private fun launchLogcatInFreeform() {
         Thread {
             try {
-                if (!Shizuku.pingBinder() ||
-                    Shizuku.checkSelfPermission() != PackageManager.PERMISSION_GRANTED
-                ) {
-                    runOnUiThread { showToast("Shizuku отключён или разрешение отозвано") }
-                    return@Thread
-                }
-                val command = """
+val command = """
                     settings put global enable_freeform_support 1
                     settings put global force_resizable_activities 1
                     am start --windowingMode 5 -f 0x10000000 -n com.pavloffmedev.dcn/com.adcoin.client.LogcatActivity
                 """.trimIndent()
-                val process = Shizuku.newProcess(arrayOf("sh", "-c", command), null, null)
+                val process = RootShell.start(command)
                 val output = process.inputStream.bufferedReader().use { it.readText() }
                 val exitCode = process.waitFor()
                 Log.i(TAG, "Logcat Freeform command exit=$exitCode output=$output")
@@ -469,13 +343,7 @@ class MainActivity : ComponentActivity() {
     private fun launchStatsInFreeform() {
         Thread {
             try {
-                if (!Shizuku.pingBinder() ||
-                    Shizuku.checkSelfPermission() != PackageManager.PERMISSION_GRANTED
-                ) {
-                    runOnUiThread { showToast("Shizuku отключён или разрешение отозвано") }
-                    return@Thread
-                }
-                val command = """
+val command = """
                     settings put global enable_freeform_support 1
                     settings put global force_resizable_activities 1
                     SIZE=${'$'}(wm size | tail -n 1 | sed 's/.*: //')
@@ -505,7 +373,7 @@ class MainActivity : ComponentActivity() {
                         exit 1
                     fi
                 """.trimIndent()
-                val process = Shizuku.newProcess(arrayOf("sh", "-c", command), null, null)
+                val process = RootShell.start(command)
                 val output = process.inputStream.bufferedReader().use { it.readText() }
                 val exitCode = process.waitFor()
                 Log.i(TAG, "Stats Freeform command exit=$exitCode output=$output")
@@ -523,14 +391,7 @@ class MainActivity : ComponentActivity() {
     private fun launchInFreeform() {
         Thread {
             try {
-                if (!Shizuku.pingBinder() ||
-                    Shizuku.checkSelfPermission() != PackageManager.PERMISSION_GRANTED
-                ) {
-                    runOnUiThread { showToast("Shizuku отключён или разрешение отозвано") }
-                    return@Thread
-                }
-
-                val command = """
+val command = """
                     settings put global enable_freeform_support 1
                     settings put global force_resizable_activities 1
                     am start --windowingMode 5 --activity-reorder-to-front --ez freeform_relaunch true -n com.pavloffmedev.dcn/com.adcoin.client.MainActivity
@@ -558,11 +419,11 @@ class MainActivity : ComponentActivity() {
                         exit 2
                     fi
                 """.trimIndent()
-                val process = Shizuku.newProcess(arrayOf("sh", "-c", command), null, null)
+                val process = RootShell.start(command)
                 val output = process.inputStream.bufferedReader().use { it.readText() }
                 val exitCode = process.waitFor()
 
-                Log.i(TAG, "Shizuku Freeform command exit=$exitCode output=$output")
+                Log.i(TAG, "Root Freeform command exit=$exitCode output=$output")
                 runOnUiThread {
                     if (exitCode == 0) {
                         showToast("Запуск AdReverse в Freeform выполнен")
@@ -571,9 +432,9 @@ class MainActivity : ComponentActivity() {
                     }
                 }
             } catch (e: Exception) {
-                Log.e(TAG, "Ошибка запуска Freeform через Shizuku", e)
+                Log.e(TAG, "Ошибка запуска Freeform через root", e)
                 runOnUiThread {
-                    showToast("Ошибка Shizuku: ${e.message ?: "неизвестная ошибка"}")
+                    showToast("Ошибка root: ${e.message ?: "неизвестная ошибка"}")
                 }
             }
         }.start()
@@ -589,7 +450,6 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onDestroy() {
-        Shizuku.removeRequestPermissionResultListener(shizukuPermissionListener)
         controllerState.value = null
         adCoinViewModel = null
         super.onDestroy()
@@ -603,7 +463,7 @@ private fun AdCoinApp(
     accessibilityServiceEnabled: Boolean,
     showAccessibilityWarning: Boolean,
     onOpenAccessibilitySettings: () -> Unit,
-    onEnableAccessibilityViaShizuku: () -> Unit,
+    onEnableAccessibilityViaRoot: () -> Unit,
     onDismissAccessibilityWarning: () -> Unit,
     onLaunchFreeform: () -> Unit,
     onOpenStatsWindow: () -> Unit,
@@ -627,8 +487,8 @@ private fun AdCoinApp(
             },
             confirmButton = {
                 Column(horizontalAlignment = Alignment.End) {
-                    TextButton(onClick = onEnableAccessibilityViaShizuku) {
-                        Text("Включить через Shizuku")
+                    TextButton(onClick = onEnableAccessibilityViaRoot) {
+                        Text("Включить через Magisk")
                     }
                     TextButton(onClick = onOpenAccessibilitySettings) {
                         Text("Открыть настройки вручную")
