@@ -94,14 +94,6 @@ class BackgroundViewingService : Service() {
         modeWakeLock = null
     }
 
-    private fun releaseDisplayWakeLock() {
-        displayWakeLock?.let { wakeLock ->
-            runCatching { if (wakeLock.isHeld) wakeLock.release() }
-                .onFailure { Log.w(TAG, "Could not release display wake lock", it) }
-        }
-        displayWakeLock = null
-    }
-
     private fun buildNotification(): Notification {
         val openApp = PendingIntent.getActivity(
             this,
