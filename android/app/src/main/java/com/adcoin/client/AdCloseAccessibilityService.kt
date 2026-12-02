@@ -36,6 +36,10 @@ class AdCloseAccessibilityService : AccessibilityService() {
     private var lastBlackScanAt = 0L
     private var lastScreenshotRequestAt = 0L
     private var screenshotInFlight = false
+    // Android 10 visual-X capture has its own throttle. Do not share the
+    // black-content detector's screenshot rate limit or lock.
+    @Volatile private var android10VisualScreenshotInFlight = false
+    private var lastAndroid10VisualScreenshotAt = 0L
     private val blackContentDetector by lazy {
         MaxBlackContentDetector(this, mainHandler, { beginSharedScreenshot("black-content") }, ::endSharedScreenshot) { expectedPackage ->
         val prefs = getSharedPreferences(AdAutoCloser.PREFS, MODE_PRIVATE)
@@ -374,15 +378,21 @@ class AdCloseAccessibilityService : AccessibilityService() {
             Log.w(TAG, "SCREENSHOT_SKIP source=visual-x-android10 reason=shizuku_permission_missing")
             return
         }
-        if (!beginSharedScreenshot("visual-x-android10")) return
+        val now = SystemClock.elapsedRealtime()
+        if (android10VisualScreenshotInFlight) {
+            Log.d(TAG, "SCREENSHOT_SKIP source=visual-x-android10 reason=in_flight")
+            return
+        }
+        if (now - lastAndroid10VisualScreenshotAt < ANDROID10_VISUAL_SCAN_INTERVAL_MS) {
+            Log.d(TAG, "SCREENSHOT_SKIP source=visual-x-android10 reason=visual_rate_limit")
+            return
+        }
+        android10VisualScreenshotInFlight = true
+        lastAndroid10VisualScreenshotAt = now
 
         // Copy window bounds before leaving the service callback thread.
         val windowRects = roots.map { Rect().also(it::getBoundsInScreen) }
             .filterNot { it.isEmpty }
-            .ifEmpty {
-                val metrics = resources.displayMetrics
-                listOf(Rect(0, 0, metrics.widthPixels, metrics.heightPixels))
-            }
         Thread({
             var bitmap: Bitmap? = null
             try {
@@ -402,7 +412,31 @@ class AdCloseAccessibilityService : AccessibilityService() {
                 }
 
                 Log.d(TAG, "SCREENSHOT_OK source=visual-x-android10 bitmap=${captured.width}x${captured.height} roots=${windowRects.size}")
-                for (windowRect in windowRects) {
+
+                // Accessibility bounds are in display pixels, but on some API 29
+                // devices screencap returns the physical panel size while
+                // displayMetrics reports the app's logical size. Map bounds to
+                // the actual captured bitmap before scanning or tapping.
+                val displayMetrics = android.util.DisplayMetrics()
+                @Suppress("DEPRECATION")
+                (getSystemService(WINDOW_SERVICE) as android.view.WindowManager)
+                    .defaultDisplay.getRealMetrics(displayMetrics)
+                val scaleX = captured.width.toFloat() /
+                    displayMetrics.widthPixels.coerceAtLeast(1)
+                val scaleY = captured.height.toFloat() /
+                    displayMetrics.heightPixels.coerceAtLeast(1)
+                val scanRects = windowRects.map { rect ->
+                    Rect(
+                        (rect.left * scaleX).toInt(),
+                        (rect.top * scaleY).toInt(),
+                        (rect.right * scaleX).toInt(),
+                        (rect.bottom * scaleY).toInt()
+                    )
+                }.ifEmpty {
+                    listOf(Rect(0, 0, captured.width, captured.height))
+                }
+                Log.d(TAG, "VISUAL_X_SCAN_BOUNDS source=android10 display=${displayMetrics.widthPixels}x${displayMetrics.heightPixels} scale=$scaleX,$scaleY rects=$scanRects")
+                for (windowRect in scanRects) {
                     val center = findGraphicX(captured, windowRect)
                     if (center != null) {
                         Log.i(TAG, "VISUAL_X_FOUND source=android10 center=$center window=$windowRect")
@@ -418,7 +452,7 @@ class AdCloseAccessibilityService : AccessibilityService() {
                 Log.w(TAG, "SCREENSHOT_FAILED source=visual-x-android10", error)
             } finally {
                 bitmap?.recycle()
-                mainHandler.post { endSharedScreenshot() }
+                android10VisualScreenshotInFlight = false
             }
         }, "adcoin-visual-x-android10").start()
     }
@@ -882,6 +916,7 @@ class AdCloseAccessibilityService : AccessibilityService() {
         private const val VISUAL_SCAN_INTERVAL_MS = 1200L
         private const val BLACK_SCAN_INTERVAL_MS = 2000L
         private const val SCREENSHOT_MIN_INTERVAL_MS = 10_000L
+        private const val ANDROID10_VISUAL_SCAN_INTERVAL_MS = 1_500L
         private const val CHOOSER_DISMISS_COOLDOWN_MS = 1200L
         private const val MAX_DIAGNOSTIC_NODES = 80
         private const val AGGRESSIVE_AFTER_MS = 12_000L
