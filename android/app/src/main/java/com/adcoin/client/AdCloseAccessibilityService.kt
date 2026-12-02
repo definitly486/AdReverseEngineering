@@ -122,13 +122,15 @@ class AdCloseAccessibilityService : AccessibilityService() {
     /** Resolve the actual MAX accessibility window ID for API 34 window screenshots. */
     private fun findMaxWindowId(expectedPackage: String): Int? {
         return runCatching {
-            windows.mapNotNull { window ->
-                val root = window.root ?: return@mapNotNull null
-                if (root.packageName?.toString() != expectedPackage) return@mapNotNull null
+            // Accessibility windows are exposed in z-order (frontmost first).
+            // The largest MAX root can be a background control window; use the
+            // first visible MAX window so screenshots target the actual ad surface.
+            windows.firstNotNullOfOrNull { window ->
+                val root = window.root ?: return@firstNotNullOfOrNull null
+                if (root.packageName?.toString() != expectedPackage) return@firstNotNullOfOrNull null
                 val bounds = Rect().also(root::getBoundsInScreen)
-                if (bounds.isEmpty) return@mapNotNull null
-                Triple(bounds.width().toLong() * bounds.height().toLong(), window.id, bounds)
-            }.maxByOrNull { it.first }?.second
+                if (bounds.isEmpty) null else window.id
+            }
         }.onFailure { Log.w(TAG, "cannot resolve MAX accessibility window ID", it) }
             .getOrNull()
     }
@@ -421,9 +423,10 @@ class AdCloseAccessibilityService : AccessibilityService() {
             return
         }
         val screenshotRequestId = beginSharedScreenshot("visual-x") ?: return
-        val targetRoot = roots.maxByOrNull { root ->
-            val rect = Rect().also(root::getBoundsInScreen)
-            rect.width().toLong() * rect.height().toLong()
+        // roots are assembled with rootInActiveWindow first, then windows in
+        // z-order. Prefer that frontmost MAX surface over a larger background root.
+        val targetRoot = roots.firstOrNull { root ->
+            !Rect().also(root::getBoundsInScreen).isEmpty
         } ?: run { endSharedScreenshot(screenshotRequestId); return }
         val targetPackage = targetRoot.packageName?.toString()
         val targetWindowId = targetPackage?.let(::findMaxWindowId)
