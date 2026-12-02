@@ -12,7 +12,8 @@ import android.accessibilityservice.GestureDescription
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
-import java.util.concurrent.Executor
+import java.util.concurrent.ExecutorService
+import java.util.concurrent.Executors
 import android.util.Log
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
@@ -35,7 +36,7 @@ class AdCloseAccessibilityService : AccessibilityService() {
     private var lastChooserDismissAt = 0L
     private var lastBlackScanAt = 0L
     private var lastScreenshotRequestAt = 0L
-    private var screenshotInFlight = false
+    @Volatile private var screenshotInFlight = false
     // Android 10 visual-X capture has its own throttle. Do not share the
     // black-content detector's screenshot rate limit or lock.
     @Volatile private var android10VisualScreenshotInFlight = false
@@ -58,6 +59,10 @@ class AdCloseAccessibilityService : AccessibilityService() {
         Log.w(TAG, "MAX black content confirmed; closing only MAX Freeform task package=$expectedPackage success=$closed")
     } }
     private val mainHandler = Handler(Looper.getMainLooper())
+    // Pixel-by-pixel matching must never run on the AccessibilityService main thread.
+    private val visualScanExecutor: ExecutorService = Executors.newSingleThreadExecutor { task ->
+        Thread(task, "adcoin-visual-x").apply { isDaemon = true }
+    }
 
     // Serialize both screenshot paths; Android rate-limits takeScreenshot().
     private fun beginSharedScreenshot(source: String): Boolean {
@@ -146,6 +151,11 @@ class AdCloseAccessibilityService : AccessibilityService() {
         }.onFailure {
             Log.e(TAG, "Failed to remove MAX Freeform task package=$expectedPackage", it)
         }.getOrDefault(false)
+    }
+
+    override fun onDestroy() {
+        visualScanExecutor.shutdown()
+        super.onDestroy()
     }
 
     override fun onServiceConnected() {
@@ -300,10 +310,14 @@ class AdCloseAccessibilityService : AccessibilityService() {
      */
     private fun scanForGraphicCloseX(roots: List<AccessibilityNodeInfo>) {
         if (!beginSharedScreenshot("visual-x")) return
+        // AccessibilityNodeInfo objects stay on the service thread; only immutable
+        // screen rectangles are passed to the screenshot worker.
+        val windowRects = roots.map { Rect().also(it::getBoundsInScreen) }
+            .filterNot { it.isEmpty }
         runCatching {
             takeScreenshot(
                 android.view.Display.DEFAULT_DISPLAY,
-                Executor { command -> mainHandler.post(command) },
+                visualScanExecutor,
                 object : TakeScreenshotCallback {
                     override fun onSuccess(result: ScreenshotResult) {
                         val buffer = result.hardwareBuffer
@@ -321,9 +335,7 @@ class AdCloseAccessibilityService : AccessibilityService() {
                                 }
                             try {
                                 Log.d(TAG, "SCREENSHOT_OK source=visual-x bitmap=" + bitmap.width + "x" + bitmap.height + " roots=" + roots.size)
-                                val scanRects = roots.map { Rect().also(it::getBoundsInScreen) }
-                                    .filterNot { it.isEmpty }
-                                    .ifEmpty {
+                                val scanRects = windowRects.ifEmpty {
                                         // Fullscreen MAX Activities can temporarily expose no
                                         // accessibility root. Fall back to the captured display.
                                         listOf(Rect(0, 0, bitmap.width, bitmap.height))
@@ -338,7 +350,9 @@ class AdCloseAccessibilityService : AccessibilityService() {
                                         continue
                                     }
                                     Log.i(TAG, "VISUAL_X_FOUND center=$center window=$windowRect")
-                                    dispatchTap(center.first.toFloat(), center.second.toFloat())
+                                    mainHandler.post {
+                                        dispatchTap(center.first.toFloat(), center.second.toFloat())
+                                    }
                                     return
                                 }
                                 Log.d(TAG, "VISUAL_X_SCAN_COMPLETE result=not_found scannedWindows=$scannedWindows")
