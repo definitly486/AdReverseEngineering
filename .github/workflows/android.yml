@@ -96,7 +96,7 @@ jobs:
             Commit: ${{ github.sha }}
           target_commitish: feature/dual-install-apps
           files: |
-            android/app/build/outputs/apk/main/release/*.apk
+            android/app/build/outputs/apk/primary/release/*.apk
             android/app/build/outputs/apk/second/release/*.apk
           fail_on_unmatched_files: true
           make_latest: true
