@@ -314,11 +314,15 @@ class AdCloseAccessibilityService : AccessibilityService() {
         // screen rectangles are passed to the screenshot worker.
         val windowRects = roots.map { Rect().also(it::getBoundsInScreen) }
             .filterNot { it.isEmpty }
+        val targetWindowRect = windowRects.firstOrNull() ?: Rect()
+        val targetWindowId = roots.firstOrNull()?.windowId ?: -1
+        // Android 14+ can capture the MAX window itself instead of the composed
+        // display. This excludes FakeStandby's TYPE_ACCESSIBILITY_OVERLAY layer.
+        val captureMaxWindowOnly =
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE &&
+                targetWindowId >= 0 && !targetWindowRect.isEmpty
         runCatching {
-            takeScreenshot(
-                android.view.Display.DEFAULT_DISPLAY,
-                visualScanExecutor,
-                object : TakeScreenshotCallback {
+            val callback = object : TakeScreenshotCallback {
                     override fun onSuccess(result: ScreenshotResult) {
                         val buffer = result.hardwareBuffer
                         try {
@@ -335,12 +339,16 @@ class AdCloseAccessibilityService : AccessibilityService() {
                                 }
                             try {
                                 Log.d(TAG, "SCREENSHOT_OK source=visual-x bitmap=" + bitmap.width + "x" + bitmap.height + " roots=" + roots.size)
-                                val scanRects = windowRects.ifEmpty {
+                                val scanRects = if (captureMaxWindowOnly) {
+                                    listOf(Rect(0, 0, bitmap.width, bitmap.height))
+                                } else {
+                                    windowRects.ifEmpty {
                                         // Fullscreen MAX Activities can temporarily expose no
                                         // accessibility root. Fall back to the captured display.
                                         listOf(Rect(0, 0, bitmap.width, bitmap.height))
                                     }
-                                Log.d(TAG, "VISUAL_X_SCAN_BOUNDS roots=${roots.size} rects=$scanRects")
+                                }
+                                Log.d(TAG, "VISUAL_X_SCAN_BOUNDS roots=${roots.size} capture=${if (captureMaxWindowOnly) "window" else "display"} windowId=$targetWindowId rects=$scanRects")
                                 var scannedWindows = 0
                                 for (windowRect in scanRects) {
                                     scannedWindows++
@@ -349,9 +357,15 @@ class AdCloseAccessibilityService : AccessibilityService() {
                                         Log.d(TAG, "VISUAL_X_NOT_FOUND window=$windowRect bitmap=" + bitmap.width + "x" + bitmap.height)
                                         continue
                                     }
-                                    Log.i(TAG, "VISUAL_X_FOUND center=$center window=$windowRect")
+                                    val screenX = if (captureMaxWindowOnly) {
+                                        targetWindowRect.left + center.first * targetWindowRect.width() / bitmap.width
+                                    } else center.first
+                                    val screenY = if (captureMaxWindowOnly) {
+                                        targetWindowRect.top + center.second * targetWindowRect.height() / bitmap.height
+                                    } else center.second
+                                    Log.i(TAG, "VISUAL_X_FOUND bitmapCenter=$center screenCenter=(${screenX},${screenY}) window=$windowRect")
                                     mainHandler.post {
-                                        dispatchTap(center.first.toFloat(), center.second.toFloat())
+                                        dispatchTap(screenX.toFloat(), screenY.toFloat())
                                     }
                                     return
                                 }
@@ -371,7 +385,14 @@ class AdCloseAccessibilityService : AccessibilityService() {
                         Log.w(TAG, "SCREENSHOT_FAILED source=visual-x code=$errorCode")
                     }
                 }
-            )
+            }
+            if (captureMaxWindowOnly) {
+                Log.d(TAG, "SCREENSHOT_REQUEST source=visual-x capture=window windowId=$targetWindowId")
+                takeScreenshotOfWindow(targetWindowId, visualScanExecutor, callback)
+            } else {
+                Log.d(TAG, "SCREENSHOT_REQUEST source=visual-x capture=display windowId=$targetWindowId")
+                takeScreenshot(android.view.Display.DEFAULT_DISPLAY, visualScanExecutor, callback)
+            }
         }.onFailure {
             endSharedScreenshot()
             Log.w(TAG, "SCREENSHOT_START_FAILED source=visual-x", it)
