@@ -990,7 +990,10 @@ class AdCloseAccessibilityService : AccessibilityService() {
     override fun onInterrupt() {
         resetSharedScreenshotState("service_interrupted")
         blackContentDetector.reset("service_interrupted")
-        Log.w(TAG, "accessibility service interrupted")
+        val active = getSharedPreferences(AdAutoCloser.PREFS, MODE_PRIVATE)
+            .getBoolean(AdAutoCloser.KEY_ACTIVE, false)
+        if (active) ensureBlackScanScheduled()
+        Log.w(TAG, "accessibility service interrupted; adWatchActive=$active")
     }
 
     companion object {
