@@ -220,6 +220,10 @@ class AdCloseAccessibilityService : AccessibilityService() {
             return
         }
 
+        // Start polling immediately, before any click cooldown or package lookup
+        // can return from this accessibility event.
+        ensureBlackScanScheduled()
+
         // Запоминаем момент, когда сервис был вооружён
         if (armedAt == 0L) {
             armedAt = prefs.getLong(KEY_ARMED_AT, 0L)
