@@ -44,13 +44,9 @@ class MainActivity : ComponentActivity() {
 
     private val controllerState =
         mutableStateOf<MaxRewardedController?>(null)
-    private val secondControllerState =
-        mutableStateOf<MaxRewardedController?>(null)
-    private val secondAdInitialized = mutableStateOf(false)
-    private val secondAdReady = mutableStateOf(false)
-    private val secondAdShowing = mutableStateOf(false)
-    private val secondAdLaunchPending = mutableStateOf(false)
-    @Volatile private var secondAdBalanceBefore: Double? = null
+    private val secondAdState =
+        mutableStateOf(SecondaryMaxAdSession.State.IDLE)
+    private var secondAdSession: SecondaryMaxAdSession? = null
 
     private val pipVideoFile = mutableStateOf<File?>(null)
     private val pipMode = mutableStateOf(false)
@@ -100,9 +96,7 @@ class MainActivity : ComponentActivity() {
                 onEnterPip = ::enterAppPictureInPicture,
                 onExitPip = ::exitAppPictureInPicture,
                 controller = controllerState.value,
-                secondAdInitialized = secondAdInitialized.value,
-                secondAdReady = secondAdReady.value,
-                secondAdShowing = secondAdShowing.value,
+                secondAdState = secondAdState.value,
                 onLaunchSecondAd = ::launchSecondAd,
                 isActivityResumed = isActivityResumed.value,
                 accessibilityServiceEnabled = accessibilityServiceEnabled.value,
@@ -215,28 +209,11 @@ class MainActivity : ComponentActivity() {
     }
 
     /**
-     * Создаёт второй независимый экземпляр MAX Rewarded с тем же Ad Unit ID.
-     * Он не использует lifecycle callbacks основного контроллера: загрузка,
-     * показ и закрытие второго ролика не должны переключать основной цикл.
+     * Secondary MAX playback is isolated from the primary rewarded controller.
+     * Its state machine owns loading, showing and reward callbacks independently.
      */
     private fun launchSecondAd() {
         if (isFinishing || isDestroyed) return
-
-        val existing = secondControllerState.value
-        if (existing != null) {
-            if (existing.isShowing()) {
-                showToast("Вторая реклама уже показывается")
-                return
-            }
-            if (existing.isReady()) {
-                showSecondAd()
-            } else {
-                secondAdLaunchPending.value = true
-                existing.load()
-                showToast("Вторая реклама загружается…")
-            }
-            return
-        }
 
         val adUnitId = BuildConfig.APPLOVIN_REWARDED_AD_UNIT_ID
         if (adUnitId.isBlank()) {
@@ -244,97 +221,32 @@ class MainActivity : ComponentActivity() {
             return
         }
 
-        try {
-            secondAdInitialized.value = true
-            secondAdLaunchPending.value = true
-            val secondCloser = AdAutoCloser(application)
-            val newSecondController = MaxRewardedController(
+        val session = secondAdSession ?: try {
+            SecondaryMaxAdSession(
                 activity = this,
                 adUnitId = adUnitId,
-                onRewardGranted = { reward ->
-                    Log.i(TAG, "Second MAX instance rewarded: ${reward.label} × ${reward.amount}")
+                balanceProvider = { adCoinViewModel?.state?.value?.balance },
+                onStateChanged = { next ->
+                    runOnUiThread { secondAdState.value = next }
+                },
+                onRewardGranted = { reward, balanceBefore ->
                     runOnUiThread {
                         adCoinViewModel?.onRewarded(
                             reward.label,
                             reward.amount,
-                            secondAdBalanceBefore
+                            balanceBefore
                         )
                     }
                 },
-                onAdLoaded = {
-                    runOnUiThread {
-                        secondAdReady.value = true
-                        Log.i(TAG, "Second MAX instance is ready")
-                        if (secondAdLaunchPending.value) showSecondAd()
-                    }
-                },
-                onAdHidden = {
-                    Log.i(TAG, "Second MAX ad hidden")
-                    runOnUiThread {
-                        secondAdShowing.value = false
-                        secondAdReady.value = false
-                        secondAdLaunchPending.value = false
-                    }
-                },
-                onAdDisplayed = {
-                    secondAdBalanceBefore = adCoinViewModel?.state?.value?.balance
-                    Log.i(TAG, "Second MAX ad displayed; reward baseline=$secondAdBalanceBefore")
-                    runOnUiThread {
-                        secondAdShowing.value = true
-                        secondAdReady.value = false
-                        secondAdLaunchPending.value = false
-                    }
-                    // Resize every MAX task independently; the first ad is left running.
-                    moveMaxAdToSeparateFreeform()
-                },
-                autoCloser = secondCloser
-            )
-            secondControllerState.value = newSecondController
-
-            // MAX may already have a cached placement when this controller is
-            // created. In that case loadAd() does not emit a fresh onAdLoaded
-            // callback, so explicitly synchronize readiness after construction.
-            val alreadyReady = newSecondController.isReady()
-            secondAdReady.value = alreadyReady
-            Log.i(
-                TAG,
-                "Second MAX controller created controller=${System.identityHashCode(newSecondController)} " +
-                    "ready=$alreadyReady activity=${this.javaClass.simpleName}@${System.identityHashCode(this)}"
-            )
-            if (alreadyReady && secondAdLaunchPending.value) {
-                showSecondAd()
-            }
-        } catch (e: Exception) {
-            secondAdInitialized.value = false
-            secondAdLaunchPending.value = false
-            Log.e(TAG, "Unable to create second MAX rewarded instance", e)
-            showToast("Не удалось создать вторую рекламу: ${e.message ?: "ошибка MAX"}")
-        }
-    }
-
-    private fun showSecondAd() {
-        val controller = secondControllerState.value ?: return
-        if (controller.isShowing()) {
-            secondAdShowing.value = true
-            return
-        }
-        if (!controller.isReady()) {
-            secondAdReady.value = false
-            secondAdLaunchPending.value = true
-            controller.load()
+                onAdDisplayed = ::moveMaxAdToSeparateFreeform
+            ).also { secondAdSession = it }
+        } catch (error: Exception) {
+            Log.e(TAG, "Unable to create secondary MAX session", error)
+            showToast("Не удалось создать вторую рекламу: ${error.message ?: "ошибка MAX"}")
             return
         }
 
-        secondAdLaunchPending.value = false
-        if (controller.show()) {
-            // show() has been accepted; onAdDisplayed confirms actual presentation.
-            secondAdReady.value = false
-            secondAdShowing.value = true
-        } else {
-            secondAdShowing.value = false
-            secondAdReady.value = controller.isReady()
-            showToast("MAX пока не смог открыть вторую рекламу")
-        }
+        session.launchOrShow()
     }
 
     override fun onResume() {
@@ -848,9 +760,7 @@ private fun AdCoinApp(
     onEnterPip: (File?) -> Unit,
     onExitPip: () -> Unit,
     controller: MaxRewardedController?,
-    secondAdInitialized: Boolean,
-    secondAdReady: Boolean,
-    secondAdShowing: Boolean,
+    secondAdState: SecondaryMaxAdSession.State,
     onLaunchSecondAd: () -> Unit,
     isActivityResumed: Boolean,
     accessibilityServiceEnabled: Boolean,
@@ -909,9 +819,7 @@ private fun AdCoinApp(
                 state = state,
                 vm = vm,
                 controller = controller,
-                secondAdInitialized = secondAdInitialized,
-                secondAdReady = secondAdReady,
-                secondAdShowing = secondAdShowing,
+                secondAdState = secondAdState,
                 onLaunchSecondAd = onLaunchSecondAd,
                 onEnterPip = onEnterPip,
                 onExitPip = onExitPip,
@@ -1151,14 +1059,16 @@ private fun DashboardScreen(
 
         OutlinedButton(
             onClick = onLaunchSecondAd,
-            enabled = !secondAdShowing && (!secondAdInitialized || secondAdReady),
+            enabled = secondAdState != SecondaryMaxAdSession.State.LOADING &&
+                secondAdState != SecondaryMaxAdSession.State.SHOWING,
             modifier = Modifier.fillMaxWidth()
         ) {
             Text(
                 when {
-                    secondAdShowing -> "Вторая реклама показывается"
-                    secondAdInitialized && !secondAdReady -> "Загрузка второй рекламы…"
-                    secondAdInitialized -> "Показать рекламу во втором окне"
+                    secondAdState == SecondaryMaxAdSession.State.LOADING -> "Загрузка второй рекламы…"
+                    secondAdState == SecondaryMaxAdSession.State.SHOWING -> "Вторая реклама показывается"
+                    secondAdState == SecondaryMaxAdSession.State.READY -> "Показать рекламу во втором окне"
+                    secondAdState == SecondaryMaxAdSession.State.FAILED -> "Повторить запуск второй рекламы"
                     else -> "Запустить вторую рекламу в отдельном окне"
                 }
             )
