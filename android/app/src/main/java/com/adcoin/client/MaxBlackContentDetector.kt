@@ -29,6 +29,7 @@ internal class MaxBlackContentDetector(
 ) {
     private var blackSince = 0L
     private var reported = false
+    private var missingRootSince = 0L
 
     fun scan(roots: List<AccessibilityNodeInfo>, expectedPackage: String, windowId: Int? = null) {
         val windowRect = roots
@@ -39,7 +40,7 @@ internal class MaxBlackContentDetector(
             .maxByOrNull { it.width().toLong() * it.height().toLong() }
             ?: run {
                 Log.d(TAG, "SCREENSHOT_SKIP source=black-content reason=no_valid_matching_root package=$expectedPackage roots=${roots.size}")
-                reset("no_valid_matching_root")
+                onWindowTemporarilyUnavailable()
                 return
             }
 
@@ -265,7 +266,25 @@ internal class MaxBlackContentDetector(
         return (p90 * 0.12f).toInt().coerceIn(MIN_ADAPTIVE_THRESHOLD, MAX_ADAPTIVE_THRESHOLD)
     }
 
+    /**
+     * MAX can temporarily expose no accessibility root while replacing its
+     * video Surface or changing Freeform focus. Preserve the confirmation timer
+     * across short gaps, but discard stale candidates after a longer absence.
+     */
+    fun onWindowTemporarilyUnavailable() {
+        val now = SystemClock.elapsedRealtime()
+        if (missingRootSince == 0L) missingRootSince = now
+        val missingFor = now - missingRootSince
+        if (missingFor >= ROOT_MISSING_GRACE_MS) {
+            reset("max_window_missing_${missingFor}ms")
+            missingRootSince = now
+        } else {
+            Log.d(TAG, "BLACK_MAX_ROOT_TEMPORARILY_MISSING durationMs=$missingFor graceMs=$ROOT_MISSING_GRACE_MS")
+        }
+    }
+
     fun reset(reason: String) {
+        missingRootSince = 0L
         if (blackSince == 0L && !reported) return
         blackSince = 0L
         reported = false
@@ -285,6 +304,7 @@ internal class MaxBlackContentDetector(
         private const val MAX_ADAPTIVE_THRESHOLD = 48
         private const val BLACK_RATIO_THRESHOLD = 0.60f
         private const val CONFIRMATION_MS = 3_000L
+        private const val ROOT_MISSING_GRACE_MS = 6_000L
         private const val MIN_WINDOW_SIZE = 8
     }
 }
