@@ -19,8 +19,8 @@ import java.util.concurrent.Executor
 internal class MaxBlackContentDetector(
     private val service: AccessibilityService,
     private val handler: Handler,
-    private val beginScreenshot: () -> Boolean,
-    private val endScreenshot: () -> Unit,
+    private val beginScreenshot: () -> Long?,
+    private val endScreenshot: (Long) -> Unit,
     private val onBlackContent: (String) -> Unit
 ) {
     private var blackSince = 0L
@@ -38,7 +38,7 @@ internal class MaxBlackContentDetector(
             return
         }
 
-        if (!beginScreenshot()) return
+        val screenshotId = beginScreenshot() ?: return
 
         runCatching {
             service.takeScreenshot(
@@ -120,18 +120,18 @@ internal class MaxBlackContentDetector(
                             }
                         } finally {
                             buffer.close()
-                            endScreenshot()
+                            endScreenshot(screenshotId)
                         }
                     }
 
                     override fun onFailure(errorCode: Int) {
-                        endScreenshot()
+                        endScreenshot(screenshotId)
                         Log.w(TAG, "MAX black-content screenshot unavailable: code=$errorCode")
                     }
                 }
             )
         }.onFailure {
-            endScreenshot()
+            endScreenshot(screenshotId)
             Log.w(TAG, "MAX black-content scan could not start", it)
         }
     }
