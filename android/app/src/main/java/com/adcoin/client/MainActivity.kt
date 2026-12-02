@@ -343,7 +343,7 @@ class MainActivity : ComponentActivity() {
 
     /**
      * MAX opens its fullscreen Activity in a separate singleTask task (see manifest).
-     * Move that task into a minimal 60 × 30 px Freeform window after the SDK confirms that the ad is displayed. Android 10 reports task headers as TaskRecord{...}; newer releases use Task{...}.
+     * Move that task into a minimal 60 × 30 px Freeform window after the SDK confirms that the ad is displayed. Android 12+ reports task headers as Task{...}.
      */
     private fun moveMaxAdToSeparateFreeform() {
         Thread {
