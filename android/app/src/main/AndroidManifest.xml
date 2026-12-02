@@ -1,0 +1,141 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+    <uses-feature android:name="android.software.picture_in_picture" android:required="false" />
+    <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="moe.shizuku.manager.permission.API_V23" />
+    <application
+        android:name=".AdCoinApplication"
+        android:allowBackup="false"
+        android:label="AdReverse"
+        android:supportsRtl="true"
+        android:theme="@android:style/Theme.Material.Light.NoActionBar">
+        <meta-data
+            android:name="applovin.sdk.key"
+            android:value="${applovinSdkKey}" />
+        <meta-data
+            android:name="moe.shizuku.client.V3_SUPPORT"
+            android:value="true" />
+        <provider
+            android:name="rikka.shizuku.ShizukuProvider"
+            android:authorities="${applicationId}.shizuku"
+            android:multiprocess="false"
+            android:enabled="true"
+            android:exported="true"
+            android:permission="android.permission.INTERACT_ACROSS_USERS_FULL" />
+        <activity
+            android:name=".MainActivity"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboardHidden"
+            android:exported="true"
+            android:resizeableActivity="true"
+            android:supportsPictureInPicture="true">
+            <layout
+                android:defaultWidth="220dp"
+                android:defaultHeight="320dp"
+                android:minWidth="180dp"
+                android:minHeight="240dp" />
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+
+        <activity
+            android:name=".StopReasonActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:finishOnTaskLaunch="false"
+            android:theme="@android:style/Theme.Material.Light.Dialog.Alert"
+            android:resizeableActivity="true" />
+
+        <activity
+            android:name=".LogcatActivity"
+            android:exported="true"
+            android:excludeFromRecents="true"
+            android:resizeableActivity="true">
+            <layout
+                android:defaultWidth="420dp"
+                android:defaultHeight="520dp"
+                android:minWidth="300dp"
+                android:minHeight="240dp" />
+        </activity>
+
+        <activity
+            android:name=".TimerActivity"
+            android:exported="true"
+            android:launchMode="singleTask"
+            android:taskAffinity="com.pavloffmedev.dcn.timer"
+            android:resizeableActivity="true">
+            <layout
+                android:defaultWidth="240dp"
+                android:defaultHeight="120dp"
+                android:minWidth="180dp"
+                android:minHeight="90dp" />
+        </activity>
+
+        <activity
+            android:name=".StatsActivity"
+            android:exported="true"
+            android:launchMode="singleTask"
+            android:taskAffinity="com.pavloffmedev.dcn.stats"
+            android:resizeableActivity="true">
+            <layout
+                android:defaultWidth="160dp"
+                android:defaultHeight="104dp"
+                android:minWidth="120dp"
+                android:minHeight="80dp" />
+        </activity>
+
+        <!-- Keep MAX fullscreen ads in their own task so AdReverse stays visible. -->
+        <activity
+            android:name="com.applovin.adview.AppLovinFullscreenActivity"
+            tools:replace="android:launchMode"
+            android:launchMode="singleTask"
+            android:taskAffinity="com.pavloffmedev.dcn.max"
+            android:resizeableActivity="true">
+            <layout
+                android:defaultWidth="280dp"
+                android:defaultHeight="440dp"
+                android:minWidth="180dp"
+                android:minHeight="240dp" />
+        </activity>
+        <activity
+            android:name="com.applovin.adview.AppLovinFullscreenImmersiveActivity"
+            tools:replace="android:launchMode"
+            android:launchMode="singleTask"
+            android:taskAffinity="com.pavloffmedev.dcn.max.immersive"
+            android:resizeableActivity="true">
+            <layout
+                android:defaultWidth="280dp"
+                android:defaultHeight="440dp"
+                android:minWidth="180dp"
+                android:minHeight="240dp" />
+        </activity>
+
+        <service
+            android:name=".BackgroundViewingService"
+            android:exported="false"
+            android:foregroundServiceType="specialUse">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="User-started AdReverse session status notification while rewarded-ad automation is active" />
+        </service>
+        <service
+            android:name=".AdCloseAccessibilityService"
+            android:label="AdReverse — кнопка закрытия рекламы"
+            android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.accessibilityservice.AccessibilityService" />
+            </intent-filter>
+            <meta-data
+                android:name="android.accessibilityservice"
+                android:resource="@xml/ad_close_accessibility_service" />
+        </service>
+    </application>
+</manifest>
