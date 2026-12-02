@@ -84,21 +84,22 @@ internal class MaxBlackContentDetector(
                                 val columns = minOf(SAMPLE_SIZE, bounds.width()).coerceAtLeast(1)
                                 val rows = minOf(SAMPLE_SIZE, bounds.height()).coerceAtLeast(1)
                                 val total = columns * rows
+                                val blackThreshold = adaptiveBlackThreshold(bitmap, bounds, columns, rows)
                                 var blackPixels = 0
                                 for (gy in 0 until rows) {
                                     val y = bounds.top + ((gy + 0.5f) * bounds.height() / rows).toInt()
                                     for (gx in 0 until columns) {
                                         val x = bounds.left + ((gx + 0.5f) * bounds.width() / columns).toInt()
                                         val pixel = bitmap.getPixel(x, y)
-                                        if (Color.red(pixel) <= CHANNEL_THRESHOLD &&
-                                            Color.green(pixel) <= CHANNEL_THRESHOLD &&
-                                            Color.blue(pixel) <= CHANNEL_THRESHOLD
+                                        if (Color.red(pixel) <= blackThreshold &&
+                                            Color.green(pixel) <= blackThreshold &&
+                                            Color.blue(pixel) <= blackThreshold
                                         ) blackPixels++
                                     }
                                 }
 
                                 val ratio = blackPixels.toFloat() / total
-                                Log.d(TAG, "SCREENSHOT_OK source=black-content bitmap=" + bitmap.width + "x" + bitmap.height + " window=$bounds sampled=" + columns + "x" + rows + " blackRatio=" + String.format(Locale.US, "%.3f", ratio))
+                                Log.d(TAG, "SCREENSHOT_OK source=black-content bitmap=" + bitmap.width + "x" + bitmap.height + " window=$bounds sampled=" + columns + "x" + rows + " blackRatio=" + String.format(Locale.US, "%.3f", ratio) + " blackThreshold=$blackThreshold")
                                 val now = SystemClock.elapsedRealtime()
                                 if (ratio >= BLACK_RATIO_THRESHOLD) {
                                     if (blackSince == 0L) blackSince = now
@@ -198,17 +199,18 @@ internal class MaxBlackContentDetector(
         val columns = minOf(SAMPLE_SIZE, bounds.width()).coerceAtLeast(1)
         val rows = minOf(SAMPLE_SIZE, bounds.height()).coerceAtLeast(1)
         val total = columns * rows
+        val blackThreshold = adaptiveBlackThreshold(bitmap, bounds, columns, rows)
         var blackPixels = 0
         for (gy in 0 until rows) {
             val y = bounds.top + ((gy + 0.5f) * bounds.height() / rows).toInt()
             for (gx in 0 until columns) {
                 val x = bounds.left + ((gx + 0.5f) * bounds.width() / columns).toInt()
                 val pixel = bitmap.getPixel(x, y)
-                if (Color.red(pixel) <= CHANNEL_THRESHOLD && Color.green(pixel) <= CHANNEL_THRESHOLD && Color.blue(pixel) <= CHANNEL_THRESHOLD) blackPixels++
+                if (Color.red(pixel) <= blackThreshold && Color.green(pixel) <= blackThreshold && Color.blue(pixel) <= blackThreshold) blackPixels++
             }
         }
         val ratio = blackPixels.toFloat() / total
-        Log.d(TAG, "SCREENSHOT_OK source=black-content-android10 bitmap=${bitmap.width}x${bitmap.height} window=$bounds sampled=${columns}x${rows} blackRatio=${String.format(Locale.US, "%.3f", ratio)}")
+        Log.d(TAG, "SCREENSHOT_OK source=black-content-android10 bitmap=${bitmap.width}x${bitmap.height} window=$bounds sampled=${columns}x${rows} blackRatio=${String.format(Locale.US, "%.3f", ratio)} blackThreshold=$blackThreshold")
         val now = SystemClock.elapsedRealtime()
         if (ratio >= BLACK_RATIO_THRESHOLD) {
             if (blackSince == 0L) blackSince = now
@@ -227,6 +229,33 @@ internal class MaxBlackContentDetector(
         }
     }
 
+    /**
+     * Estimate the visible frame brightness so detection remains reliable when
+     * the display is dimmed. A fixed RGB cutoff mistakes dimmed video for black.
+     * The percentile is measured only inside the MAX surface; genuine black
+     * pixels remain near zero while ordinary dimmed content stays relative to
+     * the frame's own brightness.
+     */
+    private fun adaptiveBlackThreshold(
+        bitmap: Bitmap,
+        bounds: Rect,
+        columns: Int,
+        rows: Int
+    ): Int {
+        val samples = ArrayList<Int>(columns * rows)
+        for (gy in 0 until rows) {
+            val y = bounds.top + ((gy + 0.5f) * bounds.height() / rows).toInt()
+            for (gx in 0 until columns) {
+                val x = bounds.left + ((gx + 0.5f) * bounds.width() / columns).toInt()
+                val pixel = bitmap.getPixel(x, y)
+                samples.add(maxOf(Color.red(pixel), Color.green(pixel), Color.blue(pixel)))
+            }
+        }
+        samples.sort()
+        val p90 = samples[((samples.size - 1) * 0.90f).toInt()]
+        return (p90 * 0.12f).toInt().coerceIn(MIN_ADAPTIVE_THRESHOLD, MAX_ADAPTIVE_THRESHOLD)
+    }
+
     fun reset(reason: String) {
         if (blackSince == 0L && !reported) return
         blackSince = 0L
@@ -243,7 +272,8 @@ internal class MaxBlackContentDetector(
         const val KEY_DETECTED_AT = "black_screen_detected_at"
         private const val TAG = "AdCoin.MaxBlack"
         private const val SAMPLE_SIZE = 24
-        private const val CHANNEL_THRESHOLD = 24
+        private const val MIN_ADAPTIVE_THRESHOLD = 8
+        private const val MAX_ADAPTIVE_THRESHOLD = 48
         private const val BLACK_RATIO_THRESHOLD = 0.60f
         private const val CONFIRMATION_MS = 3_000L
         private const val MIN_WINDOW_SIZE = 8
