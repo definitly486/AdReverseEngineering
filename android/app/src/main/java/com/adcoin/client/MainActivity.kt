@@ -1091,7 +1091,7 @@ private fun PipStatus(
         }
 
         Text(
-            if (infiniteMode) "Автопросмотр включён · $videosCompleted" else "Мини-окно приложения",
+            if (infiniteMode) "Автопросмотр включён · $videosCompleted" else "Ожидание запуска рекламы",
             color = Color.LightGray,
             style = MaterialTheme.typography.labelSmall
         )
