@@ -154,7 +154,7 @@ class AdCloseAccessibilityService : AccessibilityService() {
         val command = """
             echo MAX_CLOSE_DIAG_BEGIN
             id
-            EXPECTED_PACKAGE='${'$'}{expectedPackage}'
+            EXPECTED_PACKAGE='${expectedPackage}'
             STACK_OUTPUT=${'$'}(am stack list 2>&1)
             STACK_STATUS=${'$'}?
             if [ "${'$'}{STACK_STATUS}" -ne 0 ]; then
