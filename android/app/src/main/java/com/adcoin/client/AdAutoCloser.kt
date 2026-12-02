@@ -111,7 +111,7 @@ class AdAutoCloser(
         val watcher = object : Runnable {
             override fun run() {
                 if (!prefs.getBoolean(KEY_ACTIVE, false)) return
-                if (SystemClock.elapsedRealtime() - startedAt >= timeoutMs) {
+                if (SystemClock.elapsedRealtime() - startedAt >= timeoutMs && adActivity == null) {
                     onLog("MAX Activity не появилась до таймаута; наблюдение остановлено.")
                     stop()
                     return
