@@ -70,14 +70,14 @@ jobs:
           ANDROID_VERSION_CODE: ${{ github.run_number }}
           BUILD_BRANCH: ${{ github.ref_name }}
           BUILD_COMMIT: ${{ github.sha }}
-        run: gradle --no-daemon --stacktrace assembleMainRelease assembleSecondRelease
+        run: gradle --no-daemon --stacktrace assemblePrimaryRelease assembleSecondRelease
 
       - name: Upload APK as workflow artifact
         uses: actions/upload-artifact@v4
         with:
           name: AdReverse-two-installers-${{ github.run_number }}
           path: |
-            android/app/build/outputs/apk/main/release/*.apk
+            android/app/build/outputs/apk/primary/release/*.apk
             android/app/build/outputs/apk/second/release/*.apk
           if-no-files-found: error
           retention-days: 30
@@ -90,7 +90,7 @@ jobs:
           body: |
             Автоматическая сборка двух устанавливаемых копий из ветки `feature/dual-install-apps`.
 
-            Вариант main: `com.pavloffmedev.dcn`.
+            Вариант primary: `com.pavloffmedev.dcn`.
             Вариант second: `com.pavloffmedev.dcn.second`.
 
             Commit: ${{ github.sha }}
