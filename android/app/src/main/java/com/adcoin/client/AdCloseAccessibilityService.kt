@@ -94,7 +94,7 @@ class AdCloseAccessibilityService : AccessibilityService() {
                     it.packageName?.toString() == expectedPackage
                 }
                 if (maxRoots.isNotEmpty()) {
-                    blackContentDetector.scan(maxRoots, expectedPackage!!)
+                    blackContentDetector.scan(maxRoots, expectedPackage!!, findMaxWindowId(expectedPackage!!))
                 } else {
                     blackContentDetector.reset("max_window_not_visible")
                     Log.d(TAG, "BLACK_SCAN_WAIT package=$expectedPackage roots=${candidates.size}")
@@ -111,6 +111,20 @@ class AdCloseAccessibilityService : AccessibilityService() {
         if (blackScanScheduled) return
         blackScanScheduled = true
         mainHandler.post(blackScanRunnable)
+    }
+
+    /** Resolve the actual MAX accessibility window ID for API 34 window screenshots. */
+    private fun findMaxWindowId(expectedPackage: String): Int? {
+        return runCatching {
+            windows.mapNotNull { window ->
+                val root = window.root ?: return@mapNotNull null
+                if (root.packageName?.toString() != expectedPackage) return@mapNotNull null
+                val bounds = Rect().also(root::getBoundsInScreen)
+                if (bounds.isEmpty) return@mapNotNull null
+                Triple(bounds.width().toLong() * bounds.height().toLong(), window.id, bounds)
+            }.maxByOrNull { it.first }?.second
+        }.onFailure { Log.w(TAG, "cannot resolve MAX accessibility window ID", it) }
+            .getOrNull()
     }
 
 
