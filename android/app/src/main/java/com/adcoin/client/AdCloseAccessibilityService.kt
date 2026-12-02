@@ -1,9 +1,7 @@
 package com.adcoin.client
 
 import android.accessibilityservice.AccessibilityService
-import android.content.pm.PackageManager
 import android.graphics.Bitmap
-import android.graphics.BitmapFactory
 import android.graphics.Color
 import android.graphics.Rect
 import android.graphics.Path
@@ -65,10 +63,10 @@ class AdCloseAccessibilityService : AccessibilityService() {
             Log.d(TAG, "SCREENSHOT_SKIP source=$source reason=in_flight")
             return false
         }
-        val minInterval = when {
-            Build.VERSION.SDK_INT <= Build.VERSION_CODES.Q -> ANDROID_12_SCREENSHOT_INTERVAL_MS
-            Build.VERSION.SDK_INT <= Build.VERSION_CODES.S_V2 -> ANDROID_12_PLUS_SCREENSHOT_INTERVAL_MS
-            else -> SCREENSHOT_MIN_INTERVAL_MS
+        val minInterval = if (Build.VERSION.SDK_INT <= Build.VERSION_CODES.S_V2) {
+            ANDROID_12_SCREENSHOT_INTERVAL_MS
+        } else {
+            SCREENSHOT_MIN_INTERVAL_MS
         }
         val elapsed = now - lastScreenshotRequestAt
         if (elapsed < minInterval) {
@@ -809,8 +807,7 @@ class AdCloseAccessibilityService : AccessibilityService() {
         private const val BLACK_SCAN_INTERVAL_MS = 2000L
         // Android 12+ uses the native Accessibility screenshot API.
         // The old 10s throttle let black-content scans starve visual-X scans.
-        private const val ANDROID_10_SCREENSHOT_INTERVAL_MS = 250L
-        private const val ANDROID_11_12_SCREENSHOT_INTERVAL_MS = 1200L
+        private const val ANDROID_12_SCREENSHOT_INTERVAL_MS = 1200L
         private const val SCREENSHOT_MIN_INTERVAL_MS = 10_000L
         private const val CHOOSER_DISMISS_COOLDOWN_MS = 1200L
         private const val MAX_DIAGNOSTIC_NODES = 80
