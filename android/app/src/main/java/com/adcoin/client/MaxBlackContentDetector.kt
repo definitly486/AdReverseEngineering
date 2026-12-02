@@ -132,8 +132,13 @@ internal class MaxBlackContentDetector(
                                 hardwareBitmap.recycle()
                             }
                         } finally {
-                            buffer.close()
-                            endScreenshot()
+                            // Always release the shared screenshot gate, even if
+                            // HardwareBuffer.close() itself throws.
+                            try {
+                                buffer.close()
+                            } finally {
+                                endScreenshot()
+                            }
                         }
                     }
 
