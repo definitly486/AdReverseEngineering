@@ -33,7 +33,9 @@ class AdCloseAccessibilityService : AccessibilityService() {
     private var lastChooserDismissAt = 0L
     private var lastBlackScanAt = 0L
     private var lastScreenshotRequestAt = 0L
+    @Volatile
     private var screenshotInFlight = false
+    private val screenshotGate = Any()
     private val screenshotExecutor = Executors.newSingleThreadExecutor { runnable ->
         Thread(runnable, "adcoin-visual-scan").apply { isDaemon = true }
     }
@@ -57,11 +59,11 @@ class AdCloseAccessibilityService : AccessibilityService() {
     private val mainHandler = Handler(Looper.getMainLooper())
 
     // Serialize both screenshot paths; Android rate-limits takeScreenshot().
-    private fun beginSharedScreenshot(source: String): Boolean {
+    private fun beginSharedScreenshot(source: String): Boolean = synchronized(screenshotGate) {
         val now = SystemClock.elapsedRealtime()
         if (screenshotInFlight) {
             Log.d(TAG, "SCREENSHOT_SKIP source=$source reason=in_flight")
-            return false
+            return@synchronized false
         }
         val minInterval = if (Build.VERSION.SDK_INT <= Build.VERSION_CODES.S_V2) {
             ANDROID_12_SCREENSHOT_INTERVAL_MS
@@ -71,16 +73,23 @@ class AdCloseAccessibilityService : AccessibilityService() {
         val elapsed = now - lastScreenshotRequestAt
         if (elapsed < minInterval) {
             Log.d(TAG, "SCREENSHOT_SKIP source=${source} reason=rate_limited elapsedMs=${elapsed} minIntervalMs=${minInterval} sdk=${Build.VERSION.SDK_INT}")
-            return false
+            return@synchronized false
         }
         screenshotInFlight = true
         lastScreenshotRequestAt = now
         Log.d(TAG, "SCREENSHOT_REQUEST source=$source")
-        return true
+        true
     }
 
     private fun endSharedScreenshot() {
-        screenshotInFlight = false
+        synchronized(screenshotGate) {
+            if (screenshotInFlight) {
+                screenshotInFlight = false
+                Log.d(TAG, "SCREENSHOT_RELEASE")
+            } else {
+                Log.w(TAG, "SCREENSHOT_RELEASE ignored: gate was already free")
+            }
+        }
     }
 
     override fun onDestroy() {
@@ -350,8 +359,13 @@ class AdCloseAccessibilityService : AccessibilityService() {
                                 hardwareBitmap.recycle()
                             }
                         } finally {
-                            buffer.close()
-                            endSharedScreenshot()
+                            // A buffer-close failure must never permanently block
+                            // both screenshot paths.
+                            try {
+                                buffer.close()
+                            } finally {
+                                endSharedScreenshot()
+                            }
                         }
                     }
 
