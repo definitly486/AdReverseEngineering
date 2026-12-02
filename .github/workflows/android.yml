@@ -90,8 +90,8 @@ jobs:
           body: |
             Автоматическая сборка двух устанавливаемых копий из ветки `feature/dual-install-apps`.
 
-- `main` — основное приложение (`com.pavloffmedev.dcn`).
-- `second` — вторая копия (`com.pavloffmedev.dcn.second`).
+            Вариант main: `com.pavloffmedev.dcn`.
+            Вариант second: `com.pavloffmedev.dcn.second`.
 
             Commit: ${{ github.sha }}
           target_commitish: feature/dual-install-apps
