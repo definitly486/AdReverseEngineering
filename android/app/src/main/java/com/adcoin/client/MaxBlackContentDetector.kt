@@ -71,7 +71,7 @@ internal class MaxBlackContentDetector(
                             try {
                                 val bounds = Rect(
                                     windowRect.left.coerceAtLeast(0),
-                                    windowRect.top.coerceAtLeast(0),
+                                    (windowRect.top + (windowRect.height() * CONTENT_TOP_CROP)).toInt().coerceAtLeast(0),
                                     windowRect.right.coerceAtMost(bitmap.width),
                                     windowRect.bottom.coerceAtMost(bitmap.height)
                                 )
@@ -190,7 +190,8 @@ internal class MaxBlackContentDetector(
     }
 
     private fun analyzeBitmap(bitmap: Bitmap, windowRect: Rect, expectedPackage: String) {
-        val bounds = Rect(windowRect.left.coerceAtLeast(0), windowRect.top.coerceAtLeast(0),
+        val bounds = Rect(windowRect.left.coerceAtLeast(0),
+            (windowRect.top + (windowRect.height() * CONTENT_TOP_CROP)).toInt().coerceAtLeast(0),
             windowRect.right.coerceAtMost(bitmap.width), windowRect.bottom.coerceAtMost(bitmap.height))
         if (bounds.width() < MIN_WINDOW_SIZE || bounds.height() < MIN_WINDOW_SIZE) {
             reset("window_out_of_screenshot")
@@ -271,7 +272,9 @@ internal class MaxBlackContentDetector(
         const val KEY_RATIO = "black_screen_ratio"
         const val KEY_DETECTED_AT = "black_screen_detected_at"
         private const val TAG = "AdCoin.MaxBlack"
-        private const val SAMPLE_SIZE = 24
+        private const val SAMPLE_SIZE = 32
+        // Ignore the Freeform title bar, whose controls/background are not ad video.
+        private const val CONTENT_TOP_CROP = 0.08f
         private const val MIN_ADAPTIVE_THRESHOLD = 8
         private const val MAX_ADAPTIVE_THRESHOLD = 48
         private const val BLACK_RATIO_THRESHOLD = 0.60f
