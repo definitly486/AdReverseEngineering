@@ -99,17 +99,16 @@ internal object ScreenPowerController {
     private fun apply(activity: Activity, mode: String) {
         val window = activity.window
         val params = window.attributes
-        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-        if (mode == BackgroundViewingService.SCREEN_MODE_DIM) {
-            // Keep the display awake at a very low, but still visible brightness.
-            params.screenBrightness = 0.025f
-            Log.d("AdReverse.ScreenPower", "DIM applied to ${activity.javaClass.simpleName}")
-        } else {
-            // Emulate screen-off without suspending Android or pausing MAX playback.
-            // A zero window brightness blacks out this app/advertising window only.
-            params.screenBrightness = 0.0f
-            Log.d("AdReverse.ScreenPower", "BLACKOUT (brightness=0) applied to ${activity.javaClass.simpleName}")
-        }
+
+        // Clear any app-level brightness override. Android now controls
+        // brightness and screen timeout using the user's device settings.
+        params.screenBrightness = WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
+        window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         window.attributes = params
+
+        Log.d(
+            "AdReverse.ScreenPower",
+            "System brightness and screen timeout restored for ${activity.javaClass.simpleName}"
+        )
     }
 }
