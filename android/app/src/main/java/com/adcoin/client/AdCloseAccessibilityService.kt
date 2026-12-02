@@ -66,8 +66,8 @@ class AdCloseAccessibilityService : AccessibilityService() {
             return false
         }
         val minInterval = when {
-            Build.VERSION.SDK_INT <= Build.VERSION_CODES.Q -> ANDROID_10_SCREENSHOT_INTERVAL_MS
-            Build.VERSION.SDK_INT <= Build.VERSION_CODES.S_V2 -> ANDROID_11_12_SCREENSHOT_INTERVAL_MS
+            Build.VERSION.SDK_INT <= Build.VERSION_CODES.Q -> ANDROID_12_SCREENSHOT_INTERVAL_MS
+            Build.VERSION.SDK_INT <= Build.VERSION_CODES.S_V2 -> ANDROID_12_PLUS_SCREENSHOT_INTERVAL_MS
             else -> SCREENSHOT_MIN_INTERVAL_MS
         }
         val elapsed = now - lastScreenshotRequestAt
@@ -100,16 +100,7 @@ class AdCloseAccessibilityService : AccessibilityService() {
             Log.w(TAG, "Refusing MAX task close: invalid package name")
             return false
         }
-        if (!Shizuku.pingBinder()) {
-            Log.w(TAG, "Cannot close MAX task: Shizuku binder unavailable")
-            return false
-        }
-        if (Shizuku.checkSelfPermission() != PackageManager.PERMISSION_GRANTED) {
-            Log.w(TAG, "Cannot close MAX task: Shizuku permission missing")
-            return false
-        }
-
-        // Merge stderr into stdout so shell, dumpsys and am errors are visible in logcat.
+// Merge stderr into stdout so shell, dumpsys and am errors are visible in logcat.
         // Match the ActivityRecord line while retaining the task ID from its Task{... #ID} or TaskRecord{... #ID} header.
         val command = """
             exec 2>&1
@@ -816,7 +807,7 @@ class AdCloseAccessibilityService : AccessibilityService() {
         private const val TREE_DUMP_INTERVAL_MS = 2000L
         private const val VISUAL_SCAN_INTERVAL_MS = 1200L
         private const val BLACK_SCAN_INTERVAL_MS = 2000L
-        // API 29 uses Shizuku screencap; API 30-32 use takeScreenshot().
+        // Android 12+ uses the native Accessibility screenshot API.
         // The old 10s throttle let black-content scans starve visual-X scans.
         private const val ANDROID_10_SCREENSHOT_INTERVAL_MS = 250L
         private const val ANDROID_11_12_SCREENSHOT_INTERVAL_MS = 1200L
