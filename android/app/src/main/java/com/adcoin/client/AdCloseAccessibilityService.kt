@@ -423,14 +423,30 @@ class AdCloseAccessibilityService : AccessibilityService() {
             return
         }
         val screenshotRequestId = beginSharedScreenshot("visual-x") ?: return
-        // roots are assembled with rootInActiveWindow first, then windows in
-        // z-order. Prefer that frontmost MAX surface over a larger background root.
-        val targetRoot = roots.firstOrNull { root ->
-            !Rect().also(root::getBoundsInScreen).isEmpty
-        } ?: run { endSharedScreenshot(screenshotRequestId); return }
+        // Resolve root, window ID and bounds from the SAME AccessibilityWindowInfo.
+        // Mixing rootInActiveWindow with a separately selected window ID can make
+        // us scan the wrong MAX Freeform window when two ad windows are open.
+        val expectedPackage = getSharedPreferences(AdAutoCloser.PREFS, MODE_PRIVATE)
+            .getString(AdAutoCloser.KEY_AD_PACKAGE, null)
+        val matchingWindow = runCatching {
+            windows.firstNotNullOfOrNull { window ->
+                val root = window.root ?: return@firstNotNullOfOrNull null
+                if (expectedPackage != null && root.packageName?.toString() != expectedPackage) {
+                    return@firstNotNullOfOrNull null
+                }
+                val bounds = Rect().also(root::getBoundsInScreen)
+                if (bounds.isEmpty) null else Triple(root, window.id, bounds)
+            }
+        }.getOrNull()
+        val fallbackRoot = roots.firstOrNull { root ->
+            (expectedPackage == null || root.packageName?.toString() == expectedPackage) &&
+                !Rect().also(root::getBoundsInScreen).isEmpty
+        }
+        val targetRoot = matchingWindow?.first ?: fallbackRoot
+            ?: run { endSharedScreenshot(screenshotRequestId); return }
         val targetPackage = targetRoot.packageName?.toString()
-        val targetWindowId = targetPackage?.let(::findMaxWindowId)
-        val targetWindowRect = Rect().also(targetRoot::getBoundsInScreen)
+        val targetWindowId = matchingWindow?.second
+        val targetWindowRect = matchingWindow?.third ?: Rect().also(targetRoot::getBoundsInScreen)
         runCatching {
             val screenshotExecutor = Executor { command -> mainHandler.post(command) }
             val screenshotCallback = object : TakeScreenshotCallback {
