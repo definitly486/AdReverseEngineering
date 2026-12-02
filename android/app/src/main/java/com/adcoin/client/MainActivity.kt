@@ -1066,7 +1066,6 @@ private fun DashboardScreen(
                     secondAdState == SecondaryMaxAdSession.State.LOADING -> "Загрузка второй рекламы…"
                     secondAdState == SecondaryMaxAdSession.State.SHOWING -> "Вторая реклама показывается"
                     secondAdState == SecondaryMaxAdSession.State.READY -> "Показать рекламу во втором окне"
-                    secondAdState == SecondaryMaxAdSession.State.FAILED -> "Повторить запуск второй рекламы"
                     else -> "Запустить вторую рекламу в отдельном окне"
                 }
             )
