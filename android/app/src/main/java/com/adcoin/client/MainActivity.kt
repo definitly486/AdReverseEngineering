@@ -880,8 +880,10 @@ private fun AdCoinApp(
                 lastLoggedBlockReason = blockReason
             }
 
+            val firstAdRequestedByAutomation =
+                state.infiniteMode && state.autoShowNext && !state.hasPlaybackStarted
             val watchButtonAvailable =
-                state.hasPlaybackStarted &&
+                (state.hasPlaybackStarted || firstAdRequestedByAutomation) &&
                 state.tokenPresent &&
                 !state.checkingReward &&
                 isActivityResumed &&
@@ -889,9 +891,9 @@ private fun AdCoinApp(
                 activeController.isReady() &&
                 !activeController.isShowing()
 
-            if (!state.hasPlaybackStarted) {
-                // На старте приложения ждём ручного запуска первого ролика.
-                // onAdDisplayed активирует этот же цикл без изменения его логики.
+            if (!state.hasPlaybackStarted && !firstAdRequestedByAutomation) {
+                // Обычный запуск ждёт ручного первого ролика; ADB-автозапуск
+                // разрешает первый показ только после явного startInfiniteMode().
             } else if (watchButtonAvailable) {
                 if (activeController!!.isShowing()) {
                     if (state.autoShowNext) vm.consumeAutoShowRequest()
