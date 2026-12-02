@@ -699,8 +699,6 @@ private fun AdCoinApp(
                 state = state,
                 vm = vm,
                 controller = controller,
-                onEnterPip = onEnterPip,
-                onExitPip = onExitPip,
                 isActivityResumed = isActivityResumed,
                 onLaunchFreeform = onLaunchFreeform,
                 onOpenStatsWindow = onOpenStatsWindow,
