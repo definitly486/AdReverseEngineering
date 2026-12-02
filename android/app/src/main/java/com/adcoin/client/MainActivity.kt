@@ -885,7 +885,7 @@ private fun DashboardScreen(
                 if (controller == null) {
                     "Инициализация рекламы..."
                 } else {
-                    "Смотреть рекламу"
+                    "Смотреть рекламу в Freeform"
                 }
             )
         }
