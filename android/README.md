@@ -79,3 +79,8 @@ Freeform shell commands run through the Magisk-granted `su` shell.
 The MAX black-frame detector retains the 60% black-pixel threshold and
 3-second confirmation period. The visual close-X path keeps the original
 screenshot callback flow and dispatches the tap directly after a match.
+
+
+## Release automation
+
+Pushes to `feature/android12-magisk-preserve-overlay` build a signed release APK and publish it as a GitHub Release. Configure the repository Actions secrets `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD`, `APPLOVIN_SDK_KEY`, and `APPLOVIN_REWARDED_AD_UNIT_ID`.
