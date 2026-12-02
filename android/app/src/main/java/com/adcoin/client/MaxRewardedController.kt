@@ -58,6 +58,10 @@ class MaxRewardedController(
 
     private val loadRetryRunnable = Runnable {
         retryScheduled = false
+        if (isShowing.get() || awaitingDisplayCallback) {
+            Log.i("AdCoin.MaxRewarded", "Skipping retry: rewarded ad is currently showing")
+            return@Runnable
+        }
         if (!rewardedAd.isReady) {
             Log.i("AdCoin.MaxRewarded", "Retrying ad load (attempt ${loadRetryAttempt + 1})")
             rewardedAd.loadAd()
@@ -70,6 +74,10 @@ class MaxRewardedController(
     }
 
     fun load() {
+        if (isShowing.get() || awaitingDisplayCallback) {
+            Log.i("AdCoin.MaxRewarded", "load() deferred: rewarded ad is currently showing")
+            return
+        }
         if (rewardedAd.isReady) {
             cancelLoadRetry()
             return
