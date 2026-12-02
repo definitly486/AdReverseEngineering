@@ -148,54 +148,54 @@ class AdCloseAccessibilityService : AccessibilityService() {
             Log.w(TAG, "Refusing MAX task close: invalid package name")
             return false
         }
-// Merge stderr into stdout so shell, dumpsys and am errors are visible in logcat.
-        // Match the ActivityRecord line while retaining the task ID from its Task{... #ID} or TaskRecord{... #ID} header.
+
+        // Android 12 on this device does not implement "am task remove".
+        // Resolve MAX's own RootTask ID from am stack list and remove only that stack.
         val command = """
-            exec 2>&1
             echo MAX_CLOSE_DIAG_BEGIN
             id
-            EXPECTED_PACKAGE='${expectedPackage}'
-            DUMP_OUTPUT=${'$'}(dumpsys activity activities 2>&1)
-            DUMP_STATUS=${'$'}?
-            if [ "${'$'}{DUMP_STATUS}" -ne 0 ]; then
-                echo "DUMPSYS_FAILED exit=${'$'}{DUMP_STATUS}"
-                echo "${'$'}{DUMP_OUTPUT}"
+            EXPECTED_PACKAGE='${'$'}{expectedPackage}'
+            STACK_OUTPUT=${'$'}(am stack list 2>&1)
+            STACK_STATUS=${'$'}?
+            if [ "${'$'}{STACK_STATUS}" -ne 0 ]; then
+                echo "AM_STACK_LIST_FAILED exit=${'$'}{STACK_STATUS}"
+                printf '%s\\n' "${'$'}{STACK_OUTPUT}"
                 exit 20
             fi
-            TASK_ID=${'$'}(printf '%s\n' "${'$'}{DUMP_OUTPUT}" | awk -v pkg="${'$'}{EXPECTED_PACKAGE}" '
-                /Task(Record)?[{]/ {
-                    taskId = ""
-                    if (match(${'$'}0, /#[0-9]+/)) {
-                        taskId = substr(${'$'}0, RSTART + 1, RLENGTH - 1)
-                    }
+
+            STACK_ID=${'$'}(printf '%s\\n' "${'$'}{STACK_OUTPUT}" | awk -v pkg="${'$'}{EXPECTED_PACKAGE}" '
+                /^RootTask id=/ {
+                    stackId = ${'$'}2
+                    sub(/^id=/, "", stackId)
                 }
-                taskId != "" && index(${'$'}0, pkg) && /AppLovinFullscreen(Activity|ImmersiveActivity)/ {
-                    print taskId
+                /^[[:space:]]*taskId=/ && index(${ '$' }0, pkg) && ${ '$' }0 ~ /com[.]applovin[.]adview[.]AppLovinFullscreen(Activity|ImmersiveActivity)/ {
+                    print stackId
                     exit
                 }
             ')
-            if [ -z "${'$'}{TASK_ID}" ]; then
-                echo "MAX_TASK_NOT_FOUND package=${'$'}{EXPECTED_PACKAGE}"
-                printf '%s\n' "${'$'}{DUMP_OUTPUT}" | grep -E -C 3 "Task\\{| ${'$'}{EXPECTED_PACKAGE}|AppLovinFullscreen" | head -n 100
+
+            if [ -z "${'$'}{STACK_ID}" ]; then
+                echo "MAX_STACK_NOT_FOUND package=${'$'}{EXPECTED_PACKAGE}"
+                printf '%s\\n' "${'$'}{STACK_OUTPUT}" | grep -F -e "${'$'}{EXPECTED_PACKAGE}" -e "AppLovinFullscreen" || true
                 exit 3
             fi
-            echo "MAX_TASK_MATCHED taskId=${'$'}{TASK_ID} package=${'$'}{EXPECTED_PACKAGE}"
-            am task remove "${'$'}{TASK_ID}"
-            AM_STATUS=${'$'}?
-            echo "MAX_TASK_REMOVE_EXIT=${'$'}{AM_STATUS} taskId=${'$'}{TASK_ID}"
-            exit "${'$'}{AM_STATUS}"
+
+            echo "MAX_STACK_MATCHED stackId=${'$'}{STACK_ID} package=${'$'}{EXPECTED_PACKAGE}"
+            am stack remove "${'$'}{STACK_ID}"
+            REMOVE_STATUS=${'$'}?
+            echo "MAX_STACK_REMOVE_EXIT=${'$'}{REMOVE_STATUS} stackId=${'$'}{STACK_ID}"
+            exit "${'$'}{REMOVE_STATUS}"
         """.trimIndent()
         return runCatching {
             val process = RootShell.start(command)
             val output = process.inputStream.bufferedReader().use { it.readText() }.trim()
             val exitCode = process.waitFor()
-            Log.i(TAG, "MAX task removal exit=$exitCode taskOutput=$output package=$expectedPackage")
+            Log.i(TAG, "MAX stack removal exit=$exitCode taskOutput=$output package=$expectedPackage")
             exitCode == 0
         }.onFailure {
-            Log.e(TAG, "Failed to remove MAX Freeform task package=$expectedPackage", it)
+            Log.e(TAG, "Failed to remove MAX RootTask package=$expectedPackage", it)
         }.getOrDefault(false)
     }
-
     override fun onServiceConnected() {
         super.onServiceConnected()
         Log.i(TAG, "accessibility service connected")
