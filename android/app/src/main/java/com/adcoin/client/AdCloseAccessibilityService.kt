@@ -159,16 +159,16 @@ class AdCloseAccessibilityService : AccessibilityService() {
             STACK_STATUS=${'$'}?
             if [ "${'$'}{STACK_STATUS}" -ne 0 ]; then
                 echo "AM_STACK_LIST_FAILED exit=${'$'}{STACK_STATUS}"
-                printf '%s\\n' "${'$'}{STACK_OUTPUT}"
+                printf '%s\n' "${'$'}{STACK_OUTPUT}"
                 exit 20
             fi
 
-            STACK_ID=${'$'}(printf '%s\\n' "${'$'}{STACK_OUTPUT}" | awk -v pkg="${'$'}{EXPECTED_PACKAGE}" '
+            STACK_ID=${'$'}(printf '%s\n' "${'$'}{STACK_OUTPUT}" | awk -v pkg="${'$'}{EXPECTED_PACKAGE}" '
                 /^RootTask id=/ {
-                    stackId = ${'$'}2
+                    stackId = $2
                     sub(/^id=/, "", stackId)
                 }
-                /^[[:space:]]*taskId=/ && index(${ '$' }0, pkg) && ${ '$' }0 ~ /com[.]applovin[.]adview[.]AppLovinFullscreen(Activity|ImmersiveActivity)/ {
+                /^[[:space:]]*taskId=/ && index($0, pkg) && index($0, "AppLovinFullscreen") {
                     print stackId
                     exit
                 }
@@ -176,7 +176,7 @@ class AdCloseAccessibilityService : AccessibilityService() {
 
             if [ -z "${'$'}{STACK_ID}" ]; then
                 echo "MAX_STACK_NOT_FOUND package=${'$'}{EXPECTED_PACKAGE}"
-                printf '%s\\n' "${'$'}{STACK_OUTPUT}" | grep -F -e "${'$'}{EXPECTED_PACKAGE}" -e "AppLovinFullscreen" || true
+                printf '%s\n' "${'$'}{STACK_OUTPUT}" | grep -F -e "${'$'}{EXPECTED_PACKAGE}" -e "AppLovinFullscreen" || true
                 exit 3
             fi
 
