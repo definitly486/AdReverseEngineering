@@ -388,12 +388,10 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun requestStatsWindow() {
-        if (!RootShell.isAvailable()) { showToast("Нужен root-доступ Magisk"); return }
         launchStatsInFreeform()
     }
 
     private fun requestTimerWindow() {
-        if (!RootShell.isAvailable()) { showToast("Нужен root-доступ Magisk"); return }
         launchTimerInFreeform()
     }
 
@@ -446,7 +444,6 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun requestLogcatWindow() {
-        if (!RootShell.isAvailable()) { showToast("Нужен root-доступ Magisk"); return }
         launchLogcatInFreeform()
     }
 
