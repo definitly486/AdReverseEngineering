@@ -1,4 +1,4 @@
-name: Android Release Build
+name: Android 12+ Magisk Release
 
 on:
   push:
@@ -10,18 +10,18 @@ permissions:
   contents: write
 
 concurrency:
-  group: android-release-build-${{ github.ref }}
+  group: android12-magisk-release-${{ github.ref }}
   cancel-in-progress: false
 
 jobs:
   release:
     if: github.ref == 'refs/heads/feature/android12-magisk-preserve-overlay'
-    name: Build and publish Release APK
+    name: Build, sign and publish Android 12+ APK
     runs-on: ubuntu-latest
     timeout-minutes: 45
 
     steps:
-      - name: Checkout
+      - name: Checkout selected branch
         uses: actions/checkout@v4
         with:
           ref: ${{ github.ref_name }}
@@ -88,7 +88,7 @@ jobs:
           body: |
             Автоматическая сборка Android 12+ с Magisk root.
 
-Сохранены исходные алгоритмы визуального поиска крестика и обнаружения чёрного экрана.
+            Сохранены исходные алгоритмы визуального поиска крестика и обнаружения чёрного экрана.
 
             Основа: `feature/full-screen-black-overlay-64bd67b`.
             Commit сборки: ${{ github.sha }}
