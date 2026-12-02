@@ -898,8 +898,6 @@ private fun AdCoinApp(
                 if (activeController!!.isShowing()) {
                     if (state.autoShowNext) vm.consumeAutoShowRequest()
                 } else {
-                    if (state.autoShowNext) vm.consumeAutoShowRequest()
-
                     Log.i(
                         TAG,
                         "Main screen Watch ad button is enabled (MAX ready); starting ad"
@@ -907,13 +905,17 @@ private fun AdCoinApp(
                     // Не переводим MainActivity в PiP перед показом рекламы:
                     // PiP перекрывает рекламное Activity и перехватывает касания.
                     val shown = activeController.show()
-                    if (!shown) {
+                    if (shown) {
+                        if (state.autoShowNext) vm.consumeAutoShowRequest()
+                    } else {
                         Log.w(
                             TAG,
                             "Automatic Watch ad attempt failed; will check readiness again"
                         )
                         if (state.infiniteMode) {
-                            vm.setMessage("Не удалось запустить ролик. Повторно проверяем готовность MAX.")
+                            // Keep the explicit auto-show request pending so the next
+                            // readiness poll can retry the first (or next) impression.
+                            vm.setMessage("Не удалось запустить ролик. Повторяем попытку запуска MAX.")
                         }
                     }
                 }
