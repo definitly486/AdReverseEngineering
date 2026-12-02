@@ -28,23 +28,22 @@ internal class MaxBlackContentDetector(
     private var lastSuccessfulScanAt = 0L
 
     fun scan(roots: List<AccessibilityNodeInfo>, expectedPackage: String) {
-        // Fullscreen MAX ads and Freeform MAX ads are handled identically.
-        // Accessibility may expose a small overlay root before the Activity root,
-        // so inspect every MAX root and sample the largest visible content area.
-        val matchingRoots = roots.filter { it.packageName?.toString() == expectedPackage }
-        val rootAndBounds = matchingRoots.mapNotNull { candidate ->
-            val rect = Rect().also(candidate::getBoundsInScreen)
-            if (rect.isEmpty) null else candidate to rect
-        }
-        val selected = rootAndBounds.maxByOrNull { (_, rect) ->
-            rect.width().toLong() * rect.height().toLong()
-        } ?: run {
-            reset("no_matching_visible_root")
-            Log.d(TAG, "SCREENSHOT_SKIP source=black-content reason=no_matching_visible_root package=" + expectedPackage + " roots=" + roots.size + " matching=" + matchingRoots.size)
+        // Match the known-good full-screen black-overlay detector:
+        // sample the first MAX accessibility root rather than selecting the
+        // largest root, which may be a different overlay/container.
+        val root = roots.firstOrNull { it.packageName?.toString() == expectedPackage }
+            ?: run {
+                reset("no_matching_root")
+                Log.d(TAG, "SCREENSHOT_SKIP source=black-content reason=no_matching_root package=" + expectedPackage + " roots=" + roots.size)
+                return
+            }
+        val windowRect = Rect().also(root::getBoundsInScreen)
+        if (windowRect.isEmpty) {
+            reset("empty_window")
+            Log.d(TAG, "SCREENSHOT_SKIP source=black-content reason=empty_window package=" + expectedPackage)
             return
         }
-        val windowRect = selected.second
-        Log.d(TAG, "BLACK_SCAN_TARGET package=" + expectedPackage + " roots=" + matchingRoots.size + " selectedBounds=" + windowRect)
+        Log.d(TAG, "BLACK_SCAN_TARGET package=" + expectedPackage + " selectedBounds=" + windowRect)
         if (!beginScreenshot()) return
 
         runCatching {
@@ -75,8 +74,8 @@ internal class MaxBlackContentDetector(
                                     return
                                 }
 
-                                // A larger stratified grid is more reliable for mixed
-                                // video frames, thin overlays and partially black surfaces.
+                                // Keep the 24x24 sampling used by the known-good
+                                // full-screen black-overlay implementation.
                                 val columns = minOf(SAMPLE_SIZE, bounds.width()).coerceAtLeast(1)
                                 val rows = minOf(SAMPLE_SIZE, bounds.height()).coerceAtLeast(1)
                                 val total = columns * rows
@@ -173,8 +172,8 @@ internal class MaxBlackContentDetector(
         const val KEY_RATIO = "black_screen_ratio"
         const val KEY_DETECTED_AT = "black_screen_detected_at"
         private const val TAG = "AdCoin.MaxBlack"
-        private const val SAMPLE_SIZE = 48
-        private const val CHANNEL_THRESHOLD = 64
+        private const val SAMPLE_SIZE = 24
+        private const val CHANNEL_THRESHOLD = 24
         private const val BLACK_RATIO_THRESHOLD = 0.60f
         // Require sustained black content, not a single transition frame.
         // If screenshots stop arriving, the next frame starts a fresh confirmation period.
