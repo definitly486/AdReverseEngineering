@@ -86,9 +86,12 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: dual-install-${{ github.run_number }}
-          name: AdReverse dual install #${{ github.run_number }}
+          name: "AdReverse dual install #${{ github.run_number }}"
           body: |
-            Автоматическая сборка двух устанавливаемых экземпляров из ветки `feature/dual-install-freeform`.\n\n- `AdReverse.apk` — основное приложение.\n- `AdReverse-2.apk` — вторая копия с отдельным package ID.
+            Автоматическая сборка двух устанавливаемых экземпляров из ветки `feature/dual-install-freeform`.
+
+- `app-primary-release.apk` — основное приложение.
+- `app-second-release.apk` — вторая копия с отдельным package ID.
 
             Commit: ${{ github.sha }}
           target_commitish: feature/dual-install-freeform
