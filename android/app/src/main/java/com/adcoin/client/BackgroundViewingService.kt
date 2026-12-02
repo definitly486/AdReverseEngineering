@@ -20,7 +20,6 @@ import android.util.Log
 class BackgroundViewingService : Service() {
 
     private var modeWakeLock: PowerManager.WakeLock? = null
-    private var displayWakeLock: PowerManager.WakeLock? = null
 
     override fun onCreate() {
         super.onCreate()
@@ -33,7 +32,7 @@ class BackgroundViewingService : Service() {
             return START_NOT_STICKY
         }
 
-        applyScreenPowerMode()
+        acquireSessionWakeLock()
 
         val notification = buildNotification()
         try {
@@ -49,7 +48,6 @@ class BackgroundViewingService : Service() {
         } catch (error: Exception) {
             Log.e(TAG, "Unable to start foreground session service", error)
             releaseModeWakeLock()
-            releaseDisplayWakeLock()
             stopSelf(startId)
             return START_NOT_STICKY
         }
@@ -65,29 +63,14 @@ class BackgroundViewingService : Service() {
 
     override fun onDestroy() {
         releaseModeWakeLock()
-        releaseDisplayWakeLock()
         super.onDestroy()
         Log.i(TAG, "background session service stopped")
     }
 
-    /**
-     * Keep CPU work alive in either mode.
-     *
-     * DIM additionally holds the display in Android's dimmed-on state. This is
-     * deliberately separate from the Activity window flag: it protects the
-     * display during long-running Freeform/MAX sessions even if Android
-     * temporarily stops treating one of those windows as resumed.
-     *
-     * SCREEN_OFF keeps only the CPU wake lock and lets the display turn off.
-     */
-    private fun applyScreenPowerMode() {
+    /** Keep CPU awake during an active viewing session; do not alter display brightness. */
+    private fun acquireSessionWakeLock() {
         releaseModeWakeLock()
-        releaseDisplayWakeLock()
-
         val powerManager = getSystemService(PowerManager::class.java)
-        val mode = sessionPrefs().getString(KEY_SCREEN_MODE, SCREEN_MODE_DIM)
-            ?: SCREEN_MODE_DIM
-
         val cpuWakeLock = powerManager.newWakeLock(
             PowerManager.PARTIAL_WAKE_LOCK,
             "${packageName}:FreeformSession"
@@ -96,29 +79,10 @@ class BackgroundViewingService : Service() {
             cpuWakeLock.setReferenceCounted(false)
             cpuWakeLock.acquire()
             modeWakeLock = cpuWakeLock
-            Log.i(TAG, "CPU wake lock acquired")
+            Log.i(TAG, "CPU wake lock acquired; display brightness is unchanged")
         } catch (error: Exception) {
             Log.e(TAG, "Could not acquire CPU wake lock", error)
             runCatching { if (cpuWakeLock.isHeld) cpuWakeLock.release() }
-        }
-
-        if (mode == SCREEN_MODE_DIM) {
-            @Suppress("DEPRECATION")
-            val screenWakeLock = powerManager.newWakeLock(
-                PowerManager.SCREEN_DIM_WAKE_LOCK,
-                "${packageName}:DimDisplay"
-            )
-            try {
-                screenWakeLock.setReferenceCounted(false)
-                screenWakeLock.acquire()
-                displayWakeLock = screenWakeLock
-                Log.i(TAG, "Display wake lock acquired for DIM mode")
-            } catch (error: Exception) {
-                Log.e(TAG, "Could not acquire DIM display wake lock", error)
-                runCatching { if (screenWakeLock.isHeld) screenWakeLock.release() }
-            }
-        } else {
-            Log.i(TAG, "Display wake lock not used for screen-off mode")
         }
     }
 
@@ -189,9 +153,6 @@ class BackgroundViewingService : Service() {
         const val KEY_INFINITE_MODE = "infinite_mode"
         const val KEY_VIDEOS_COMPLETED = "videos_completed"
         const val KEY_LAST_REWARD_AT = "last_reward_at"
-        const val KEY_SCREEN_MODE = "screen_power_mode"
-        const val SCREEN_MODE_DIM = "dim"
-        const val SCREEN_MODE_OFF = "screen_off"
 
         fun start(context: android.content.Context) {
             val intent = Intent(context, BackgroundViewingService::class.java)
