@@ -331,7 +331,7 @@ class MainActivity : ComponentActivity() {
                     }
                 }
             } catch (e: Exception) {
-                Log.e(TAG, "Ошибка включения Accessibility через Shizuku", e)
+                Log.e(TAG, "Ошибка включения Accessibility через root", e)
                 runOnUiThread { showToast("Ошибка включения Accessibility: ${e.message ?: "неизвестная ошибка"}") }
             }
         }.start()
@@ -378,7 +378,7 @@ class MainActivity : ComponentActivity() {
                         exit 2
                     fi
                 """.trimIndent()
-                val process = Shizuku.newProcess(arrayOf("sh", "-c", command), null, null)
+                val process = RootShell.start(command)
                 val output = process.inputStream.bufferedReader().use { it.readText() }
                 val exitCode = process.waitFor()
                 Log.i(TAG, "MAX Freeform task resize exit=$exitCode output=$output")
@@ -434,7 +434,7 @@ class MainActivity : ComponentActivity() {
                         exit 1
                     fi
                 """.trimIndent()
-                val process = Shizuku.newProcess(arrayOf("sh", "-c", command), null, null)
+                val process = RootShell.start(command)
                 val output = process.inputStream.bufferedReader().use { it.readText() }
                 val exitCode = process.waitFor()
                 Log.i(TAG, "Timer Freeform command exit=$exitCode output=$output")
@@ -459,18 +459,12 @@ class MainActivity : ComponentActivity() {
     private fun launchLogcatInFreeform() {
         Thread {
             try {
-                if (!Shizuku.pingBinder() ||
-                    Shizuku.checkSelfPermission() != PackageManager.PERMISSION_GRANTED
-                ) {
-                    runOnUiThread { showToast("Shizuku отключён или разрешение отозвано") }
-                    return@Thread
-                }
                 val command = """
                     settings put global enable_freeform_support 1
                     settings put global force_resizable_activities 1
                     am start --windowingMode 5 -f 0x10000000 -n com.pavloffmedev.dcn/com.adcoin.client.LogcatActivity
                 """.trimIndent()
-                val process = Shizuku.newProcess(arrayOf("sh", "-c", command), null, null)
+                val process = RootShell.start(command)
                 val output = process.inputStream.bufferedReader().use { it.readText() }
                 val exitCode = process.waitFor()
                 Log.i(TAG, "Logcat Freeform command exit=$exitCode output=$output")
@@ -490,12 +484,6 @@ class MainActivity : ComponentActivity() {
     private fun launchStatsInFreeform() {
         Thread {
             try {
-                if (!Shizuku.pingBinder() ||
-                    Shizuku.checkSelfPermission() != PackageManager.PERMISSION_GRANTED
-                ) {
-                    runOnUiThread { showToast("Shizuku отключён или разрешение отозвано") }
-                    return@Thread
-                }
                 val command = """
                     settings put global enable_freeform_support 1
                     settings put global force_resizable_activities 1
@@ -526,7 +514,7 @@ class MainActivity : ComponentActivity() {
                         exit 1
                     fi
                 """.trimIndent()
-                val process = Shizuku.newProcess(arrayOf("sh", "-c", command), null, null)
+                val process = RootShell.start(command)
                 val output = process.inputStream.bufferedReader().use { it.readText() }
                 val exitCode = process.waitFor()
                 Log.i(TAG, "Stats Freeform command exit=$exitCode output=$output")
@@ -544,13 +532,6 @@ class MainActivity : ComponentActivity() {
     private fun launchInFreeform() {
         Thread {
             try {
-                if (!Shizuku.pingBinder() ||
-                    Shizuku.checkSelfPermission() != PackageManager.PERMISSION_GRANTED
-                ) {
-                    runOnUiThread { showToast("Shizuku отключён или разрешение отозвано") }
-                    return@Thread
-                }
-
                 val command = """
                     settings put global enable_freeform_support 1
                     settings put global force_resizable_activities 1
@@ -579,7 +560,7 @@ class MainActivity : ComponentActivity() {
                         exit 2
                     fi
                 """.trimIndent()
-                val process = Shizuku.newProcess(arrayOf("sh", "-c", command), null, null)
+                val process = RootShell.start(command)
                 val output = process.inputStream.bufferedReader().use { it.readText() }
                 val exitCode = process.waitFor()
 
@@ -594,7 +575,7 @@ class MainActivity : ComponentActivity() {
             } catch (e: Exception) {
                 Log.e(TAG, "Ошибка запуска Freeform через root", e)
                 runOnUiThread {
-                    showToast("Ошибка Shizuku: ${e.message ?: "неизвестная ошибка"}")
+                    showToast("Ошибка root: ${e.message ?: "неизвестная ошибка"}")
                 }
             }
         }.start()
