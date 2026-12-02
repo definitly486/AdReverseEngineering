@@ -24,7 +24,7 @@ internal object RootShell {
     }
 
     fun start(command: String): Process =
-        ProcessBuilder("su", "-c", command).start()
+        ProcessBuilder("su", "-c", command).redirectErrorStream(true).start()
 
     fun isAvailable(): Boolean = run("id").let {
         it.success && it.output.contains("uid=0")
