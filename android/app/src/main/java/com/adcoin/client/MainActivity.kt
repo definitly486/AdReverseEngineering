@@ -34,6 +34,10 @@ import kotlinx.coroutines.delay
 
 private const val TAG = "AdCoin"
 private const val EXTRA_FREEFORM_RELAUNCH = "freeform_relaunch"
+private const val EXTRA_ADB_MODE = "adb_mode"
+private const val EXTRA_ADB_EMAIL = "adb_email"
+private const val EXTRA_ADB_CODE = "adb_code"
+private const val EXTRA_ADB_START = "adb_start"
 private const val SHIZUKU_REQUEST_CODE = 4107
 private const val SHIZUKU_STATS_REQUEST_CODE = 4108
 private const val SHIZUKU_LOGCAT_REQUEST_CODE = 4109
@@ -110,7 +114,49 @@ class MainActivity : ComponentActivity() {
             )
         }
 
+        handleAdbIntent(intent)
         initializeAppLovin()
+    }
+
+    /**
+     * ADB-only login bridge. Email and one-time code are consumed from explicit
+     * Activity extras and are never written to logs or preferences.
+     */
+    private fun handleAdbIntent(source: Intent?) {
+        if (source == null) return
+        val vm = adCoinViewModel ?: return
+        if (source.getBooleanExtra(EXTRA_ADB_MODE, false)) {
+            autoFreeformLaunchAttempted = true
+        }
+
+        val email = source.getStringExtra(EXTRA_ADB_EMAIL)?.trim()
+        if (!email.isNullOrBlank()) {
+            source.removeExtra(EXTRA_ADB_EMAIL)
+            vm.setEmail(email)
+            vm.sendCode()
+            showToast("Запрос кода авторизации отправлен")
+            return
+        }
+
+        val code = source.getStringExtra(EXTRA_ADB_CODE)?.trim()
+        if (!code.isNullOrBlank()) {
+            source.removeExtra(EXTRA_ADB_CODE)
+            vm.setCode(code)
+            vm.login(autoStart = true)
+            showToast("Код передан. Выполняется вход и запуск просмотра")
+            return
+        }
+
+        if (source.getBooleanExtra(EXTRA_ADB_START, false)) {
+            source.removeExtra(EXTRA_ADB_START)
+            vm.refreshWallet(autoStart = true)
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handleAdbIntent(intent)
     }
 
     private fun initializeAppLovin() {
@@ -216,7 +262,8 @@ class MainActivity : ComponentActivity() {
         // the first launch into Freeform; the marker prevents a relaunch loop.
         if (!autoFreeformLaunchAttempted &&
             !isInMultiWindowMode &&
-            !intent.getBooleanExtra(EXTRA_FREEFORM_RELAUNCH, false)
+            !intent.getBooleanExtra(EXTRA_FREEFORM_RELAUNCH, false) &&
+            !intent.getBooleanExtra(EXTRA_ADB_MODE, false)
         ) {
             autoFreeformLaunchAttempted = true
             window.decorView.post { requestFreeformLaunch() }
