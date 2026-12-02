@@ -31,8 +31,6 @@ internal class MaxBlackContentDetector(
     private var reported = false
 
     fun scan(roots: List<AccessibilityNodeInfo>, expectedPackage: String, windowId: Int? = null) {
-        // MAX can expose multiple accessibility roots in Freeform mode.
-        // Select the largest valid surface instead of depending on root ordering.
         val windowRect = roots
             .asSequence()
             .filter { it.packageName?.toString() == expectedPackage }
@@ -40,7 +38,7 @@ internal class MaxBlackContentDetector(
             .filterNot { it.isEmpty }
             .maxByOrNull { it.width().toLong() * it.height().toLong() }
             ?: run {
-                Log.d(TAG, "SCREENSHOT_SKIP source=black-content reason=no_valid_matching_root package=" + expectedPackage + " roots=" + roots.size)
+                Log.d(TAG, "SCREENSHOT_SKIP source=black-content reason=no_valid_matching_root package=$expectedPackage roots=${roots.size}")
                 reset("no_valid_matching_root")
                 return
             }
@@ -51,110 +49,114 @@ internal class MaxBlackContentDetector(
         }
 
         val screenshotRequestId = beginScreenshot() ?: return
-
-        runCatching {
+        try {
             val screenshotExecutor = Executor { command -> handler.post(command) }
             val screenshotCallback = object : AccessibilityService.TakeScreenshotCallback {
-                    override fun onSuccess(result: AccessibilityService.ScreenshotResult) {
-                        val buffer = result.hardwareBuffer
-                        try {
-                            val hardwareBitmap = Bitmap.wrapHardwareBuffer(buffer, result.colorSpace)
-                                ?: run { reset("bitmap_unavailable"); return }
-                            val bitmap = hardwareBitmap.copy(Bitmap.Config.ARGB_8888, false)
-                                ?: run {
-                                    hardwareBitmap.recycle()
-                                    reset("software_bitmap_unavailable")
-                                    return
-                                }
-                            try {
-                                // API 34 window screenshots are cropped to the target window.
-                                val bounds = if (Build.VERSION.SDK_INT >= 34 && windowId != null) {
-                                    Rect(0, 0, bitmap.width, bitmap.height)
-                                } else {
-                                    Rect(
-                                        windowRect.left.coerceAtLeast(0),
-                                        windowRect.top.coerceAtLeast(0),
-                                        windowRect.right.coerceAtMost(bitmap.width),
-                                        windowRect.bottom.coerceAtMost(bitmap.height)
-                                    )
-                                }
-                                if (bounds.width() < MIN_WINDOW_SIZE || bounds.height() < MIN_WINDOW_SIZE) {
-                                    reset("window_out_of_screenshot")
-                                    return
-                                }
-
-                                // Adapt the grid to the actual small Freeform window.
-                                val columns = minOf(SAMPLE_SIZE, bounds.width()).coerceAtLeast(1)
-                                val rows = minOf(SAMPLE_SIZE, bounds.height()).coerceAtLeast(1)
-                                val total = columns * rows
-                                val blackThreshold = adaptiveBlackThreshold(bitmap, bounds, columns, rows)
-                                var blackPixels = 0
-                                for (gy in 0 until rows) {
-                                    val y = bounds.top + ((gy + 0.5f) * bounds.height() / rows).toInt()
-                                    for (gx in 0 until columns) {
-                                        val x = bounds.left + ((gx + 0.5f) * bounds.width() / columns).toInt()
-                                        val pixel = bitmap.getPixel(x, y)
-                                        if (Color.red(pixel) <= blackThreshold &&
-                                            Color.green(pixel) <= blackThreshold &&
-                                            Color.blue(pixel) <= blackThreshold
-                                        ) blackPixels++
-                                    }
-                                }
-
-                                val ratio = blackPixels.toFloat() / total
-                                Log.d(TAG, "SCREENSHOT_OK source=black-content bitmap=" + bitmap.width + "x" + bitmap.height + " window=$bounds sampled=" + columns + "x" + rows + " blackRatio=" + String.format(Locale.US, "%.3f", ratio) + " blackThreshold=$blackThreshold")
-                                val now = SystemClock.elapsedRealtime()
-                                if (ratio >= BLACK_RATIO_THRESHOLD) {
-                                    if (blackSince == 0L) blackSince = now
-                                    val duration = now - blackSince
-                                    if (!reported && duration >= CONFIRMATION_MS) {
-                                        reported = true
-                                        service.getSharedPreferences(AdAutoCloser.PREFS, 0).edit()
-                                            .putBoolean(KEY_DETECTED, true)
-                                            .putFloat(KEY_RATIO, ratio)
-                                            .putLong(KEY_DETECTED_AT, now)
-                                            .apply()
-                                        Log.w(TAG, "BLACK_MAX_CONTENT package=$expectedPackage ratio=${"%.3f".format(Locale.US, ratio)} durationMs=$duration window=$bounds")
-                                        onBlackContent(expectedPackage)
-                                    } else if (!reported) {
-                                        Log.d(TAG, "BLACK_MAX_CANDIDATE ratio=${"%.3f".format(Locale.US, ratio)} durationMs=$duration/$CONFIRMATION_MS")
-                                    }
-                                } else {
-                                    if (blackSince != 0L || reported) {
-                                        Log.i(TAG, "BLACK_MAX_CLEARED ratio=${"%.3f".format(Locale.US, ratio)}")
-                                    }
-                                    blackSince = 0L
-                                    reported = false
-                                    service.getSharedPreferences(AdAutoCloser.PREFS, 0).edit()
-                                        .putBoolean(KEY_DETECTED, false)
-                                        .putFloat(KEY_RATIO, ratio)
-                                        .apply()
-                                }
-                            } finally {
-                                bitmap.recycle()
+                override fun onSuccess(result: AccessibilityService.ScreenshotResult) {
+                    val buffer = result.hardwareBuffer
+                    try {
+                        val hardwareBitmap = Bitmap.wrapHardwareBuffer(buffer, result.colorSpace)
+                            ?: run {
+                                reset("bitmap_unavailable")
+                                return
+                            }
+                        val bitmap = hardwareBitmap.copy(Bitmap.Config.ARGB_8888, false)
+                            ?: run {
                                 hardwareBitmap.recycle()
+                                reset("software_bitmap_unavailable")
+                                return
+                            }
+                        try {
+                            val bounds = if (Build.VERSION.SDK_INT >= 34 && windowId != null) {
+                                Rect(0, 0, bitmap.width, bitmap.height)
+                            } else {
+                                Rect(
+                                    windowRect.left.coerceAtLeast(0),
+                                    windowRect.top.coerceAtLeast(0),
+                                    windowRect.right.coerceAtMost(bitmap.width),
+                                    windowRect.bottom.coerceAtMost(bitmap.height)
+                                )
+                            }
+                            if (bounds.width() < MIN_WINDOW_SIZE || bounds.height() < MIN_WINDOW_SIZE) {
+                                reset("window_out_of_screenshot")
+                                return
+                            }
+
+                            val columns = minOf(SAMPLE_SIZE, bounds.width()).coerceAtLeast(1)
+                            val rows = minOf(SAMPLE_SIZE, bounds.height()).coerceAtLeast(1)
+                            val total = columns * rows
+                            val blackThreshold = adaptiveBlackThreshold(bitmap, bounds, columns, rows)
+                            var blackPixels = 0
+                            for (gy in 0 until rows) {
+                                val y = bounds.top + ((gy + 0.5f) * bounds.height() / rows).toInt()
+                                for (gx in 0 until columns) {
+                                    val x = bounds.left + ((gx + 0.5f) * bounds.width() / columns).toInt()
+                                    val pixel = bitmap.getPixel(x, y)
+                                    if (Color.red(pixel) <= blackThreshold &&
+                                        Color.green(pixel) <= blackThreshold &&
+                                        Color.blue(pixel) <= blackThreshold
+                                    ) blackPixels++
+                                }
+                            }
+
+                            val ratio = blackPixels.toFloat() / total
+                            Log.d(TAG, "SCREENSHOT_OK source=black-content bitmap=${bitmap.width}x${bitmap.height} window=$bounds sampled=${columns}x${rows} blackRatio=${String.format(Locale.US, "%.3f", ratio)} blackThreshold=$blackThreshold")
+                            val now = SystemClock.elapsedRealtime()
+                            if (ratio >= BLACK_RATIO_THRESHOLD) {
+                                if (blackSince == 0L) blackSince = now
+                                val duration = now - blackSince
+                                if (!reported && duration >= CONFIRMATION_MS) {
+                                    reported = true
+                                    service.getSharedPreferences(AdAutoCloser.PREFS, 0).edit()
+                                        .putBoolean(KEY_DETECTED, true)
+                                        .putFloat(KEY_RATIO, ratio)
+                                        .putLong(KEY_DETECTED_AT, now)
+                                        .apply()
+                                    Log.w(TAG, "BLACK_MAX_CONTENT package=$expectedPackage ratio=${String.format(Locale.US, "%.3f", ratio)} durationMs=$duration window=$bounds")
+                                    onBlackContent(expectedPackage)
+                                } else if (!reported) {
+                                    Log.d(TAG, "BLACK_MAX_CANDIDATE ratio=${String.format(Locale.US, "%.3f", ratio)} durationMs=$duration/$CONFIRMATION_MS")
+                                }
+                            } else {
+                                if (blackSince != 0L || reported) {
+                                    Log.i(TAG, "BLACK_MAX_CLEARED ratio=${String.format(Locale.US, "%.3f", ratio)}")
+                                }
+                                blackSince = 0L
+                                reported = false
+                                service.getSharedPreferences(AdAutoCloser.PREFS, 0).edit()
+                                    .putBoolean(KEY_DETECTED, false)
+                                    .putFloat(KEY_RATIO, ratio)
+                                    .apply()
                             }
                         } finally {
-                            buffer.close()
-                            endScreenshot(screenshotRequestId)
+                            bitmap.recycle()
+                            hardwareBitmap.recycle()
                         }
-                    }
-
-                    override fun onFailure(errorCode: Int) {
+                    } finally {
+                        buffer.close()
                         endScreenshot(screenshotRequestId)
-                        reset("screenshot_failure_$errorCode")
-                        Log.w(TAG, "MAX black-content screenshot unavailable: code=$errorCode")
                     }
                 }
+
+                override fun onFailure(errorCode: Int) {
+                    try {
+                        reset("screenshot_failure_$errorCode")
+                        Log.w(TAG, "MAX black-content screenshot unavailable: code=$errorCode")
+                    } finally {
+                        endScreenshot(screenshotRequestId)
+                    }
+                }
+            }
+
             if (Build.VERSION.SDK_INT >= 34 && windowId != null) {
                 service.takeScreenshotOfWindow(windowId, screenshotExecutor, screenshotCallback)
             } else {
                 service.takeScreenshot(Display.DEFAULT_DISPLAY, screenshotExecutor, screenshotCallback)
             }
-        }.onFailure {
+        } catch (error: Throwable) {
             endScreenshot(screenshotRequestId)
             reset("screenshot_start_failure")
-            Log.w(TAG, "MAX black-content scan could not start", it)
+            Log.w(TAG, "MAX black-content scan could not start", error)
         }
     }
 
