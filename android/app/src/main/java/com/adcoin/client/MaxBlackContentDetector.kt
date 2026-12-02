@@ -36,8 +36,7 @@ internal class MaxBlackContentDetector(
             .asSequence()
             .filter { it.packageName?.toString() == expectedPackage }
             .map { Rect().also(it::getBoundsInScreen) }
-            .filterNot { it.isEmpty }
-            .maxByOrNull { it.width().toLong() * it.height().toLong() }
+            .firstOrNull { !it.isEmpty }
             ?: run {
                 Log.d(TAG, "SCREENSHOT_SKIP source=black-content reason=no_valid_matching_root package=$expectedPackage roots=${roots.size}")
                 onWindowTemporarilyUnavailable()
