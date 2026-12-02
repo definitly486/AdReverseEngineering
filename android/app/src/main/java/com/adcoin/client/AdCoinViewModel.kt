@@ -65,6 +65,7 @@ class AdCoinViewModel(application: Application) : AndroidViewModel(application) 
     // Snapshot taken when MAX actually starts displaying an ad. A reward is
     // considered confirmed only when the AdCoin API reports a higher balance.
     private var balanceBeforeCurrentAd: Double? = null
+    private var autoStartAfterWallet = false
 
     private val _state = MutableStateFlow(
         ClientState(
@@ -164,7 +165,8 @@ class AdCoinViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
-    fun login() {
+    fun login(autoStart: Boolean = false) {
+        if (autoStart) autoStartAfterWallet = true
         val current = _state.value
         if (current.code.isBlank()) {
             _state.value = current.copy(message = "Введите код из письма")
@@ -188,7 +190,8 @@ class AdCoinViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
-    fun refreshWallet() {
+    fun refreshWallet(autoStart: Boolean = false) {
+        if (autoStart) autoStartAfterWallet = true
         if (store.token().isNullOrBlank()) return
         viewModelScope.launch {
             _state.value = _state.value.copy(loading = true)
@@ -207,6 +210,17 @@ class AdCoinViewModel(application: Application) : AndroidViewModel(application) 
                             "Баланс загружен. ID аккаунта для MAX не найден — показ рекламы отключён."
                         } else null
                     )
+                    if (autoStartAfterWallet) {
+                        autoStartAfterWallet = false
+                        if (!(wallet.userId ?: store.userId()).isNullOrBlank()) {
+                            Log.i("AdCoin.ADB", "ADB login completed; starting infinite viewing")
+                            startInfiniteMode()
+                        } else {
+                            _state.value = _state.value.copy(
+                                message = "Авторизация выполнена, но API не вернул userId. Автозапуск просмотра невозможен."
+                            )
+                        }
+                    }
                 }
                 .onFailure { _state.value = _state.value.copy(loading = false, message = it.message ?: "Не удалось обновить баланс") }
         }
