@@ -36,8 +36,14 @@ class AdCloseAccessibilityService : AccessibilityService() {
     @Volatile
     private var screenshotInFlight = false
     private val screenshotGate = Any()
-    private val screenshotExecutor = Executors.newSingleThreadExecutor { runnable ->
-        Thread(runnable, "adcoin-visual-scan").apply { isDaemon = true }
+    // Android 12 dispatches screenshot callbacks on this dedicated thread.
+    // Keep it free of pixel analysis so a slow visual-X scan cannot queue up
+    // the next takeScreenshot callback while the shared gate is held.
+    private val screenshotCallbackExecutor = Executors.newSingleThreadExecutor { runnable ->
+        Thread(runnable, "adcoin-screenshot-callback").apply { isDaemon = true }
+    }
+    private val visualAnalysisExecutor = Executors.newSingleThreadExecutor { runnable ->
+        Thread(runnable, "adcoin-visual-analysis").apply { isDaemon = true }
     }
     private val blackContentDetector by lazy {
         MaxBlackContentDetector(this, mainHandler, { beginSharedScreenshot("black-content") }, ::endSharedScreenshot) { expectedPackage ->
@@ -134,7 +140,8 @@ class AdCloseAccessibilityService : AccessibilityService() {
     }
 
     override fun onDestroy() {
-        screenshotExecutor.shutdownNow()
+        screenshotCallbackExecutor.shutdownNow()
+        visualAnalysisExecutor.shutdownNow()
         super.onDestroy()
     }
 
@@ -358,7 +365,7 @@ class AdCloseAccessibilityService : AccessibilityService() {
                 android.view.Display.DEFAULT_DISPLAY,
                 Executor { command ->
                     if (Build.VERSION.SDK_INT <= Build.VERSION_CODES.S_V2) {
-                        screenshotExecutor.execute(command)
+                        screenshotCallbackExecutor.execute(command)
                     } else {
                         mainHandler.post(command)
                     }
@@ -378,44 +385,54 @@ class AdCloseAccessibilityService : AccessibilityService() {
                         }
 
                         var hardwareBitmap: Bitmap? = null
-                        var bitmap: Bitmap? = null
                         try {
                             hardwareBitmap = Bitmap.wrapHardwareBuffer(buffer, result.colorSpace)
                             if (hardwareBitmap == null) {
                                 Log.w(TAG, "SCREENSHOT_BITMAP_UNAVAILABLE source=visual-x")
                                 return
                             }
-                            bitmap = hardwareBitmap.copy(Bitmap.Config.ARGB_8888, false)
-                            if (bitmap == null) {
+                            val copiedBitmap = hardwareBitmap.copy(Bitmap.Config.ARGB_8888, false)
+                            if (copiedBitmap == null) {
                                 Log.w(TAG, "visual X screenshot could not create software bitmap")
                                 return
                             }
 
-                            // Release the global screenshot gate immediately after copying
-                            // the frame. Pixel analysis can be expensive and must never
-                            // block MAX black-content detection from taking its next frame.
+                            // The callback thread only copies the frame and releases
+                            // the screenshot gate. All pixel analysis runs elsewhere.
                             releaseScreenshot()
+                            Log.d(TAG, "SCREENSHOT_OK source=visual-x bitmap=" + copiedBitmap.width + "x" + copiedBitmap.height + " windows=" + windowRects.size)
 
-                            Log.d(TAG, "SCREENSHOT_OK source=visual-x bitmap=" + bitmap.width + "x" + bitmap.height + " windows=" + windowRects.size)
-                            var scannedWindows = 0
-                            for (windowRect in windowRects) {
-                                scannedWindows++
-                                val center = findGraphicX(bitmap, windowRect)
-                                if (center == null) {
-                                    Log.d(TAG, "VISUAL_X_NOT_FOUND window=$windowRect bitmap=" + bitmap.width + "x" + bitmap.height)
-                                    continue
+                            try {
+                                visualAnalysisExecutor.execute {
+                                    try {
+                                        var scannedWindows = 0
+                                        for (windowRect in windowRects) {
+                                            scannedWindows++
+                                            val center = findGraphicX(copiedBitmap, windowRect)
+                                            if (center == null) {
+                                                Log.d(TAG, "VISUAL_X_NOT_FOUND window=$windowRect bitmap=" + copiedBitmap.width + "x" + copiedBitmap.height)
+                                                continue
+                                            }
+                                            Log.i(TAG, "VISUAL_X_FOUND center=$center window=$windowRect")
+                                            mainHandler.post {
+                                                dispatchTap(center.first.toFloat(), center.second.toFloat())
+                                            }
+                                            break
+                                        }
+                                        Log.d(TAG, "VISUAL_X_SCAN_COMPLETE scannedWindows=$scannedWindows")
+                                    } catch (error: Throwable) {
+                                        Log.e(TAG, "VISUAL_X_ANALYSIS_FAILED", error)
+                                    } finally {
+                                        copiedBitmap.recycle()
+                                    }
                                 }
-                                Log.i(TAG, "VISUAL_X_FOUND center=$center window=$windowRect")
-                                mainHandler.post {
-                                    dispatchTap(center.first.toFloat(), center.second.toFloat())
-                                }
-                                break
+                            } catch (error: Throwable) {
+                                copiedBitmap.recycle()
+                                throw error
                             }
-                            Log.d(TAG, "VISUAL_X_SCAN_COMPLETE scannedWindows=$scannedWindows")
                         } catch (error: Throwable) {
                             Log.e(TAG, "VISUAL_X_CALLBACK_FAILED", error)
                         } finally {
-                            bitmap?.recycle()
                             hardwareBitmap?.recycle()
                             // Covers every early return and exception before the
                             // normal release point above.
