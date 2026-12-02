@@ -3,7 +3,7 @@ name: Android Release Build
 on:
   push:
     branches:
-      - feature/freeform-screen-power-modes
+      - feature/dual-install-freeform
   workflow_dispatch:
 
 permissions:
@@ -15,7 +15,7 @@ concurrency:
 
 jobs:
   release:
-    if: github.ref == 'refs/heads/feature/freeform-screen-power-modes'
+    if: github.ref == 'refs/heads/feature/dual-install-freeform'
     name: Build and publish Release APK
     runs-on: ubuntu-latest
     timeout-minutes: 45
@@ -70,27 +70,31 @@ jobs:
           ANDROID_VERSION_CODE: ${{ github.run_number }}
           BUILD_BRANCH: ${{ github.ref_name }}
           BUILD_COMMIT: ${{ github.sha }}
-        run: gradle --no-daemon --stacktrace assembleRelease
+        run: gradle --no-daemon --stacktrace assemblePrimaryRelease assembleSecondRelease
 
       - name: Upload APK as workflow artifact
         uses: actions/upload-artifact@v4
         with:
-          name: AdCoin-freeform-screen-modes-${{ github.run_number }}
-          path: android/app/build/outputs/apk/release/app-release.apk
+          name: AdReverse-dual-install-${{ github.run_number }}
+          path: |
+            android/app/build/outputs/apk/primary/release/app-primary-release.apk
+            android/app/build/outputs/apk/second/release/app-second-release.apk
           if-no-files-found: error
           retention-days: 30
 
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: build-${{ github.run_number }}
-          name: Latest build #${{ github.run_number }}
+          tag_name: dual-install-${{ github.run_number }}
+          name: AdReverse dual install #${{ github.run_number }}
           body: |
-            Автоматическая сборка ветки `feature/freeform-screen-power-modes`.
+            Автоматическая сборка двух устанавливаемых экземпляров из ветки `feature/dual-install-freeform`.\n\n- `AdReverse.apk` — основное приложение.\n- `AdReverse-2.apk` — вторая копия с отдельным package ID.
 
             Commit: ${{ github.sha }}
-          target_commitish: feature/freeform-screen-power-modes
-          files: android/app/build/outputs/apk/release/app-release.apk
+          target_commitish: feature/dual-install-freeform
+          files: |
+            android/app/build/outputs/apk/primary/release/app-primary-release.apk
+            android/app/build/outputs/apk/second/release/app-second-release.apk
           fail_on_unmatched_files: true
           make_latest: true
           generate_release_notes: true
