@@ -422,7 +422,7 @@ class MainActivity : ComponentActivity() {
                         RIGHT=${'$'}((LEFT + WINDOW_WIDTH))
                         BOTTOM=${'$'}WINDOW_HEIGHT
                         echo "Resizing MAX task ${'$'}TASK_ID to ${'$'}LEFT,0,${'$'}RIGHT,${'$'}BOTTOM"
-                        am task resize "${'$'}TASK_ID" "${'$'}LEFT,0,${'$'}RIGHT,${'$'}BOTTOM" || exit ${'$'}?
+                        am task resize "${'$'}TASK_ID" "${'$'}LEFT" 0 "${'$'}RIGHT" "${'$'}BOTTOM" || exit ${'$'}?
                         INDEX=${'$'}((INDEX + 1))
                     done
                     echo "MAX_TASKS_RESIZED=${'$'}INDEX"
@@ -517,7 +517,7 @@ class MainActivity : ComponentActivity() {
                         }
                     ')
                     if [ -n "${'$'}TASK_ID" ]; then
-                        am task resize "${'$'}TASK_ID" "0,0,${'$'}RIGHT,${'$'}BOTTOM"
+                        am task resize "${'$'}TASK_ID" 0 0 "${'$'}RIGHT" "${'$'}BOTTOM"
                     else
                         echo "Не удалось определить TASK_ID для TimerActivity"
                         exit 1
@@ -620,7 +620,7 @@ class MainActivity : ComponentActivity() {
                         }
                     ')
                     if [ -n "${'$'}TASK_ID" ]; then
-                        am task resize "${'$'}TASK_ID" "${'$'}LEFT,0,${'$'}WIDTH,260"
+                        am task resize "${'$'}TASK_ID" "${'$'}LEFT" 0 "${'$'}WIDTH" 260
                     else
                         echo "Не удалось определить TASK_ID для StatsActivity"
                         exit 1
@@ -673,7 +673,7 @@ class MainActivity : ComponentActivity() {
                         }
                     ')
                     if [ -n "${'$'}TASK_ID" ]; then
-                        am task resize "${'$'}TASK_ID" "${'$'}LEFT,0,${'$'}WIDTH,${'$'}HEIGHT"
+                        am task resize "${'$'}TASK_ID" "${'$'}LEFT" 0 "${'$'}WIDTH" "${'$'}HEIGHT"
                     else
                         echo "MAIN_TASK_NOT_FOUND"
                         exit 2
