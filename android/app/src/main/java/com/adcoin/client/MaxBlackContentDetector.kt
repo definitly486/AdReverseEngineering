@@ -28,18 +28,25 @@ internal class MaxBlackContentDetector(
     private var lastSuccessfulScanAt = 0L
 
     fun scan(roots: List<AccessibilityNodeInfo>, expectedPackage: String) {
-        val root = roots.firstOrNull { it.packageName?.toString() == expectedPackage }
-            ?: run {
-                Log.d(TAG, "SCREENSHOT_SKIP source=black-content reason=no_matching_root package=" + expectedPackage + " roots=" + roots.size)
-                return
-            }
-        val windowRect = Rect().also(root::getBoundsInScreen)
-        if (windowRect.isEmpty) {
-            Log.d(TAG, "SCREENSHOT_SKIP source=black-content reason=empty_window package=" + expectedPackage)
+        // Fullscreen MAX ads and Freeform MAX ads are handled identically.
+        // Accessibility may expose a small overlay root before the Activity root,
+        // so inspect every MAX root and sample the largest visible content area.
+        val matchingRoots = roots.filter { it.packageName?.toString() == expectedPackage }
+        val rootAndBounds = matchingRoots.mapNotNull { candidate ->
+            val rect = Rect().also(candidate::getBoundsInScreen)
+            if (rect.isEmpty) null else candidate to rect
+        }
+        val selected = rootAndBounds.maxByOrNull { (_, rect) ->
+            rect.width().toLong() * rect.height().toLong()
+        } ?: run {
+            reset("no_matching_visible_root")
+            Log.d(TAG, "SCREENSHOT_SKIP source=black-content reason=no_matching_visible_root package=" + expectedPackage + " roots=" + roots.size + " matching=" + matchingRoots.size)
             return
         }
-
-if (!beginScreenshot()) return
+        val root = selected.first
+        val windowRect = selected.second
+        Log.d(TAG, "BLACK_SCAN_TARGET package=" + expectedPackage + " roots=" + matchingRoots.size + " selectedBounds=" + windowRect)
+        if (!beginScreenshot()) return
 
         runCatching {
             service.takeScreenshot(
