@@ -824,12 +824,6 @@ private fun DashboardScreen(
 
         Button(
             onClick = {
-                Log.i(
-                    TAG,
-                    "WATCH_AD_BUTTON_TAP activityResumed=$isActivityResumed " +
-                        "controllerAvailable=${controller != null} checkingReward=${state.checkingReward}"
-                )
-
                 val activeController = controller ?: run {
                     Log.w(TAG, "WATCH_AD_BUTTON_BLOCKED: reason=CONTROLLER_NOT_INITIALIZED")
                     return@Button
