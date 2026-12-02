@@ -3,8 +3,7 @@ name: Android Release Build
 on:
   push:
     branches:
-      - feature/freeform-screen-power-modes
-      - feature/full-screen-black-overlay-64bd67b
+      - feature/android12-magisk-preserve-overlay
   workflow_dispatch:
 
 permissions:
@@ -16,7 +15,7 @@ concurrency:
 
 jobs:
   release:
-    if: github.ref == 'refs/heads/feature/freeform-screen-power-modes' || github.ref == 'refs/heads/feature/full-screen-black-overlay-64bd67b'
+    if: github.ref == 'refs/heads/feature/android12-magisk-preserve-overlay'
     name: Build and publish Release APK
     runs-on: ubuntu-latest
     timeout-minutes: 45
@@ -76,7 +75,7 @@ jobs:
       - name: Upload APK as workflow artifact
         uses: actions/upload-artifact@v4
         with:
-          name: AdCoin-black-overlay-${{ github.run_number }}
+          name: AdCoin-Android12-Magisk-${{ github.run_number }}
           path: android/app/build/outputs/apk/release/app-release.apk
           if-no-files-found: error
           retention-days: 30
@@ -84,14 +83,16 @@ jobs:
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: black-overlay-${{ github.run_number }}
-          name: Latest build #${{ github.run_number }} — black overlay
+          tag_name: android12-magisk-overlay-${{ github.run_number }}
+          name: Android 12+ Magisk build #${{ github.run_number }}
           body: |
-            Автоматическая сборка ветки `feature/full-screen-black-overlay-64bd67b`.
+            Автоматическая сборка Android 12+ с Magisk root.
 
-            Исходный коммит: 64bd67bbb44a86308476f1ec49f6f0ee299eb33a
+Сохранены исходные алгоритмы визуального поиска крестика и обнаружения чёрного экрана.
+
+            Основа: `feature/full-screen-black-overlay-64bd67b`.
             Commit сборки: ${{ github.sha }}
-          target_commitish: feature/full-screen-black-overlay-64bd67b
+          target_commitish: feature/android12-magisk-preserve-overlay
           files: android/app/build/outputs/apk/release/app-release.apk
           fail_on_unmatched_files: true
           make_latest: true
