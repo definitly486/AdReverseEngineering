@@ -99,7 +99,10 @@ class AdCloseAccessibilityService : AccessibilityService() {
                 if (maxRoots.isNotEmpty()) {
                     blackContentDetector.scan(maxRoots, expectedPackage!!, findMaxWindowId(expectedPackage!!))
                 } else {
-                    blackContentDetector.reset("max_window_not_visible")
+                    // Accessibility roots can disappear briefly while MAX swaps
+                    // Surface/WebView content. Do not erase a black-frame candidate
+                    // on a single missing poll; the detector expires it after a grace period.
+                    blackContentDetector.onWindowTemporarilyUnavailable()
                     Log.d(TAG, "BLACK_SCAN_WAIT package=$expectedPackage roots=${candidates.size}")
                 }
             } else {
@@ -573,8 +576,10 @@ class AdCloseAccessibilityService : AccessibilityService() {
         // Search only the upper-right portion of this window, not the display.
         val startX = left + (width * 0.55f).toInt()
         val endX = right - maxRadius - 2
-        val startY = top + maxRadius + 2
-        val endY = top + (height * 0.40f).toInt()
+        // Ignore the Freeform title/resize bar, but inspect the full ad-content
+        // area: MAX creatives may place close glyphs halfway down the right edge.
+        val startY = maxOf(top + maxRadius + 2, top + (height * 0.14f).toInt())
+        val endY = minOf(bottom - maxRadius - 2, top + (height * 0.90f).toInt())
         if (endX <= startX || endY <= startY) return null
 
         var bestPoint: Pair<Int, Int>? = null
@@ -1000,7 +1005,8 @@ class AdCloseAccessibilityService : AccessibilityService() {
         private const val TAG = "AdCoin.AccessClose"
         private const val CLICK_COOLDOWN_MS = 800L
         private const val TREE_DUMP_INTERVAL_MS = 2000L
-        private const val VISUAL_SCAN_INTERVAL_MS = 1200L
+        // Black-content sampling runs every 1.5s; keep decorative-X screenshots less frequent.
+        private const val VISUAL_SCAN_INTERVAL_MS = 5000L
         private const val BLACK_SCAN_INTERVAL_MS = 1500L
         // Keep screenshot requests serialized, but do not let one detector starve the other for 10 seconds.
         // Android 11+ limits screenshot frequency; 1.2s leaves a small safety margin.
