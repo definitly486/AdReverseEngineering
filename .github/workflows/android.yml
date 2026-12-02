@@ -90,8 +90,8 @@ jobs:
           body: |
             Автоматическая сборка двух устанавливаемых экземпляров из ветки `feature/dual-install-freeform`.
 
-- `app-primary-release.apk` — основное приложение.
-- `app-second-release.apk` — вторая копия с отдельным package ID.
+            - `app-primary-release.apk` — основное приложение.
+            - `app-second-release.apk` — вторая копия с отдельным package ID.
 
             Commit: ${{ github.sha }}
           target_commitish: feature/dual-install-freeform
