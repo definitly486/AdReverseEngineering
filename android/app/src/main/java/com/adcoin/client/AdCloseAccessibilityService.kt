@@ -33,7 +33,6 @@ class AdCloseAccessibilityService : AccessibilityService() {
     private var armedAt = 0L
     private var lastVisualScanAt = 0L
     private var lastChooserDismissAt = 0L
-    private var lastBlackScanAt = 0L
     private var lastScreenshotRequestAt = 0L
     private var screenshotInFlight = false
     private val blackContentDetector by lazy {
@@ -54,6 +53,66 @@ class AdCloseAccessibilityService : AccessibilityService() {
         Log.w(TAG, "MAX black content confirmed; closing only MAX Freeform task package=$expectedPackage success=$closed")
     } }
     private val mainHandler = Handler(Looper.getMainLooper())
+    private var blackScanScheduled = false
+
+    /**
+     * Keep black-frame detection alive even when MAX emits no accessibility
+     * events during video playback. Accessibility events are not a reliable
+     * clock: many creatives become visually black without changing the node tree.
+     */
+    private val blackScanRunnable = object : Runnable {
+        override fun run() {
+            val prefs = getSharedPreferences(AdAutoCloser.PREFS, MODE_PRIVATE)
+            if (!prefs.getBoolean(AdAutoCloser.KEY_ACTIVE, false)) {
+                blackScanScheduled = false
+                blackContentDetector.reset("ad_watch_stopped")
+                return
+            }
+
+            var expectedPackage = prefs.getString(AdAutoCloser.KEY_AD_PACKAGE, null)
+            val candidates = ArrayList<AccessibilityNodeInfo>()
+            runCatching {
+                rootInActiveWindow?.let(candidates::add)
+                windows.forEach { window -> window.root?.let(candidates::add) }
+            }.onFailure { Log.w(TAG, "black scan: cannot enumerate windows", it) }
+
+            if (expectedPackage.isNullOrBlank()) {
+                expectedPackage = candidates.asSequence()
+                    .mapNotNull { it.packageName?.toString() }
+                    .firstOrNull {
+                        it != packageName && it != "com.android.systemui" &&
+                            it != "com.android.permissioncontroller"
+                    }
+                if (!expectedPackage.isNullOrBlank()) {
+                    prefs.edit().putString(AdAutoCloser.KEY_AD_PACKAGE, expectedPackage).apply()
+                    Log.i(TAG, "black scan locked MAX package=$expectedPackage")
+                }
+            }
+
+            if (!expectedPackage.isNullOrBlank()) {
+                val maxRoots = candidates.filter {
+                    it.packageName?.toString() == expectedPackage
+                }
+                if (maxRoots.isNotEmpty()) {
+                    blackContentDetector.scan(maxRoots, expectedPackage!!)
+                } else {
+                    blackContentDetector.reset("max_window_not_visible")
+                    Log.d(TAG, "BLACK_SCAN_WAIT package=$expectedPackage roots=${candidates.size}")
+                }
+            } else {
+                Log.d(TAG, "BLACK_SCAN_WAIT reason=max_package_unknown roots=${candidates.size}")
+            }
+
+            mainHandler.postDelayed(this, BLACK_SCAN_INTERVAL_MS)
+        }
+    }
+
+    private fun ensureBlackScanScheduled() {
+        if (blackScanScheduled) return
+        blackScanScheduled = true
+        mainHandler.post(blackScanRunnable)
+    }
+
 
     // Serialize both screenshot paths; Android rate-limits takeScreenshot().
     private fun beginSharedScreenshot(source: String): Boolean {
@@ -155,6 +214,8 @@ class AdCloseAccessibilityService : AccessibilityService() {
         val prefs = getSharedPreferences(AdAutoCloser.PREFS, MODE_PRIVATE)
         if (!prefs.getBoolean(AdAutoCloser.KEY_ACTIVE, false)) {
             armedAt = 0L
+            mainHandler.removeCallbacks(blackScanRunnable)
+            blackScanScheduled = false
             blackContentDetector.reset("ad_watch_stopped")
             return
         }
@@ -228,11 +289,9 @@ class AdCloseAccessibilityService : AccessibilityService() {
             return
         }
 
-        // Check the actual MAX window independently from close-button detection.
-        if (now - lastBlackScanAt >= BLACK_SCAN_INTERVAL_MS) {
-            lastBlackScanAt = now
-            blackContentDetector.scan(roots, expectedPackage)
-        }
+        // Schedule an independent poll: MAX may stop emitting accessibility events
+        // while a video is playing or when its surface turns black.
+        ensureBlackScanScheduled()
 
         if (now - lastTreeDumpAt >= TREE_DUMP_INTERVAL_MS) {
             lastTreeDumpAt = now
@@ -861,7 +920,7 @@ class AdCloseAccessibilityService : AccessibilityService() {
         private const val CLICK_COOLDOWN_MS = 800L
         private const val TREE_DUMP_INTERVAL_MS = 2000L
         private const val VISUAL_SCAN_INTERVAL_MS = 1200L
-        private const val BLACK_SCAN_INTERVAL_MS = 2000L
+        private const val BLACK_SCAN_INTERVAL_MS = 1500L
         // Keep screenshot requests serialized, but do not let one detector starve the other for 10 seconds.
         // Android 11+ limits screenshot frequency; 1.2s leaves a small safety margin.
         private const val SCREENSHOT_MIN_INTERVAL_MS = 1_200L
