@@ -25,6 +25,7 @@ internal class MaxBlackContentDetector(
 ) {
     private var blackSince = 0L
     private var reported = false
+    private var lastSuccessfulScanAt = 0L
 
     fun scan(roots: List<AccessibilityNodeInfo>, expectedPackage: String) {
         val root = roots.firstOrNull { it.packageName?.toString() == expectedPackage }
@@ -68,7 +69,8 @@ if (!beginScreenshot()) return
                                     return
                                 }
 
-                                // Adapt the grid to the actual small Freeform window.
+                                // A larger stratified grid is more reliable for mixed
+                                // video frames, thin overlays and partially black surfaces.
                                 val columns = minOf(SAMPLE_SIZE, bounds.width()).coerceAtLeast(1)
                                 val rows = minOf(SAMPLE_SIZE, bounds.height()).coerceAtLeast(1)
                                 val total = columns * rows
@@ -86,8 +88,13 @@ if (!beginScreenshot()) return
                                 }
 
                                 val ratio = blackPixels.toFloat() / total
-                                Log.d(TAG, "SCREENSHOT_OK source=black-content bitmap=" + bitmap.width + "x" + bitmap.height + " window=$bounds sampled=" + columns + "x" + rows + " blackRatio=" + String.format(Locale.US, "%.3f", ratio))
                                 val now = SystemClock.elapsedRealtime()
+                                val scanGap = if (lastSuccessfulScanAt == 0L) 0L else now - lastSuccessfulScanAt
+                                if (scanGap > MAX_SCAN_GAP_MS) {
+                                    reset("successful_scan_gap_" + scanGap + "ms")
+                                }
+                                lastSuccessfulScanAt = now
+                                Log.d(TAG, "SCREENSHOT_OK source=black-content bitmap=" + bitmap.width + "x" + bitmap.height + " window=$bounds sampled=" + columns + "x" + rows + " blackPixels=$blackPixels/$total blackRatio=" + String.format(Locale.US, "%.3f", ratio) + " scanGapMs=" + scanGap)
                                 if (ratio >= BLACK_RATIO_THRESHOLD) {
                                     if (blackSince == 0L) blackSince = now
                                     val duration = now - blackSince
@@ -125,12 +132,16 @@ if (!beginScreenshot()) return
                     }
 
                     override fun onFailure(errorCode: Int) {
+                        reset("screenshot_failure_" + errorCode)
+                        lastSuccessfulScanAt = 0L
                         endScreenshot()
                         Log.w(TAG, "MAX black-content screenshot unavailable: code=$errorCode")
                     }
                 }
             )
         }.onFailure {
+            reset("screenshot_start_failure")
+            lastSuccessfulScanAt = 0L
             endScreenshot()
             Log.w(TAG, "MAX black-content scan could not start", it)
         }
@@ -151,10 +162,13 @@ if (!beginScreenshot()) return
         const val KEY_RATIO = "black_screen_ratio"
         const val KEY_DETECTED_AT = "black_screen_detected_at"
         private const val TAG = "AdCoin.MaxBlack"
-        private const val SAMPLE_SIZE = 24
-        private const val CHANNEL_THRESHOLD = 24
+        private const val SAMPLE_SIZE = 48
+        private const val CHANNEL_THRESHOLD = 32
         private const val BLACK_RATIO_THRESHOLD = 0.60f
+        // Require sustained black content, not a single transition frame.
+        // If screenshots stop arriving, the next frame starts a fresh confirmation period.
         private const val CONFIRMATION_MS = 3_000L
+        private const val MAX_SCAN_GAP_MS = 4_500L
         private const val MIN_WINDOW_SIZE = 8
     }
 }
