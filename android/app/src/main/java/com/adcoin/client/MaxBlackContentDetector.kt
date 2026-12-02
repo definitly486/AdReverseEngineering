@@ -30,7 +30,7 @@ internal class MaxBlackContentDetector(
     private var blackSince = 0L
     private var reported = false
 
-    fun scan(roots: List<AccessibilityNodeInfo>, expectedPackage: String) {
+    fun scan(roots: List<AccessibilityNodeInfo>, expectedPackage: String, windowId: Int? = null) {
         // MAX can expose multiple accessibility roots in Freeform mode.
         // Select the largest valid surface instead of depending on root ordering.
         val windowRect = roots
@@ -53,10 +53,8 @@ internal class MaxBlackContentDetector(
         if (!beginScreenshot()) return
 
         runCatching {
-            service.takeScreenshot(
-                Display.DEFAULT_DISPLAY,
-                Executor { command -> handler.post(command) },
-                object : AccessibilityService.TakeScreenshotCallback {
+            val screenshotExecutor = Executor { command -> handler.post(command) }
+            val screenshotCallback = object : AccessibilityService.TakeScreenshotCallback {
                     override fun onSuccess(result: AccessibilityService.ScreenshotResult) {
                         val buffer = result.hardwareBuffer
                         try {
@@ -69,12 +67,17 @@ internal class MaxBlackContentDetector(
                                     return
                                 }
                             try {
-                                val bounds = Rect(
-                                    windowRect.left.coerceAtLeast(0),
-                                    windowRect.top.coerceAtLeast(0),
-                                    windowRect.right.coerceAtMost(bitmap.width),
-                                    windowRect.bottom.coerceAtMost(bitmap.height)
-                                )
+                                // API 34 window screenshots are cropped to the target window.
+                                val bounds = if (Build.VERSION.SDK_INT >= 34 && windowId != null) {
+                                    Rect(0, 0, bitmap.width, bitmap.height)
+                                } else {
+                                    Rect(
+                                        windowRect.left.coerceAtLeast(0),
+                                        windowRect.top.coerceAtLeast(0),
+                                        windowRect.right.coerceAtMost(bitmap.width),
+                                        windowRect.bottom.coerceAtMost(bitmap.height)
+                                    )
+                                }
                                 if (bounds.width() < MIN_WINDOW_SIZE || bounds.height() < MIN_WINDOW_SIZE) {
                                     reset("window_out_of_screenshot")
                                     return
@@ -143,7 +146,12 @@ internal class MaxBlackContentDetector(
                         Log.w(TAG, "MAX black-content screenshot unavailable: code=$errorCode")
                     }
                 }
-            )
+            }
+            if (Build.VERSION.SDK_INT >= 34 && windowId != null) {
+                service.takeScreenshotOfWindow(windowId, screenshotExecutor, screenshotCallback)
+            } else {
+                service.takeScreenshot(Display.DEFAULT_DISPLAY, screenshotExecutor, screenshotCallback)
+            }
         }.onFailure {
             endScreenshot()
             reset("screenshot_start_failure")
