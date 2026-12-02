@@ -7,6 +7,7 @@ import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
 import android.util.Log
+import android.view.WindowManager
 
 /**
  * Tracks the single MAX ad Activity shown in Freeform.
@@ -28,18 +29,21 @@ class AdAutoCloser(
         override fun onActivityResumed(a: Activity) {
             if (a.javaClass.name.startsWith("com.applovin.adview.AppLovinFullscreen")) {
                 adActivity = a
-                if (prefs.getBoolean(KEY_ACTIVE, false)) {
-                    val expectedPackage = adPackageName
-                    if (expectedPackage == null || a.packageName == expectedPackage) {
-                        if (adPackageName == null) {
-                            adPackageName = a.packageName
-                            prefs.edit().putString(KEY_AD_PACKAGE, adPackageName).apply()
-                        }
-                        Log.i(TAG, "ad Activity observed: ${a.javaClass.name} package=${a.packageName}")
-                        // Track the ad Activity only. Do not close a normal,
-                        // actively playing ad; the black-content detector owns
-                        // the decision to dismiss a black ad window.
-                    } else {
+                val active = prefs.getBoolean(KEY_ACTIVE, false)
+                val expectedPackage = adPackageName
+                if (active && (expectedPackage == null || a.packageName == expectedPackage)) {
+                    if (adPackageName == null) {
+                        adPackageName = a.packageName
+                        prefs.edit().putString(KEY_AD_PACKAGE, adPackageName).apply()
+                    }
+                    setAdScreenOn(a, true)
+                    Log.i(TAG, "ad Activity observed: ${a.javaClass.name} package=${a.packageName}; keep-screen-on enabled")
+                    // Track the ad Activity only. Do not close a normal,
+                    // actively playing ad; the black-content detector owns
+                    // the decision to dismiss a black ad window.
+                } else {
+                    setAdScreenOn(a, false)
+                    if (active) {
                         Log.i(TAG, "ignored Activity package=${a.packageName}; expected=$expectedPackage")
                     }
                 }
@@ -49,7 +53,12 @@ class AdAutoCloser(
         // Keep the last MAX Activity reference while it is merely paused:
         // timeout recovery brings MainActivity forward before finishing the ad.
         override fun onActivityPaused(a: Activity) { /* retained until destroyed */ }
-        override fun onActivityDestroyed(a: Activity) { if (a === adActivity) adActivity = null }
+        override fun onActivityDestroyed(a: Activity) {
+            if (a === adActivity) {
+                setAdScreenOn(a, false)
+                adActivity = null
+            }
+        }
         override fun onActivityCreated(a: Activity, b: Bundle?) {}
         override fun onActivityStarted(a: Activity) {}
         override fun onActivityStopped(a: Activity) {}
@@ -57,6 +66,24 @@ class AdAutoCloser(
     }
 
     init { app.registerActivityLifecycleCallbacks(lifecycle) }
+
+    /**
+     * Keep the display awake only while the observed MAX ad session is active.
+     * The flag belongs on MAX's own Activity window, so it works in Freeform
+     * without a permanent screen wake lock or changing the user's timeout.
+     */
+    private fun setAdScreenOn(activity: Activity, enabled: Boolean) {
+        if (activity.isFinishing || activity.isDestroyed) return
+        runCatching {
+            if (enabled) {
+                activity.window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+            } else {
+                activity.window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+            }
+        }.onFailure {
+            Log.w(TAG, "Could not update MAX keep-screen-on flag enabled=$enabled", it)
+        }
+    }
 
     /** Start observing the MAX window; closing is triggered only by black-content detection. */
     fun startWatchingForClose(timeoutMs: Long = 180_000) {
@@ -70,6 +97,13 @@ class AdAutoCloser(
             .putString(KEY_AD_PACKAGE, adPackageName)
             .putString(KEY_LAST_RESULT, "MAX ad window observed; waiting for black-content detection")
             .apply()
+
+        adActivity?.let { activity ->
+            if (adPackageName == null || activity.packageName == adPackageName) {
+                setAdScreenOn(activity, true)
+                Log.i(TAG, "keep-screen-on enabled for active MAX ad package=${activity.packageName}")
+            }
+        }
 
         val startedAt = SystemClock.elapsedRealtime()
         onLog("рекламное окно MAX обнаружено; ожидание чёрного контента.")
@@ -122,6 +156,7 @@ class AdAutoCloser(
     fun stop() {
         tick?.let(main::removeCallbacks)
         tick = null
+        adActivity?.let { setAdScreenOn(it, false) }
         prefs.edit()
             .putBoolean(KEY_ACTIVE, false)
             .remove(KEY_AD_PACKAGE)
