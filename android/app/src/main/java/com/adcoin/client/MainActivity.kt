@@ -154,7 +154,7 @@ class MainActivity : ComponentActivity() {
             source.removeExtra(EXTRA_ADB_EMAIL)
             vm.setEmail(email)
             vm.sendCode()
-            showToast("Запрос кода авторизации отправлен")
+            showToast("Запрос кода отправляется. Проверьте результат в журнале AdCoin.ADB.")
             return
         }
 
