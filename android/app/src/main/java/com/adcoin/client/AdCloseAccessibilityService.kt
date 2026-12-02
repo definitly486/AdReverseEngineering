@@ -102,7 +102,7 @@ class AdCloseAccessibilityService : AccessibilityService() {
                     // Accessibility roots can disappear briefly while MAX swaps
                     // Surface/WebView content. Do not erase a black-frame candidate
                     // on a single missing poll; the detector expires it after a grace period.
-                    blackContentDetector.onWindowTemporarilyUnavailable()
+                    blackContentDetector.reset("max_window_not_visible")
                     Log.d(TAG, "BLACK_SCAN_WAIT package=$expectedPackage roots=${candidates.size}")
                 }
             } else {
