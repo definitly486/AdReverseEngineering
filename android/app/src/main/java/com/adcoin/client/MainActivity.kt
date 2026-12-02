@@ -1,17 +1,14 @@
 
 package com.adcoin.client
 
-import android.app.PictureInPictureParams
 import android.content.ComponentName
 import android.content.Intent
 import android.provider.Settings
-import android.content.res.Configuration
 import android.os.Build
 import android.os.Bundle
 import android.content.pm.PackageManager
 import android.widget.Toast
 import android.util.Log
-import android.util.Rational
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.*
@@ -21,15 +18,11 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.applovin.sdk.AppLovinSdk
 import com.applovin.sdk.AppLovinSdkInitializationConfiguration
 import rikka.shizuku.Shizuku
-import java.io.File
 import kotlinx.coroutines.delay
 
 private const val TAG = "AdCoin"
@@ -45,8 +38,6 @@ class MainActivity : ComponentActivity() {
     private val controllerState =
         mutableStateOf<MaxRewardedController?>(null)
 
-    private val pipVideoFile = mutableStateOf<File?>(null)
-    private val pipMode = mutableStateOf(false)
     private val isActivityResumed = mutableStateOf(false)
     private val accessibilityServiceEnabled = mutableStateOf(false)
     private val showAccessibilityWarning = mutableStateOf(false)
@@ -88,10 +79,6 @@ class MainActivity : ComponentActivity() {
             val vm: AdCoinViewModel = viewModel()
 
             AdCoinApp(
-                isInPip = pipMode.value,
-                pipVideoFile = pipVideoFile.value,
-                onEnterPip = ::enterAppPictureInPicture,
-                onExitPip = ::exitAppPictureInPicture,
                 controller = controllerState.value,
                 isActivityResumed = isActivityResumed.value,
                 accessibilityServiceEnabled = accessibilityServiceEnabled.value,
@@ -652,42 +639,6 @@ class MainActivity : ComponentActivity() {
         super.onPause()
     }
 
-    private fun exitAppPictureInPicture() {
-        val intent = Intent(this, MainActivity::class.java).apply {
-            addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT)
-        }
-        startActivity(intent)
-    }
-
-    private fun enterAppPictureInPicture(videoFile: File?) {
-        pipVideoFile.value = videoFile
-
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            val params = PictureInPictureParams.Builder()
-                .setAspectRatio(Rational(16, 9))
-                .build()
-            enterPictureInPictureMode(params)
-        } else {
-            enterPictureInPictureMode()
-        }
-    }
-
-    override fun onPictureInPictureModeChanged(
-        isInPictureInPictureMode: Boolean,
-        newConfig: Configuration
-    ) {
-        super.onPictureInPictureModeChanged(
-            isInPictureInPictureMode,
-            newConfig
-        )
-
-        pipMode.value = isInPictureInPictureMode
-
-        if (!isInPictureInPictureMode) {
-            pipVideoFile.value = null
-        }
-    }
-
     override fun onDestroy() {
         Shizuku.removeRequestPermissionResultListener(shizukuPermissionListener)
         controllerState.value = null
@@ -698,10 +649,6 @@ class MainActivity : ComponentActivity() {
 
 @Composable
 private fun AdCoinApp(
-    isInPip: Boolean,
-    pipVideoFile: File?,
-    onEnterPip: (File?) -> Unit,
-    onExitPip: () -> Unit,
     controller: MaxRewardedController?,
     isActivityResumed: Boolean,
     accessibilityServiceEnabled: Boolean,
@@ -718,7 +665,7 @@ private fun AdCoinApp(
 ) {
     val state by vm.state.collectAsState()
 
-    if (!isInPip && showAccessibilityWarning && !accessibilityServiceEnabled) {
+    if (showAccessibilityWarning && !accessibilityServiceEnabled) {
         AlertDialog(
             onDismissRequest = onDismissAccessibilityWarning,
             title = { Text("Требуется специальное разрешение") },
@@ -747,15 +694,7 @@ private fun AdCoinApp(
         )
     }
 
-    if (isInPip) {
-        PipStatus(
-            infiniteMode = state.infiniteMode,
-            videosCompleted = state.videosCompleted,
-            videoFile = pipVideoFile,
-            balance = state.balance?.toString() ?: "—"
-        )
-    } else {
-        if (state.tokenPresent) {
+    if (state.tokenPresent) {
             DashboardScreen(
                 state = state,
                 vm = vm,
@@ -768,9 +707,8 @@ private fun AdCoinApp(
                 onOpenTimerWindow = onOpenTimerWindow,
                 onOpenLogcatWindow = onOpenLogcatWindow
             )
-        } else {
-            LoginScreen(vm = vm)
-        }
+    } else {
+        LoginScreen(vm = vm)
     }
 
     LaunchedEffect(state.recoverStalledAd) {
@@ -862,8 +800,6 @@ private fun DashboardScreen(
     state: ClientState,
     vm: AdCoinViewModel,
     controller: MaxRewardedController?,
-    onEnterPip: (File?) -> Unit,
-    onExitPip: () -> Unit,
     isActivityResumed: Boolean,
     onLaunchFreeform: () -> Unit,
     onOpenStatsWindow: () -> Unit,
@@ -1007,89 +943,6 @@ private fun BuildInfo() {
 }
 
 @Composable
-private fun PipStatus(
-    infiniteMode: Boolean,
-    videosCompleted: Int,
-    videoFile: File?,
-    balance: String
-) {
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .padding(8.dp),
-        verticalArrangement = Arrangement.spacedBy(4.dp)
-    ) {
-        Text(
-            "AdReverse",
-            fontWeight = FontWeight.Bold,
-            color = Color(0xFF8BDAA8),
-            style = MaterialTheme.typography.titleSmall
-        )
-
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween
-        ) {
-            Text(
-                "Баланс: $balance",
-                color = Color.LightGray,
-                style = MaterialTheme.typography.labelSmall
-            )
-            Text(
-                "Роликов: $videosCompleted",
-                color = Color.LightGray,
-                style = MaterialTheme.typography.labelSmall
-            )
-        }
-
-        if (videoFile != null && videoFile.exists() && videoFile.length() > 0L) {
-            AndroidView(
-                factory = { ctx ->
-                    android.widget.VideoView(ctx).apply {
-                        setVideoPath(videoFile.absolutePath)
-                        setOnPreparedListener { player ->
-                            player.isLooping = false
-                            start()
-                        }
-                        setOnErrorListener { _, what, extra ->
-                            Log.e(TAG, "PiP video error: $what / $extra")
-                            true
-                        }
-                    }
-                },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .weight(1f)
-            )
-        } else {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .weight(1f),
-                verticalArrangement = Arrangement.Center,
-                horizontalAlignment = Alignment.CenterHorizontally
-            ) {
-                Text(
-                    if (infiniteMode) "Просмотр активен" else "Приложение работает",
-                    fontWeight = FontWeight.SemiBold,
-                    color = Color.White
-                )
-                Text(
-                    "Ожидание рекламного видео",
-                    color = Color.LightGray,
-                    style = MaterialTheme.typography.bodySmall
-                )
-            }
-        }
-
-        Text(
-            if (infiniteMode) "Автопросмотр включён · $videosCompleted" else "Мини-окно приложения",
-            color = Color.LightGray,
-            style = MaterialTheme.typography.labelSmall
-        )
-    }
-}
-
 @Composable
 private fun LoginScreen(vm: AdCoinViewModel) {
     val state by vm.state.collectAsState()
