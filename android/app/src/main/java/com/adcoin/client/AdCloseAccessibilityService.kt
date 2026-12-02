@@ -32,6 +32,8 @@ class AdCloseAccessibilityService : AccessibilityService() {
     private var lastBlackScanAt = 0L
     private var lastScreenshotRequestAt = 0L
     private var screenshotInFlight = false
+    private var screenshotRequestId = 0L
+    private var screenshotTimeout: Runnable? = null
     private val blackContentDetector by lazy {
         MaxBlackContentDetector(this, mainHandler, { beginSharedScreenshot("black-content") }, ::endSharedScreenshot) { expectedPackage ->
         val prefs = getSharedPreferences(AdAutoCloser.PREFS, MODE_PRIVATE)
@@ -52,25 +54,42 @@ class AdCloseAccessibilityService : AccessibilityService() {
     private val mainHandler = Handler(Looper.getMainLooper())
 
     // Serialize both screenshot paths; Android rate-limits takeScreenshot().
-    private fun beginSharedScreenshot(source: String): Boolean {
+    private fun beginSharedScreenshot(source: String): Long? {
         val now = SystemClock.elapsedRealtime()
         if (screenshotInFlight) {
-            Log.d(TAG, "SCREENSHOT_SKIP source=$source reason=in_flight")
-            return false
+            Log.d(TAG, "SCREENSHOT_SKIP source=$source reason=in_flight requestId=$screenshotRequestId")
+            return null
         }
         val elapsed = now - lastScreenshotRequestAt
         if (elapsed < SCREENSHOT_MIN_INTERVAL_MS) {
             Log.d(TAG, "SCREENSHOT_SKIP source=$source reason=rate_limited elapsedMs=$elapsed minIntervalMs=$SCREENSHOT_MIN_INTERVAL_MS")
-            return false
+            return null
         }
         screenshotInFlight = true
         lastScreenshotRequestAt = now
-        Log.d(TAG, "SCREENSHOT_REQUEST source=$source")
-        return true
+        val requestId = ++screenshotRequestId
+        Log.d(TAG, "SCREENSHOT_REQUEST source=$source requestId=$requestId")
+        val timeout = Runnable {
+            if (screenshotInFlight && screenshotRequestId == requestId) {
+                screenshotInFlight = false
+                screenshotTimeout = null
+                Log.w(TAG, "SCREENSHOT_RELEASE source=$source reason=timeout requestId=$requestId timeoutMs=$SCREENSHOT_TIMEOUT_MS")
+            }
+        }
+        screenshotTimeout = timeout
+        mainHandler.postDelayed(timeout, SCREENSHOT_TIMEOUT_MS)
+        return requestId
     }
 
-    private fun endSharedScreenshot() {
+    private fun endSharedScreenshot(requestId: Long) {
+        if (!screenshotInFlight || screenshotRequestId != requestId) {
+            Log.d(TAG, "SCREENSHOT_RELEASE_IGNORED requestId=$requestId activeRequestId=$screenshotRequestId inFlight=$screenshotInFlight")
+            return
+        }
+        screenshotTimeout?.let(mainHandler::removeCallbacks)
+        screenshotTimeout = null
         screenshotInFlight = false
+        Log.d(TAG, "SCREENSHOT_RELEASE requestId=$requestId reason=callback")
     }
 
     /**
@@ -281,7 +300,7 @@ class AdCloseAccessibilityService : AccessibilityService() {
             Log.d(TAG, "SCREENSHOT_SKIP source=visual-x reason=no_accessibility_roots")
             return
         }
-        if (!beginSharedScreenshot("visual-x")) return
+        val screenshotId = beginSharedScreenshot("visual-x") ?: return
         runCatching {
             takeScreenshot(
                 android.view.Display.DEFAULT_DISPLAY,
@@ -323,18 +342,18 @@ class AdCloseAccessibilityService : AccessibilityService() {
                             }
                         } finally {
                             buffer.close()
-                            endSharedScreenshot()
+                            endSharedScreenshot(screenshotId)
                         }
                     }
 
                     override fun onFailure(errorCode: Int) {
-                        endSharedScreenshot()
+                        endSharedScreenshot(screenshotId)
                         Log.w(TAG, "SCREENSHOT_FAILED source=visual-x code=$errorCode")
                     }
                 }
             )
         }.onFailure {
-            endSharedScreenshot()
+            endSharedScreenshot(screenshotId)
             Log.w(TAG, "SCREENSHOT_START_FAILED source=visual-x", it)
         }
     }
@@ -778,6 +797,7 @@ class AdCloseAccessibilityService : AccessibilityService() {
         private const val VISUAL_SCAN_INTERVAL_MS = 1200L
         private const val BLACK_SCAN_INTERVAL_MS = 2000L
         private const val SCREENSHOT_MIN_INTERVAL_MS = 10_000L
+        private const val SCREENSHOT_TIMEOUT_MS = 8_000L
         private const val CHOOSER_DISMISS_COOLDOWN_MS = 1200L
         private const val MAX_DIAGNOSTIC_NODES = 80
         private const val AGGRESSIVE_AFTER_MS = 12_000L
