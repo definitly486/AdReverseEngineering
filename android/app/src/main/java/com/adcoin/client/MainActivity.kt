@@ -846,14 +846,23 @@ private fun DashboardScreen(
 
         Button(
             onClick = {
+                Log.i(
+                    TAG,
+                    "WATCH_AD_BUTTON_TAP: activityResumed=" + isActivityResumed +
+                        " controllerAvailable=" + (controller != null) +
+                        " maxReady=" + (controller?.isReady() == true) +
+                        " adShowing=" + (controller?.isShowing() == true) +
+                        " checkingReward=" + state.checkingReward
+                )
+
                 val activeController = controller ?: run {
-                    Log.i(TAG, "Watch ad button blocked: MAX_NOT_READY")
+                    Log.w(TAG, "WATCH_AD_BUTTON_BLOCKED: reason=CONTROLLER_NOT_INITIALIZED")
                     return@Button
                 }
 
                 val blockReason = activeController.showBlockReason(state.checkingReward)
                 if (blockReason != null) {
-                    Log.i(TAG, "Watch ad button blocked: $blockReason")
+                    Log.w(TAG, "WATCH_AD_BUTTON_BLOCKED: reason=$blockReason")
                     return@Button
                 }
 
@@ -861,12 +870,14 @@ private fun DashboardScreen(
                 // иначе касания по перекрытой области не попадут в рекламу.
                 val shown = activeController.show()
 
-                if (!shown) {
-                    Log.w(TAG, "Watch ad button action failed; reason=MAX_NOT_READY")
+                if (shown) {
+                    Log.i(TAG, "WATCH_AD_BUTTON_ACCEPTED: showAd() requested")
+                } else {
+                    Log.w(TAG, "WATCH_AD_BUTTON_FAILED: showAd() rejected after tap")
                 }
             },
-            enabled = controller?.showBlockReason(state.checkingReward) == null &&
-                isActivityResumed,
+            // Keep the button tappable while the Activity is visible so blocked taps are logged.
+            enabled = isActivityResumed,
             modifier = Modifier.fillMaxWidth()
         ) {
             Text(
