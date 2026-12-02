@@ -563,61 +563,68 @@ class AdCloseAccessibilityService : AccessibilityService() {
      * of the MAX content window. It deliberately scans all candidates instead
      * of tapping the first bright pattern (which can be part of the creative).
      */
+    /**
+     * Finds small white close glyphs drawn directly over MAX's video surface.
+     * The glyphs in MAX creatives are often much smaller/thinner than Android
+     * close buttons, so this matcher tolerates anti-aliasing and variable stroke
+     * widths. Search the right side of the ad content, not the Freeform titlebar.
+     */
     private fun findGraphicX(bitmap: Bitmap, window: Rect): Pair<Int, Int>? {
-        val left = window.left.coerceAtLeast(0)
-        val top = window.top.coerceAtLeast(0)
-        val right = window.right.coerceAtMost(bitmap.width)
-        val bottom = window.bottom.coerceAtMost(bitmap.height)
+        val left = window.left.coerceIn(0, bitmap.width)
+        val top = window.top.coerceIn(0, bitmap.height)
+        val right = window.right.coerceIn(0, bitmap.width)
+        val bottom = window.bottom.coerceIn(0, bitmap.height)
         val width = right - left
         val height = bottom - top
-        if (width < 80 || height < 80) return null
+        if (width < 60 || height < 60) {
+            Log.d(TAG, "VISUAL_X_SKIP reason=window_too_small rect=$window bitmap=${bitmap.width}x${bitmap.height}")
+            return null
+        }
 
-        val minRadius = 7
-        val maxRadius = (minOf(width, height) * 0.12f).toInt().coerceAtMost(34)
-        if (maxRadius < minRadius) return null
-
-        // Search only the upper-right portion of this window, not the display.
-        val startX = left + (width * 0.55f).toInt()
-        val endX = right - maxRadius - 2
-        // Ignore the Freeform title/resize bar, but inspect the full ad-content
-        // area: MAX creatives may place close glyphs halfway down the right edge.
-        val startY = maxOf(top + maxRadius + 2, top + (height * 0.14f).toInt())
-        val endY = minOf(bottom - maxRadius - 2, top + (height * 0.90f).toInt())
+        // Screenshot shows MAX close glyphs near the right edge, below the
+        // Freeform toolbar. Include the whole creative height because MAX moves
+        // its close affordance between creatives.
+        val minRadius = 5
+        val maxRadius = minOf(25, (minOf(width, height) * 0.075f).toInt().coerceAtLeast(minRadius))
+        val startX = left + (width * 0.62f).toInt()
+        val endX = right - maxRadius - 1
+        val startY = top + (height * 0.10f).toInt()
+        val endY = bottom - maxRadius - 1
         if (endX <= startX || endY <= startY) return null
 
         var bestPoint: Pair<Int, Int>? = null
         var bestScore = 0
-        for (radius in minRadius..maxRadius step 2) {
-            var cy = startY
+        for (radius in minRadius..maxRadius step 1) {
+            var cy = startY + radius
             while (cy <= endY) {
-                var cx = startX
+                var cx = startX + radius
                 while (cx <= endX) {
                     val score = scoreBrightX(bitmap, cx, cy, radius)
                     if (score > bestScore) {
                         bestScore = score
                         bestPoint = cx to cy
                     }
-                    cx += 3
+                    cx += 2
                 }
-                cy += 3
+                cy += 2
             }
         }
 
-        if (bestPoint != null) {
-            Log.d(TAG, "VISUAL_X_BEST candidate=$bestPoint score=$bestScore window=$window")
-        }
-        return bestPoint
+        Log.d(TAG, "VISUAL_X_SCAN rect=$window region=[$startX,$startY..$endX,$endY] best=${bestPoint ?: "none"} score=$bestScore")
+        // Require a real two-stroke shape; this avoids clicking isolated bright
+        // text, logos, and status indicators.
+        return bestPoint?.takeIf { bestScore >= 105 }
     }
 
-    /** Returns zero for a poor match; higher scores indicate two clear strokes. */
+    /** Scores two intersecting bright diagonals with dark space around the glyph. */
     private fun scoreBrightX(bitmap: Bitmap, cx: Int, cy: Int, radius: Int): Int {
         var diagA = 0
         var diagB = 0
         var brightnessA = 0
         var brightnessB = 0
-        val samples = 9
+        val samples = 11
         for (i in 0 until samples) {
-            val t = (i - (samples - 1) / 2f) / ((samples - 1) / 2f) * 0.78f
+            val t = (i - (samples - 1) / 2f) / ((samples - 1) / 2f) * 0.88f
             val x = cx + (t * radius).toInt()
             val yDown = cy + (t * radius).toInt()
             val yUp = cy - (t * radius).toInt()
@@ -625,38 +632,34 @@ class AdCloseAccessibilityService : AccessibilityService() {
             val pixelB = brightestNearby(bitmap, x, yUp)
             if (isBright(pixelA)) {
                 diagA++
-                brightnessA += Color.red(pixelA) + Color.green(pixelA) + Color.blue(pixelA)
+                brightnessA += (Color.red(pixelA) + Color.green(pixelA) + Color.blue(pixelA)) / 3
             }
             if (isBright(pixelB)) {
                 diagB++
-                brightnessB += Color.red(pixelB) + Color.green(pixelB) + Color.blue(pixelB)
+                brightnessB += (Color.red(pixelB) + Color.green(pixelB) + Color.blue(pixelB)) / 3
             }
         }
+        if (diagA < 7 || diagB < 7) return 0
 
-        // Both diagonals must be present. A single bright line is not a close X.
-        if (diagA < 6 || diagB < 6) return 0
-
-        // A thin X has darker space beside its strokes; reject bright blobs/icons.
-        val offset = (radius * 0.68f).toInt().coerceAtLeast(3)
+        val offset = (radius * 0.72f).toInt().coerceAtLeast(3)
         val darkPoints = listOf(
-            bitmap.getPixel(cx - offset, cy),
-            bitmap.getPixel(cx + offset, cy),
-            bitmap.getPixel(cx, cy - offset),
-            bitmap.getPixel(cx, cy + offset)
+            bitmap.getPixel((cx - offset).coerceIn(0, bitmap.width - 1), cy),
+            bitmap.getPixel((cx + offset).coerceIn(0, bitmap.width - 1), cy),
+            bitmap.getPixel(cx, (cy - offset).coerceIn(0, bitmap.height - 1)),
+            bitmap.getPixel(cx, (cy + offset).coerceIn(0, bitmap.height - 1))
         ).count { !isBright(it) }
         if (darkPoints < 3) return 0
 
-        // Prefer continuous, brighter diagonals and a clean X-shaped center.
-        return (diagA + diagB) * 10 + darkPoints * 4 +
-            (brightnessA + brightnessB) / (samples * 6)
+        return (diagA + diagB) * 7 + darkPoints * 5 +
+            (brightnessA + brightnessB) / (samples * 3)
     }
 
-    /** Tolerates anti-aliased edges and small coordinate offsets in the screenshot. */
+    /** 5x5 neighbourhood handles thin anti-aliased strokes and fractional scaling. */
     private fun brightestNearby(bitmap: Bitmap, x: Int, y: Int): Int {
-        var best = bitmap.getPixel(x, y)
-        var bestBrightness = Color.red(best) + Color.green(best) + Color.blue(best)
-        for (dy in -1..1) {
-            for (dx in -1..1) {
+        var best = Color.BLACK
+        var bestBrightness = -1
+        for (dy in -2..2) {
+            for (dx in -2..2) {
                 val sx = x + dx
                 val sy = y + dy
                 if (sx !in 0 until bitmap.width || sy !in 0 until bitmap.height) continue
@@ -675,8 +678,8 @@ class AdCloseAccessibilityService : AccessibilityService() {
         val r = Color.red(pixel)
         val g = Color.green(pixel)
         val b = Color.blue(pixel)
-        // White close glyphs can be anti-aliased or slightly tinted by the ad overlay.
-        return r > 145 && g > 145 && b > 145 && minOf(r, g, b) > 135
+        // Slightly lower threshold for white glyphs after Surface screenshot scaling.
+        return r > 125 && g > 125 && b > 125 && minOf(r, g, b) > 115
     }
 
     private fun dispatchTap(x: Float, y: Float) {
