@@ -3,8 +3,7 @@ name: Android Release Build
 on:
   push:
     branches:
-      - feature/freeform-screen-power-modes
-      - feature/full-screen-black-overlay-64bd67b
+      - feature/magisk-root-fullscreen
   workflow_dispatch:
 
 permissions:
@@ -16,7 +15,7 @@ concurrency:
 
 jobs:
   release:
-    if: github.ref == 'refs/heads/feature/freeform-screen-power-modes' || github.ref == 'refs/heads/feature/full-screen-black-overlay-64bd67b'
+    if: github.ref == 'refs/heads/feature/magisk-root-fullscreen'
     name: Build and publish Release APK
     runs-on: ubuntu-latest
     timeout-minutes: 45
@@ -33,6 +32,17 @@ jobs:
           distribution: temurin
           java-version: '17'
 
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Accept Android SDK licenses and install packages
+        run: |
+          set -euo pipefail
+          set +o pipefail
+          yes | sdkmanager --licenses
+          set -o pipefail
+          sdkmanager "platform-tools" "platforms;android-35" "build-tools;35.0.0"
+
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
         with:
@@ -48,7 +58,8 @@ jobs:
           set -euo pipefail
           for name in ANDROID_KEYSTORE_BASE64 ANDROID_KEYSTORE_PASSWORD ANDROID_KEY_ALIAS ANDROID_KEY_PASSWORD; do
             if [ -z "${!name:-}" ]; then
-              echo "::error::Required GitHub secret $name is not configured."
+              echo "::error::Required GitHub secret $name is not available to this workflow."
+              echo "::error::Check repository/org secrets or attach the GitHub Environment that contains them."
               exit 1
             fi
           done
@@ -71,12 +82,21 @@ jobs:
           ANDROID_VERSION_CODE: ${{ github.run_number }}
           BUILD_BRANCH: ${{ github.ref_name }}
           BUILD_COMMIT: ${{ github.sha }}
-        run: gradle --no-daemon --stacktrace assembleRelease
+        run: gradle --no-daemon --stacktrace clean assembleRelease
+
+      - name: Verify APK signature
+        run: |
+          set -euo pipefail
+          APK="android/app/build/outputs/apk/release/app-release.apk"
+          test -s "$APK"
+          APKSIGNER="$(find "$ANDROID_HOME/build-tools" -type f -name apksigner | sort -V | tail -n 1)"
+          test -n "$APKSIGNER"
+          "$APKSIGNER" verify --verbose "$APK"
 
       - name: Upload APK as workflow artifact
         uses: actions/upload-artifact@v4
         with:
-          name: AdCoin-black-overlay-${{ github.run_number }}
+          name: AdCoin-magisk-root-fullscreen-${{ github.run_number }}
           path: android/app/build/outputs/apk/release/app-release.apk
           if-no-files-found: error
           retention-days: 30
@@ -84,14 +104,13 @@ jobs:
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: black-overlay-${{ github.run_number }}
-          name: Latest build #${{ github.run_number }} — black overlay
+          tag_name: magisk-root-fullscreen-${{ github.run_number }}
+          name: AdCoin Magisk Root Fullscreen #${{ github.run_number }}
           body: |
-            Автоматическая сборка ветки `feature/full-screen-black-overlay-64bd67b`.
+            Автоматическая Release-сборка ветки `feature/magisk-root-fullscreen`.
 
-            Исходный коммит: 64bd67bbb44a86308476f1ec49f6f0ee299eb33a
-            Commit сборки: ${{ github.sha }}
-          target_commitish: feature/full-screen-black-overlay-64bd67b
+            Commit: ${{ github.sha }}
+          target_commitish: feature/magisk-root-fullscreen
           files: android/app/build/outputs/apk/release/app-release.apk
           fail_on_unmatched_files: true
           make_latest: true
