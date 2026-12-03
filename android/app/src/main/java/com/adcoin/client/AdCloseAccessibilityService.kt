@@ -168,7 +168,6 @@ class AdCloseAccessibilityService : AccessibilityService() {
         if (maxBounds.isEmpty) return false
         val candidates = runCatching {
             windows.asSequence()
-                .filter { it.isActive || it.isFocused || it.type == android.view.accessibility.AccessibilityWindowInfo.TYPE_SYSTEM }
                 .mapNotNull { window ->
                     val root = window.root ?: return@mapNotNull null
                     if (root.packageName?.toString() == expectedPackage) null else root
@@ -183,7 +182,8 @@ class AdCloseAccessibilityService : AccessibilityService() {
                 val label = listOfNotNull(node.text?.toString(), node.contentDescription?.toString(), node.viewIdResourceName)
                     .joinToString(" ").lowercase()
                 val closeLabel = label.contains("close") || label.contains("закрыть") ||
-                    label.contains("close_window") || label.contains("closewindow")
+                    label.contains("close_window") || label.contains("closewindow") ||
+                    label.trim() in setOf("x", "×", "✕", "✖")
                 val bounds = Rect().also(node::getBoundsInScreen)
                 val inCaptionArea = !bounds.isEmpty &&
                     bounds.bottom <= maxBounds.top + SYSTEM_CAPTION_SEARCH_HEIGHT_PX &&
