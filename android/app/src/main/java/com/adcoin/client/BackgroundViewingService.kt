@@ -279,7 +279,10 @@ class BackgroundViewingService : Service() {
 
         fun onAdHidden(context: android.content.Context) {
             val prefs = context.getSharedPreferences(PREFS_NAME, android.content.Context.MODE_PRIVATE)
-            prefs.edit().putBoolean(KEY_AD_ACTIVE, false).apply()
+            prefs.edit()
+                .putBoolean(KEY_AD_ACTIVE, false)
+                .putBoolean(KEY_AD_PENDING, false)
+                .apply()
             Log.i(TAG, "MAX ad hidden; active display timer cleared")
             if (!prefs.getBoolean(KEY_INFINITE_MODE, false)) stop(context)
         }
