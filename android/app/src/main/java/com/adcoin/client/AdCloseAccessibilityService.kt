@@ -174,11 +174,14 @@ class AdCloseAccessibilityService : AccessibilityService() {
                 val root = rootInActiveWindow
                 val activePackage = root?.packageName?.toString()
                 val activeClass = root?.className?.toString().orEmpty()
-                if (activePackage == expectedPackage && activeClass.contains("AppLovinFullscreen", ignoreCase = true)) {
+                // AccessibilityNodeInfo.className is the root VIEW class (often
+                // android.widget.FrameLayout), not the hosting Activity class.
+                // Requiring "AppLovinFullscreen" here silently skipped valid MAX windows.
+                if (activePackage == expectedPackage) {
                     sent = performGlobalAction(GLOBAL_ACTION_BACK)
-                    Log.i(TAG, "MAX_ACCESSIBILITY_BACK_DISPATCH active=$activeClass accepted=$sent")
+                    Log.i(TAG, "MAX_ACCESSIBILITY_BACK_DISPATCH activePackage=$activePackage rootClass=$activeClass accepted=$sent taskId=$expectedTaskId")
                 } else {
-                    Log.w(TAG, "MAX_ACCESSIBILITY_BACK_SKIPPED expected=$expectedPackage activePackage=$activePackage activeClass=$activeClass")
+                    Log.w(TAG, "MAX_ACCESSIBILITY_BACK_SKIPPED expected=$expectedPackage activePackage=$activePackage rootClass=$activeClass taskId=$expectedTaskId")
                 }
             } catch (error: Throwable) {
                 Log.e(TAG, "MAX_ACCESSIBILITY_BACK_FAILED package=$expectedPackage", error)
