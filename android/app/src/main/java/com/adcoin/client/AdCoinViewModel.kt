@@ -38,9 +38,6 @@ data class ClientState(
 )
 
 class AdCoinViewModel(application: Application) : AndroidViewModel(application) {
-    private companion object {
-    }
-
     private val store = SecureSessionStore(application)
     private val api = AdCoinApi(store)
     private val backgroundPrefs = application.getSharedPreferences(
@@ -86,7 +83,7 @@ class AdCoinViewModel(application: Application) : AndroidViewModel(application) 
             BackgroundViewingService.start(application)
         }
         if (_state.value.tokenPresent) refreshWallet()
-
+    }
 
     fun setEmail(value: String) { _state.value = _state.value.copy(email = value, message = null) }
     fun setCode(value: String) { _state.value = _state.value.copy(code = value, message = null) }
