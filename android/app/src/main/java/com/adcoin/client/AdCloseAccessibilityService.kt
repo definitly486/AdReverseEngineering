@@ -176,7 +176,7 @@ class AdCloseAccessibilityService : AccessibilityService() {
         if (Looper.myLooper() == Looper.getMainLooper()) {
             action()
         } else {
-            mainHandler.post(action)
+            mainHandler.post { action() }
             if (!latch.await(2, TimeUnit.SECONDS)) {
                 Log.w(TAG, "MAX_ACCESSIBILITY_BACK_TIMEOUT package=$expectedPackage")
                 return false
