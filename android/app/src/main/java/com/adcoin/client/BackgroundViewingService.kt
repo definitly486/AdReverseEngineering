@@ -67,7 +67,7 @@ class BackgroundViewingService : Service() {
                 .apply()
                 Log.e(TAG, "AD_DISPLAY_TIMEOUT: elapsed=${elapsed}ms; forcing MAX Activity close")
 
-                val ad = maxAdActivity
+                val ad = maxAdActivity ?: (application as? AdCoinApplication)?.currentMaxAdActivity
                 if (ad == null || ad.isFinishing || ad.isDestroyed) {
                     Log.e(TAG, "AD_DISPLAY_TIMEOUT: no live MAX Activity reference to finish")
                 }
