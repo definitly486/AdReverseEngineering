@@ -851,16 +851,17 @@ class AdCloseAccessibilityService : AccessibilityService() {
                 val clickable = node.isClickable || hasClickableParent(node)
 
                 if (clickable) {
-                    // Install is excluded from every click path, including aggressive X fallback.
+                    // Google Play must be checked before the generic Install exclusion:
+                    // CTA labels often combine both, e.g. "Install on Google Play".
+                    if (GOOGLE_PLAY_WORDS.any { label.contains(it) }) {
+                        return node to true
+                    }
+
+                    // A standalone Install CTA is not a close target.
                     val isInstall = isInstallLabel(label)
                     if (isInstall) {
                         Log.v(TAG, "skipping Install CTA: $label")
                     } else {
-                        // Google Play remains clickable.
-                        if (GOOGLE_PLAY_WORDS.any { label.contains(it) }) {
-                            return node to true
-                        }
-
                         // Explicit close text / glyph
                         val isClose = CLOSE_WORDS.any { label.contains(it) } || hasXGlyph(node)
                         if (isClose) {
