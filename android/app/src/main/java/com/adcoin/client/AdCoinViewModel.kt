@@ -46,10 +46,6 @@ class AdCoinViewModel(application: Application) : AndroidViewModel(application) 
     private val serverStatsPrefs = application.getSharedPreferences(
         "adreverse_server_stats", Application.MODE_PRIVATE
     )
-    private var lastConfirmedRewardAt = backgroundPrefs.getLong(
-        BackgroundViewingService.KEY_LAST_REWARD_AT, 0L
-    )
-
     private fun persistServerStats(wallet: WalletSnapshot) {
         val editor = serverStatsPrefs.edit()
             .putLong("updated_at", System.currentTimeMillis())
@@ -74,12 +70,6 @@ class AdCoinViewModel(application: Application) : AndroidViewModel(application) 
     init {
         if (_state.value.infiniteMode && _state.value.tokenPresent) {
             // Restore only the user-visible session. MAX ad playback itself is Activity-bound.
-            if (lastConfirmedRewardAt <= 0L) {
-                lastConfirmedRewardAt = System.currentTimeMillis()
-                backgroundPrefs.edit()
-                    .putLong(BackgroundViewingService.KEY_LAST_REWARD_AT, lastConfirmedRewardAt)
-                    .apply()
-            }
             BackgroundViewingService.start(application)
         }
         if (_state.value.tokenPresent) refreshWallet()
@@ -163,11 +153,9 @@ class AdCoinViewModel(application: Application) : AndroidViewModel(application) 
             _state.value = _state.value.copy(message = "Нет userId — бесконечный режим недоступен.")
             return
         }
-        lastConfirmedRewardAt = System.currentTimeMillis()
         backgroundPrefs.edit()
             .putBoolean(BackgroundViewingService.KEY_INFINITE_MODE, true)
             .putInt(BackgroundViewingService.KEY_VIDEOS_COMPLETED, 0)
-            .putLong(BackgroundViewingService.KEY_LAST_REWARD_AT, lastConfirmedRewardAt)
             .apply()
         BackgroundViewingService.start(getApplication())
         _state.value = _state.value.copy(
@@ -214,19 +202,9 @@ class AdCoinViewModel(application: Application) : AndroidViewModel(application) 
     fun onMaxAdDisplayed() {
         balanceBeforeCurrentAd = _state.value.balance
 
-        // Start a strict 90-second watchdog for every displayed ad.
-        // Do not wait for AdCoin balance confirmation: delayed credit must not
-        // leave a stalled MAX window open indefinitely.
-        if (_state.value.infiniteMode) {
-            lastConfirmedRewardAt = System.currentTimeMillis()
-            backgroundPrefs.edit()
-                .putLong(BackgroundViewingService.KEY_LAST_REWARD_AT, lastConfirmedRewardAt)
-                .apply()
-            Log.i(
-                "AdCoin.Reward",
-                "MAX ad displayed; 90-second close timer started at $lastConfirmedRewardAt"
-            )
-        }
+        // Arm the watchdog for every actual MAX impression, regardless of
+        // infinite mode. The timer is not tied to reward confirmation.
+        BackgroundViewingService.onAdDisplayed(getApplication())
 
         _state.value = _state.value.copy(
             adReady = false, adHidden = false,
@@ -236,6 +214,7 @@ class AdCoinViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     fun onMaxAdHidden() {
+        BackgroundViewingService.onAdHidden(getApplication())
         _state.value = _state.value.copy(adHidden = true)
         maybeScheduleNextAd()
     }
@@ -316,13 +295,6 @@ class AdCoinViewModel(application: Application) : AndroidViewModel(application) 
                 }
                 // Wait only when AdCoin is reachable but has not posted the reward yet.
                 if (!credited && attempt < 11) delay(5_000)
-            }
-
-            if (credited) {
-                lastConfirmedRewardAt = System.currentTimeMillis()
-                backgroundPrefs.edit()
-                    .putLong(BackgroundViewingService.KEY_LAST_REWARD_AT, lastConfirmedRewardAt)
-                    .apply()
             }
 
             val wasInfinite = _state.value.infiniteMode
