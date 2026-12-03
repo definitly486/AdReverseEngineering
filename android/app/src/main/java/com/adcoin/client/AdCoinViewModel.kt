@@ -1,7 +1,6 @@
 package com.adcoin.client
 
 import android.app.Application
-import android.content.Intent
 import android.util.Log
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
@@ -40,7 +39,6 @@ data class ClientState(
 
 class AdCoinViewModel(application: Application) : AndroidViewModel(application) {
     private companion object {
-        const val INFINITE_REWARD_TIMEOUT_MS = 90 * 1000L
     }
 
     private val store = SecureSessionStore(application)
@@ -89,56 +87,6 @@ class AdCoinViewModel(application: Application) : AndroidViewModel(application) 
         }
         if (_state.value.tokenPresent) refreshWallet()
 
-        // Stop a stalled infinite-view session even if MAX never sends its reward callback.
-        viewModelScope.launch {
-            while (true) {
-                delay(1_000)
-                if (!_state.value.infiniteMode) continue
-
-                val elapsed = System.currentTimeMillis() - lastConfirmedRewardAt
-                if (lastConfirmedRewardAt > 0L &&
-                    elapsed >= INFINITE_REWARD_TIMEOUT_MS
-                ) {
-                    Log.w(
-                        "AdCoin.Reward",
-                        "No server-confirmed reward for ${elapsed}ms; closing MAX ad"
-                    )
-                    // Keep the infinite session alive. Ask MainActivity to finish the
-                    // stale MAX Activity, reload the rewarded placement and retry.
-                    lastConfirmedRewardAt = System.currentTimeMillis()
-                    backgroundPrefs.edit()
-                        .putLong(BackgroundViewingService.KEY_LAST_REWARD_AT, lastConfirmedRewardAt)
-                        .apply()
-                    _state.value = _state.value.copy(
-                        adReady = false,
-                        adHidden = false,
-                        rewardVerifiedForAd = false,
-                        rewardInFlight = false,
-                        checkingReward = false,
-                        autoShowNext = false,
-                        retryPending = true,
-                        recoverStalledAd = true,
-                        message = "Таймер истёк: AdCoin не подтвердил начисление за 90 секунд. Закрываем рекламное окно…"
-                    )
-
-                    runCatching {
-                        application.startActivity(
-                            Intent(application, MainActivity::class.java).apply {
-                                addFlags(
-                                    Intent.FLAG_ACTIVITY_NEW_TASK or
-                                        Intent.FLAG_ACTIVITY_CLEAR_TOP or
-                                        Intent.FLAG_ACTIVITY_SINGLE_TOP
-                                )
-                            }
-                        )
-                    }.onFailure {
-                        Log.e("AdCoin.Reward", "Unable to return to AdCoin main screen", it)
-                    }
-                    delay(450)
-                }
-            }
-        }
-    }
 
     fun setEmail(value: String) { _state.value = _state.value.copy(email = value, message = null) }
     fun setCode(value: String) { _state.value = _state.value.copy(code = value, message = null) }
