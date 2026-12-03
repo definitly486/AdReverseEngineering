@@ -10,6 +10,7 @@ import android.graphics.Path
 import android.os.Build
 import android.accessibilityservice.GestureDescription
 import android.os.Handler
+import android.os.HandlerThread
 import android.os.Looper
 import android.os.SystemClock
 import java.util.concurrent.Executor
@@ -36,8 +37,11 @@ class AdCloseAccessibilityService : AccessibilityService() {
     private var lastBlackScanAt = 0L
     private var lastScreenshotRequestAt = 0L
     private var screenshotInFlight = false
+    // Screenshot callbacks and full-frame bitmap conversion must never run on the UI thread.
+    private val screenshotThread = HandlerThread("adcoin-screenshot").apply { start() }
+    private val screenshotHandler = Handler(screenshotThread.looper)
     private val blackContentDetector by lazy {
-        MaxBlackContentDetector(this, mainHandler, { beginSharedScreenshot("black-content") }, ::endSharedScreenshot) { expectedPackage ->
+        MaxBlackContentDetector(this, screenshotHandler, { beginSharedScreenshot("black-content") }, ::endSharedScreenshot) { expectedPackage ->
         val prefs = getSharedPreferences(AdAutoCloser.PREFS, MODE_PRIVATE)
         if (!prefs.getBoolean(AdAutoCloser.KEY_ACTIVE, false)) {
             Log.w(TAG, "MAX_CLOSE_ABORT reason=watch_inactive package=$expectedPackage")
@@ -371,7 +375,7 @@ class AdCloseAccessibilityService : AccessibilityService() {
         runCatching {
             takeScreenshot(
                 android.view.Display.DEFAULT_DISPLAY,
-                Executor { command -> mainHandler.post(command) },
+                Executor { command -> screenshotHandler.post(command) },
                 object : TakeScreenshotCallback {
                     override fun onSuccess(result: ScreenshotResult) {
                         val buffer = result.hardwareBuffer
@@ -607,6 +611,10 @@ class AdCloseAccessibilityService : AccessibilityService() {
     }
 
     private fun dispatchTap(x: Float, y: Float) {
+        if (Looper.myLooper() != Looper.getMainLooper()) {
+            mainHandler.post { dispatchTap(x, y) }
+            return
+        }
         val path = Path().apply {
             moveTo(x, y)
             lineTo(x + 1f, y + 1f)
@@ -925,6 +933,7 @@ class AdCloseAccessibilityService : AccessibilityService() {
     override fun onDestroy() {
         mainHandler.removeCallbacks(blackWatchdog)
         blackWatchdogScheduled = false
+        screenshotThread.quitSafely()
         super.onDestroy()
     }
 
