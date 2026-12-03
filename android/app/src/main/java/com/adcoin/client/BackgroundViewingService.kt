@@ -200,8 +200,8 @@ class BackgroundViewingService : Service() {
         }
         return builder
             .setSmallIcon(android.R.drawable.ic_media_play)
-            .setContentTitle("AdReverse · бесконечный просмотр")
-            .setContentText("Сессия сохранена. Для следующего полноэкранного показа MAX вернитесь в AdReverse.")
+            .setContentTitle("AdReverse · контроль рекламы")
+            .setContentText("Контроль активного рекламного окна MAX и бесконечного просмотра.")
             .setContentIntent(openApp)
             .setCategory(Notification.CATEGORY_SERVICE)
             .setOngoing(true)
@@ -270,6 +270,11 @@ class BackgroundViewingService : Service() {
         }
 
         fun stop(context: android.content.Context) {
+            val prefs = context.getSharedPreferences(PREFS_NAME, android.content.Context.MODE_PRIVATE)
+            if (prefs.getBoolean(KEY_AD_ACTIVE, false)) {
+                Log.i(TAG, "Keeping watchdog alive: a MAX ad is still displayed")
+                return
+            }
             context.stopService(Intent(context, BackgroundViewingService::class.java))
         }
     }
