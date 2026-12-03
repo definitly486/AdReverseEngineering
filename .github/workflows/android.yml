@@ -133,5 +133,5 @@ jobs:
             ${{ runner.temp }}/AdCoin-fakestandby-overlay-${{ github.run_number }}.apk
             ${{ runner.temp }}/AdCoin-fakestandby-overlay-${{ github.run_number }}.apk.sha256
           fail_on_unmatched_files: true
-          make_latest: false
+          make_latest: true
           generate_release_notes: true
