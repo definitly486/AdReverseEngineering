@@ -55,23 +55,36 @@ class AdCloseAccessibilityService : AccessibilityService() {
         // and must still run. The old guard discarded this callback and the
         // detector's reported latch prevented another attempt.
         Log.i(TAG, "MAX_CLOSE_REQUEST package=$expectedPackage")
-        Thread({
-            var closed = false
+        mainHandler.post {
             if (!prefs.getBoolean(AdAutoCloser.KEY_ACTIVE, false)) {
-                Log.w(TAG, "MAX_CLOSE_ABORT reason=watch_inactive_before_remove package=$expectedPackage")
-            } else {
-                Log.i(TAG, "MAX_CLOSE_ATTEMPT package=$expectedPackage attempt=1/1")
-                closed = closeMaxFreeformTask(expectedPackage)
+                Log.w(TAG, "MAX_CLOSE_ABORT reason=watch_inactive_before_system_close package=$expectedPackage")
+                return@post
             }
-            val now = SystemClock.elapsedRealtime()
-            prefs.edit()
-                .putLong(AdAutoCloser.KEY_LAST_CLICK, now)
-                .putBoolean(MaxBlackContentDetector.KEY_DETECTED, true)
-                .putLong(MaxBlackContentDetector.KEY_DETECTED_AT, now)
-                .putString(AdAutoCloser.KEY_LAST_RESULT, "type=BLACK_MAX_CONTENT package=$expectedPackage taskClosed=$closed")
-                .apply()
-            Log.w(TAG, "MAX black content confirmed; closing only MAX task package=$expectedPackage success=$closed attempts=1")
-        }, "max-task-close").start()
+            val systemCloseClicked = clickSystemWindowCloseButton(expectedPackage)
+            if (systemCloseClicked) {
+                val now = SystemClock.elapsedRealtime()
+                prefs.edit()
+                    .putLong(AdAutoCloser.KEY_LAST_CLICK, now)
+                    .putBoolean(MaxBlackContentDetector.KEY_DETECTED, true)
+                    .putLong(MaxBlackContentDetector.KEY_DETECTED_AT, now)
+                    .putString(AdAutoCloser.KEY_LAST_RESULT, "type=BLACK_MAX_CONTENT package=$expectedPackage systemWindowClose=true")
+                    .apply()
+                Log.w(TAG, "MAX black content dismissed with system window close button package=$expectedPackage")
+            } else {
+                Log.w(TAG, "SYSTEM_WINDOW_CLOSE_NOT_FOUND package=$expectedPackage; trying task-removal fallback")
+                Thread({
+                    val closed = if (prefs.getBoolean(AdAutoCloser.KEY_ACTIVE, false)) closeMaxFreeformTask(expectedPackage) else false
+                    val now = SystemClock.elapsedRealtime()
+                    prefs.edit()
+                        .putLong(AdAutoCloser.KEY_LAST_CLICK, now)
+                        .putBoolean(MaxBlackContentDetector.KEY_DETECTED, true)
+                        .putLong(MaxBlackContentDetector.KEY_DETECTED_AT, now)
+                        .putString(AdAutoCloser.KEY_LAST_RESULT, "type=BLACK_MAX_CONTENT package=$expectedPackage taskClosed=$closed")
+                        .apply()
+                    Log.w(TAG, "MAX black content task-removal fallback package=$expectedPackage success=$closed")
+                }, "max-task-close-fallback").start()
+            }
+        }
     } }
     private val mainHandler = Handler(Looper.getMainLooper())
     @Volatile private var blackWatchdogScheduled = false
@@ -140,6 +153,53 @@ class AdCloseAccessibilityService : AccessibilityService() {
         screenshotInFlight = false
     }
 
+    /**
+     * Click the Android freeform-window caption close button, not the ad's
+     * own creative close icon. The system caption belongs to another
+     * accessibility window and sits immediately above the MAX content bounds.
+     */
+    private fun clickSystemWindowCloseButton(expectedPackage: String): Boolean {
+        val maxRoot = runCatching {
+            windows.asSequence().mapNotNull { it.root }
+                .firstOrNull { it.packageName?.toString() == expectedPackage }
+        }.onFailure { Log.w(TAG, "SYSTEM_WINDOW_CLOSE_SCAN_FAILED reason=max_window_lookup package=$expectedPackage", it) }
+            .getOrNull() ?: return false
+        val maxBounds = Rect().also(maxRoot::getBoundsInScreen)
+        if (maxBounds.isEmpty) return false
+        val candidates = runCatching {
+            windows.asSequence()
+                .filter { it.isActive || it.isFocused || it.type == android.view.accessibility.AccessibilityWindowInfo.TYPE_SYSTEM }
+                .mapNotNull { window ->
+                    val root = window.root ?: return@mapNotNull null
+                    if (root.packageName?.toString() == expectedPackage) null else root
+                }.toList()
+        }.onFailure { Log.w(TAG, "SYSTEM_WINDOW_CLOSE_SCAN_FAILED reason=window_enumeration package=$expectedPackage", it) }
+            .getOrDefault(emptyList())
+        for (root in candidates) {
+            val queue = ArrayDeque<AccessibilityNodeInfo>()
+            queue.add(root)
+            while (queue.isNotEmpty()) {
+                val node = queue.removeFirst()
+                val label = listOfNotNull(node.text?.toString(), node.contentDescription?.toString(), node.viewIdResourceName)
+                    .joinToString(" ").lowercase()
+                val closeLabel = label.contains("close") || label.contains("закрыть") ||
+                    label.contains("close_window") || label.contains("closewindow")
+                val bounds = Rect().also(node::getBoundsInScreen)
+                val inCaptionArea = !bounds.isEmpty &&
+                    bounds.bottom <= maxBounds.top + SYSTEM_CAPTION_SEARCH_HEIGHT_PX &&
+                    bounds.centerX() >= maxBounds.right - SYSTEM_CAPTION_RIGHT_AREA_PX &&
+                    bounds.centerX() <= maxBounds.right + SYSTEM_CAPTION_RIGHT_AREA_PX
+                if (node.isVisibleToUser && node.isEnabled && closeLabel && inCaptionArea) {
+                    val clicked = clickNodeOrParent(node)
+                    Log.i(TAG, "SYSTEM_WINDOW_CLOSE_CANDIDATE label=$label bounds=$bounds maxBounds=$maxBounds clicked=$clicked")
+                    if (clicked) return true
+                }
+                for (i in 0 until node.childCount) node.getChild(i)?.let(queue::add)
+            }
+        }
+        Log.d(TAG, "SYSTEM_WINDOW_CLOSE_NOT_FOUND package=$expectedPackage maxBounds=$maxBounds systemWindows=${candidates.size}")
+        return false
+    }
     /**
      * AccessibilityManager.appTasks only exposes tasks owned by this app,
      * while MAX's fullscreen Activity is hosted in the target application.
@@ -997,6 +1057,8 @@ class AdCloseAccessibilityService : AccessibilityService() {
         private const val BLACK_SCAN_INTERVAL_MS = 5_000L
         private const val BLACK_WATCHDOG_INTERVAL_MS = 5_000L
         private const val SCREENSHOT_MIN_INTERVAL_MS = 5_000L
+        private const val SYSTEM_CAPTION_SEARCH_HEIGHT_PX = 120
+        private const val SYSTEM_CAPTION_RIGHT_AREA_PX = 180
         private const val CHOOSER_DISMISS_COOLDOWN_MS = 1200L
         private const val MAX_DIAGNOSTIC_NODES = 80
         private const val AGGRESSIVE_AFTER_MS = 12_000L
