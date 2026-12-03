@@ -72,6 +72,30 @@ android {
     }
 }
 
+/*
+ * Give every APK produced by this module a filename containing the
+ * exact source commit. This applies to debug, release and flavor outputs,
+ * regardless of which GitHub Actions workflow invokes Gradle.
+ */
+tasks.configureEach {
+    if (name.startsWith("assemble")) {
+        doLast {
+            val apkRoot = layout.buildDirectory.dir("outputs/apk").get().asFile
+            val commitLabel = buildCommit.take(7).ifBlank { "local" }
+            if (apkRoot.exists()) {
+                apkRoot.walkTopDown()
+                    .filter { it.isFile && it.extension.equals("apk", ignoreCase = true) }
+                    .forEach { apk ->
+                        val renamed = File(apk.parentFile, "AdReverse-$commitLabel-${apk.name}")
+                        if (apk.name != renamed.name && !apk.renameTo(renamed)) {
+                            throw GradleException("Could not rename APK ${apk.absolutePath} to ${renamed.absolutePath}")
+                        }
+                    }
+            }
+        }
+    }
+}
+
 dependencies {
     implementation(platform("androidx.compose:compose-bom:2025.02.00"))
     implementation("androidx.activity:activity-compose:1.10.0")
