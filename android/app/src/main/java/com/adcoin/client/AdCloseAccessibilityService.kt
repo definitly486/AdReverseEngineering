@@ -197,6 +197,45 @@ class AdCloseAccessibilityService : AccessibilityService() {
                 for (i in 0 until node.childCount) node.getChild(i)?.let(queue::add)
             }
         }
+        // The caption close control is not exposed as an accessibility node on
+        // some Android builds. In that case tap its standard position in the
+        // system caption bar: right side, just above the app content bounds.
+        val density = resources.displayMetrics.density
+        val tapX = maxBounds.right - 24f * density
+        val tapY = maxBounds.top - 16f * density
+        val display = resources.displayMetrics
+        if (tapX >= 0f && tapY >= 0f &&
+            tapX < display.widthPixels && tapY < display.heightPixels
+        ) {
+            val path = Path().apply {
+                moveTo(tapX, tapY)
+                lineTo(tapX + 1f, tapY + 1f)
+            }
+            val gesture = GestureDescription.Builder()
+                .addStroke(GestureDescription.StrokeDescription(path, 0L, 80L))
+                .build()
+            val accepted = dispatchGesture(gesture, object : GestureResultCallback() {
+                override fun onCompleted(gestureDescription: GestureDescription?) {
+                    val now = SystemClock.elapsedRealtime()
+                    getSharedPreferences(AdAutoCloser.PREFS, MODE_PRIVATE).edit()
+                        .putLong(AdAutoCloser.KEY_LAST_CLICK, now)
+                        .putString(
+                            AdAutoCloser.KEY_LAST_RESULT,
+                            "type=BLACK_MAX_CONTENT systemWindowCloseTap=x:${tapX.toInt()},y:${tapY.toInt()} dispatched=true"
+                        )
+                        .apply()
+                    Log.i(TAG, "SYSTEM_WINDOW_CLOSE_TAP_COMPLETED package=$expectedPackage x=${tapX.toInt()} y=${tapY.toInt()} maxBounds=$maxBounds")
+                }
+
+                override fun onCancelled(gestureDescription: GestureDescription?) {
+                    Log.w(TAG, "SYSTEM_WINDOW_CLOSE_TAP_CANCELLED package=$expectedPackage x=${tapX.toInt()} y=${tapY.toInt()} maxBounds=$maxBounds")
+                }
+            }, mainHandler)
+            Log.i(TAG, "SYSTEM_WINDOW_CLOSE_TAP_DISPATCH package=$expectedPackage accepted=$accepted x=${tapX.toInt()} y=${tapY.toInt()} maxBounds=$maxBounds")
+            if (accepted) return true
+        } else {
+            Log.w(TAG, "SYSTEM_WINDOW_CLOSE_TAP_OUT_OF_BOUNDS package=$expectedPackage x=$tapX y=$tapY display=${display.widthPixels}x${display.heightPixels} maxBounds=$maxBounds")
+        }
         Log.d(TAG, "SYSTEM_WINDOW_CLOSE_NOT_FOUND package=$expectedPackage maxBounds=$maxBounds systemWindows=${candidates.size}")
         return false
     }
