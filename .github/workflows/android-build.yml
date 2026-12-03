@@ -21,6 +21,9 @@ jobs:
         with:
           ref: app
 
+      - name: Record source commit
+        run: echo "BUILD_COMMIT=$(git rev-parse HEAD)" >> "$GITHUB_ENV"
+
       - name: Set up JDK
         uses: actions/setup-java@v4
         with:
@@ -49,12 +52,12 @@ jobs:
             echo "::error::Gradle completed but no debug APK was found."
             exit 1
           fi
-          cp "$apk" dist/AdReverse-debug.apk
+          cp "$apk" "dist/$(basename "$apk")"
 
       - name: Upload debug APK
         uses: actions/upload-artifact@v4
         with:
           name: AdReverse-debug-apk
-          path: dist/AdReverse-debug.apk
+          path: dist/*.apk
           if-no-files-found: error
           retention-days: 14
