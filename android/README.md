@@ -48,7 +48,7 @@ Recommended for MAX ads:
 Create the Base64 value locally without adding the keystore to Git:
 
 ```sh
-base64 < release.keystore | tr -d '\\n'
+base64 < release.keystore | tr -d '\n'
 ```
 
 Copy the output into the `ANDROID_KEYSTORE_BASE64` secret. Keep the same keystore,
