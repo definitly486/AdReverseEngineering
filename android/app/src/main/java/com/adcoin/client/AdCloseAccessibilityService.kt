@@ -192,7 +192,37 @@ class AdCloseAccessibilityService : AccessibilityService() {
                 printf '%s\n' "${'$'}{DUMP_OUTPUT}" | grep -E -C 3 "Task\\{| ${'$'}{EXPECTED_PACKAGE}|AppLovinFullscreen" | head -n 100
                 exit 3
             fi
-            echo "MAX_TASK_MATCHED taskId=${'
+            echo "MAX_TASK_MATCHED taskId=${'$'}{TASK_ID} package=${'$'}{EXPECTED_PACKAGE}"
+            # Android am task has no remove subcommand. Send BACK only after verifying MAX is the matched task.
+            input keyevent KEYCODE_BACK
+            AM_STATUS=${'$'}?
+            echo "MAX_BACK_KEY_EXIT=${'$'}{AM_STATUS} taskId=${'$'}{TASK_ID}"
+            if [ "${'$'}{AM_STATUS}" -ne 0 ]; then
+                exit "${'$'}{AM_STATUS}"
+            fi
+            sleep 0.5
+            VERIFY_OUTPUT=${'$'}(dumpsys activity activities 2>&1)
+            VERIFY_STATUS=${'$'}?
+            if [ "${'$'}{VERIFY_STATUS}" -ne 0 ]; then
+                echo "MAX_VERIFY_FAILED exit=${'$'}{VERIFY_STATUS}"
+                exit 5
+            fi
+            STILL_PRESENT=${'$'}(printf '%s\\n' "${'$'}{VERIFY_OUTPUT}" | awk -v id="${'$'}{TASK_ID}" -v pkg="${'$'}{EXPECTED_PACKAGE}" '
+                /Task(Record)?[{]/ {
+                    taskId = ""
+                    if (match(${'$'}0, /#[0-9]+/)) {
+                        taskId = substr(${'$'}0, RSTART + 1, RLENGTH - 1)
+                    }
+                }
+                taskId == id && index(${'$'}0, pkg) && /AppLovinFullscreen(Activity|ImmersiveActivity)/ { found = 1 }
+                END { if (found) print "yes" }
+            ')
+            if [ "${'$'}{STILL_PRESENT}" = "yes" ]; then
+                echo "MAX_TASK_STILL_PRESENT taskId=${'$'}{TASK_ID} package=${'$'}{EXPECTED_PACKAGE}"
+                exit 4
+            fi
+            echo "MAX_TASK_GONE taskId=${'$'}{TASK_ID} package=${'$'}{EXPECTED_PACKAGE}"
+            exit 0
         """.trimIndent()
         return runCatching {
             val process = Shizuku.newProcess(arrayOf("sh", "-c", command), null, null)
