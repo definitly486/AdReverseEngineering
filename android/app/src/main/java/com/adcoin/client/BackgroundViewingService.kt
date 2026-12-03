@@ -60,14 +60,12 @@ class BackgroundViewingService : Service() {
                 Log.e(TAG, "AD_DISPLAY_TIMEOUT: elapsed=${elapsed}ms; forcing MAX Activity close")
 
                 val ad = maxAdActivity
-                if (ad != null && !ad.isFinishing && !ad.isDestroyed) {
-                    Log.w(TAG, "Finishing timed-out MAX Activity: ${ad.javaClass.name}")
-                    ad.finish()
-                } else {
-                    Log.e(TAG, "AD_DISPLAY_TIMEOUT: no live MAX Activity reference; cannot finish window directly")
+                if (ad == null || ad.isFinishing || ad.isDestroyed) {
+                    Log.e(TAG, "AD_DISPLAY_TIMEOUT: no live MAX Activity reference to finish")
                 }
 
-                // Bring AdReverse back so its MAX controller can recreate/reload the placement.
+                // Bring AdReverse forward while the MAX Activity is still visible.
+                // Then finish MAX, avoiding a background-activity launch after its task disappears.
                 runCatching {
                     startActivity(
                         Intent(this@BackgroundViewingService, MainActivity::class.java).apply {
@@ -79,6 +77,15 @@ class BackgroundViewingService : Service() {
                         }
                     )
                 }.onFailure { Log.e(TAG, "Unable to reopen MainActivity after ad timeout", it) }
+
+                if (ad != null && !ad.isFinishing && !ad.isDestroyed) {
+                    watchdogHandler.postDelayed({
+                        if (!ad.isFinishing && !ad.isDestroyed) {
+                            Log.w(TAG, "Finishing timed-out MAX Activity: ${ad.javaClass.name}")
+                            ad.finish()
+                        }
+                    }, 250L)
+                }
             }
             watchdogHandler.postDelayed(this, WATCHDOG_INTERVAL_MS)
         }
