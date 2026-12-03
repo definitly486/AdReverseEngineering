@@ -24,18 +24,44 @@ Set these Gradle properties or environment variables when building:
 
 The MAX SDK key and rewarded ad-unit ID are intentionally not committed to source control. Configure them as GitHub Actions secrets for CI.
 
-## GitHub Actions signing
+## GitHub Actions release
 
-The workflow on branch `app` expects these repository secrets:
+The workflow `.github/workflows/android.yml` builds and publishes a signed APK when
+commits are pushed to `feature/fakestandby-overlay-protection` (it also retains the
+existing release triggers for the other configured feature branches). It can also
+be started manually from the Actions tab with **Run workflow**.
 
-- `ANDROID_KEYSTORE_BASE64`
-- `ANDROID_KEYSTORE_PASSWORD`
-- `ANDROID_KEY_ALIAS`
-- `ANDROID_KEY_PASSWORD`
-- `APPLOVIN_SDK_KEY`
-- `APPLOVIN_REWARDED_AD_UNIT_ID`
+Configure these repository secrets under **Settings → Secrets and variables → Actions**:
 
-Use the same keystore and alias for every build to preserve the APK signing identity.
+Required for a signed release:
+
+- `ANDROID_KEYSTORE_BASE64` — the complete release keystore file encoded as one Base64 string.
+- `ANDROID_KEYSTORE_PASSWORD` — keystore password.
+- `ANDROID_KEY_ALIAS` — key alias inside the keystore.
+- `ANDROID_KEY_PASSWORD` — private-key password.
+
+Recommended for MAX ads:
+
+- `APPLOVIN_SDK_KEY` — MAX SDK key.
+- `APPLOVIN_REWARDED_AD_UNIT_ID` — rewarded ad unit ID.
+
+Create the Base64 value locally without adding the keystore to Git:
+
+```sh
+base64 < release.keystore | tr -d '\\n'
+```
+
+Copy the output into the `ANDROID_KEYSTORE_BASE64` secret. Keep the same keystore,
+alias and passwords for every release; changing the signing identity prevents Android
+from installing the new APK as an update over the previously installed signed build.
+
+Each successful run uploads the APK and its SHA-256 checksum as a 30-day workflow
+artifact and publishes a GitHub Release with a tag such as
+`fakestandby-overlay-123`. Feature-branch releases are deliberately not marked as
+the repository's latest stable release.
+
+The workflow uses JDK 17, Gradle 8.9, Android SDK 35 and Build Tools 35.0.0.
+The application version is generated from the Actions run number.
 
 ## Current integration boundary
 
