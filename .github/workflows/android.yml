@@ -26,6 +26,9 @@ jobs:
         with:
           ref: ${{ github.ref_name }}
 
+      - name: Record source commit
+        run: echo "BUILD_COMMIT=$(git rev-parse HEAD)" >> "$GITHUB_ENV"
+
       - name: Set up JDK 17
         uses: actions/setup-java@v4
         with:
@@ -76,7 +79,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: AdCoin-Android12-Magisk-${{ github.run_number }}
-          path: android/app/build/outputs/apk/release/app-release.apk
+          path: android/app/build/outputs/apk/release/AdReverse-*.apk
           if-no-files-found: error
           retention-days: 30
 
@@ -93,7 +96,7 @@ jobs:
             Основа: `feature/full-screen-black-overlay-64bd67b`.
             Commit сборки: ${{ github.sha }}
           target_commitish: feature/android12-magisk-preserve-overlay
-          files: android/app/build/outputs/apk/release/app-release.apk
+          files: android/app/build/outputs/apk/release/AdReverse-*.apk
           fail_on_unmatched_files: true
           make_latest: true
           generate_release_notes: true
