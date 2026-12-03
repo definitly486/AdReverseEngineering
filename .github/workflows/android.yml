@@ -5,6 +5,7 @@ on:
     branches:
       - feature/freeform-screen-power-modes
       - feature/full-screen-black-overlay-64bd67b
+      - feature/fakestandby-overlay-protection
   workflow_dispatch:
 
 permissions:
@@ -16,8 +17,8 @@ concurrency:
 
 jobs:
   release:
-    if: github.ref == 'refs/heads/feature/freeform-screen-power-modes' || github.ref == 'refs/heads/feature/full-screen-black-overlay-64bd67b'
-    name: Build and publish Release APK
+    if: github.ref == 'refs/heads/feature/freeform-screen-power-modes' || github.ref == 'refs/heads/feature/full-screen-black-overlay-64bd67b' || github.ref == 'refs/heads/feature/fakestandby-overlay-protection'
+    name: Build and publish signed Release APK
     runs-on: ubuntu-latest
     timeout-minutes: 45
 
@@ -25,39 +26,62 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
         with:
-          ref: ${{ github.ref_name }}
+          ref: ${{ github.sha }}
 
       - name: Set up JDK 17
         uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '17'
+          cache: gradle
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install Android SDK 35
+        run: |
+          set -euo pipefail
+          sdkmanager "platform-tools" "platforms;android-35" "build-tools;35.0.0"
+          yes | sdkmanager --licenses >/dev/null
 
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.9'
 
-      - name: Prepare release signing
+      - name: Validate release secrets
         env:
           ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          APPLOVIN_SDK_KEY: ${{ secrets.APPLOVIN_SDK_KEY }}
         run: |
           set -euo pipefail
           for name in ANDROID_KEYSTORE_BASE64 ANDROID_KEYSTORE_PASSWORD ANDROID_KEY_ALIAS ANDROID_KEY_PASSWORD; do
-            if [ -z "${!name:-}" ]; then
-              echo "::error::Required GitHub secret $name is not configured."
+            if [ -z "$(printenv "$name" || true)" ]; then
+              echo "::error::Required GitHub Actions secret $name is missing. See android/README.md."
               exit 1
             fi
           done
-          echo "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/release.keystore"
+          if [ -z "$APPLOVIN_SDK_KEY" ]; then
+            echo "::warning::APPLOVIN_SDK_KEY is not configured; MAX ad integration may not initialize."
+          fi
+
+      - name: Decode release keystore
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+        run: |
+          set -euo pipefail
+          printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/release.keystore"
           test -s "$RUNNER_TEMP/release.keystore"
           echo "ANDROID_KEYSTORE_PATH=$RUNNER_TEMP/release.keystore" >> "$GITHUB_ENV"
 
-      - name: Record build timestamp
-        run: echo "BUILD_TIME=$(date -u +%Y-%m-%dT%H:%M:%SZ)" >> "$GITHUB_ENV"
+      - name: Set build metadata
+        run: |
+          set -euo pipefail
+          echo "BUILD_TIME=$(date -u +%Y-%m-%dT%H:%M:%SZ)" >> "$GITHUB_ENV"
+          echo "APK_NAME=AdCoin-fakestandby-overlay-$GITHUB_RUN_NUMBER.apk" >> "$GITHUB_ENV"
 
       - name: Build signed Release APK
         working-directory: android
@@ -71,28 +95,41 @@ jobs:
           ANDROID_VERSION_CODE: ${{ github.run_number }}
           BUILD_BRANCH: ${{ github.ref_name }}
           BUILD_COMMIT: ${{ github.sha }}
-        run: gradle --no-daemon --stacktrace assembleRelease
+        run: |
+          set -euo pipefail
+          gradle --no-daemon --stacktrace --build-cache assembleRelease
+          test -s app/build/outputs/apk/release/app-release.apk
+          cp app/build/outputs/apk/release/app-release.apk "$RUNNER_TEMP/$APK_NAME"
+          sha256sum "$RUNNER_TEMP/$APK_NAME" > "$RUNNER_TEMP/$APK_NAME.sha256"
 
-      - name: Upload APK as workflow artifact
+      - name: Upload APK and checksum as workflow artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: AdCoin-black-overlay-${{ github.run_number }}
-          path: android/app/build/outputs/apk/release/app-release.apk
+          name: AdCoin-fakestandby-overlay-${{ github.run_number }}
+          path: |
+            ${{ runner.temp }}/AdCoin-fakestandby-overlay-${{ github.run_number }}.apk
+            ${{ runner.temp }}/AdCoin-fakestandby-overlay-${{ github.run_number }}.apk.sha256
           if-no-files-found: error
           retention-days: 30
 
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: black-overlay-${{ github.run_number }}
-          name: Latest build #${{ github.run_number }} — black overlay
+          tag_name: fakestandby-overlay-${{ github.run_number }}
+          name: AdCoin FakeStandby overlay protection #${{ github.run_number }}
           body: |
-            Автоматическая сборка ветки `feature/full-screen-black-overlay-64bd67b`.
+            Автоматическая подписанная Release-сборка Android-клиента.
 
-            Исходный коммит: 64bd67bbb44a86308476f1ec49f6f0ee299eb33a
-            Commit сборки: ${{ github.sha }}
-          target_commitish: feature/full-screen-black-overlay-64bd67b
-          files: android/app/build/outputs/apk/release/app-release.apk
+            Ветка: \`${{ github.ref_name }}\`
+            Коммит: \`${{ github.sha }}\`
+            Версия приложения: \`1.0.${{ github.run_number }}\`
+
+            APK подписан release-keystore из GitHub Actions Secrets.
+            SHA-256 приложен отдельным файлом.
+          target_commitish: ${{ github.sha }}
+          files: |
+            ${{ runner.temp }}/AdCoin-fakestandby-overlay-${{ github.run_number }}.apk
+            ${{ runner.temp }}/AdCoin-fakestandby-overlay-${{ github.run_number }}.apk.sha256
           fail_on_unmatched_files: true
-          make_latest: true
+          make_latest: false
           generate_release_notes: true
