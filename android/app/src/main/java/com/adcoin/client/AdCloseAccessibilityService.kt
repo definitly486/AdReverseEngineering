@@ -14,6 +14,8 @@ import android.os.HandlerThread
 import android.os.Looper
 import android.os.SystemClock
 import java.util.concurrent.Executor
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import android.util.Log
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
@@ -147,6 +149,41 @@ class AdCloseAccessibilityService : AccessibilityService() {
      * while MAX's fullscreen Activity is hosted in the target application.
      * Use the already-authorized Shizuku shell and remove only the MAX task.
      */
+    /**
+     * Dispatch BACK through AccessibilityService only while the expected MAX
+     * fullscreen Activity is still the active accessibility window.
+     */
+    private fun performMaxWindowBack(expectedPackage: String): Boolean {
+        var sent = false
+        val latch = CountDownLatch(1)
+        val action = {
+            try {
+                val root = rootInActiveWindow
+                val activePackage = root?.packageName?.toString()
+                val activeClass = root?.className?.toString().orEmpty()
+                if (activePackage == expectedPackage && activeClass.contains("AppLovinFullscreen", ignoreCase = true)) {
+                    sent = performGlobalAction(GLOBAL_ACTION_BACK)
+                    Log.i(TAG, "MAX_ACCESSIBILITY_BACK_DISPATCH active=$activeClass accepted=$sent")
+                } else {
+                    Log.w(TAG, "MAX_ACCESSIBILITY_BACK_SKIPPED expected=$expectedPackage activePackage=$activePackage activeClass=$activeClass")
+                }
+            } catch (error: Throwable) {
+                Log.e(TAG, "MAX_ACCESSIBILITY_BACK_FAILED package=$expectedPackage", error)
+            } finally {
+                latch.countDown()
+            }
+        }
+        if (Looper.myLooper() == Looper.getMainLooper()) {
+            action()
+        } else {
+            mainHandler.post(action)
+            if (!latch.await(2, TimeUnit.SECONDS)) {
+                Log.w(TAG, "MAX_ACCESSIBILITY_BACK_TIMEOUT package=$expectedPackage")
+                return false
+            }
+        }
+        return sent
+    }
     private fun closeMaxFreeformTask(expectedPackage: String): Boolean {
         if (!expectedPackage.matches(Regex("[A-Za-z0-9_.]+"))) {
             Log.w(TAG, "Refusing MAX task close: invalid package name")
@@ -229,7 +266,36 @@ class AdCloseAccessibilityService : AccessibilityService() {
             val output = process.inputStream.bufferedReader().use { it.readText() }.trim()
             val exitCode = process.waitFor()
             Log.i(TAG, "MAX task removal exit=$exitCode taskOutput=$output package=$expectedPackage")
-            exitCode == 0
+            if (exitCode == 0) {
+                true
+            } else {
+                val taskId = Regex("MAX_TASK_STILL_PRESENT taskId=(\\d+)").find(output)?.groupValues?.getOrNull(1)
+                if (exitCode != 4 || taskId == null) {
+                    false
+                } else {
+                    val backSent = performMaxWindowBack(expectedPackage)
+                    Log.i(TAG, "MAX_ACCESSIBILITY_BACK sent=$backSent taskId=$taskId package=$expectedPackage")
+                    if (!backSent) {
+                        false
+                    } else {
+                        Thread.sleep(500)
+                        val verifyProcess = Shizuku.newProcess(arrayOf("sh", "-c", "dumpsys activity activities 2>&1"), null, null)
+                        val verifyOutput = verifyProcess.inputStream.bufferedReader().use { it.readText() }
+                        val verifyExit = verifyProcess.waitFor()
+                        if (verifyExit != 0) {
+                            Log.w(TAG, "MAX_ACCESSIBILITY_BACK_VERIFY_FAILED exit=$verifyExit taskId=$taskId")
+                            false
+                        } else {
+                            val taskHeader = Regex("Task(?:Record)?\\{[^\\n]*#" + Regex.escape(taskId) + "\\b").find(verifyOutput)
+                            val nextTaskHeader = taskHeader?.let { Regex("Task(?:Record)?\\{").find(verifyOutput, it.range.last + 1) }
+                            val taskSection = if (taskHeader == null) "" else verifyOutput.substring(taskHeader.range.first, nextTaskHeader?.range?.first ?: verifyOutput.length)
+                            val stillPresent = taskSection.contains(expectedPackage) && taskSection.contains("AppLovinFullscreen")
+                            Log.i(TAG, "MAX_ACCESSIBILITY_BACK_VERIFY taskId=$taskId stillPresent=$stillPresent")
+                            !stillPresent
+                        }
+                    }
+                }
+            }
         }.onFailure {
             Log.e(TAG, "Failed to remove MAX Freeform task package=$expectedPackage", it)
         }.getOrDefault(false)
