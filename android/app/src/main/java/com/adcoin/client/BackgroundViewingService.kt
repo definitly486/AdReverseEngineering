@@ -50,13 +50,17 @@ class BackgroundViewingService : Service() {
     private val watchdog = object : Runnable {
         override fun run() {
             val prefs = sessionPrefs()
-            if (!prefs.getBoolean(KEY_INFINITE_MODE, false)) return
+            val adActive = prefs.getBoolean(KEY_AD_ACTIVE, false)
+            if (!prefs.getBoolean(KEY_INFINITE_MODE, false) && !adActive) {
+                Log.i(TAG, "Watchdog idle: no active ad and infinite mode is disabled")
+                stopSelf()
+                return
+            }
 
             val displayedAt = prefs.getLong(KEY_LAST_REWARD_AT, 0L)
             val elapsed = if (displayedAt > 0L) System.currentTimeMillis() - displayedAt else 0L
-            if (displayedAt > 0L && elapsed >= AD_DISPLAY_TIMEOUT_MS) {
-                val now = System.currentTimeMillis()
-                prefs.edit().putLong(KEY_LAST_REWARD_AT, now).apply()
+            if (adActive && displayedAt > 0L && elapsed >= AD_DISPLAY_TIMEOUT_MS) {
+                prefs.edit().putBoolean(KEY_AD_ACTIVE, false).apply()
                 Log.e(TAG, "AD_DISPLAY_TIMEOUT: elapsed=${elapsed}ms; forcing MAX Activity close")
 
                 val ad = maxAdActivity
@@ -87,7 +91,11 @@ class BackgroundViewingService : Service() {
                     }, 250L)
                 }
             }
-            watchdogHandler.postDelayed(this, WATCHDOG_INTERVAL_MS)
+            if (prefs.getBoolean(KEY_INFINITE_MODE, false) ||
+                prefs.getBoolean(KEY_AD_ACTIVE, false)
+            ) {
+                watchdogHandler.postDelayed(this, WATCHDOG_INTERVAL_MS)
+            }
         }
     }
 
@@ -98,11 +106,16 @@ class BackgroundViewingService : Service() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        if (!sessionPrefs().getBoolean(KEY_INFINITE_MODE, false)) {
+        val prefs = sessionPrefs()
+        if (!prefs.getBoolean(KEY_INFINITE_MODE, false) &&
+            !prefs.getBoolean(KEY_AD_ACTIVE, false)
+        ) {
+            Log.i(TAG, "Service start ignored: no active ad or infinite session")
             stopSelf(startId)
             return START_NOT_STICKY
         }
 
+        Log.i(TAG, "Watchdog service started: infinite=${prefs.getBoolean(KEY_INFINITE_MODE, false)} adActive=${prefs.getBoolean(KEY_AD_ACTIVE, false)} displayedAt=${prefs.getLong(KEY_LAST_REWARD_AT, 0L)}")
         acquireSessionWakeLock()
         watchdogHandler.removeCallbacks(watchdog)
         watchdogHandler.post(watchdog)
@@ -221,6 +234,7 @@ class BackgroundViewingService : Service() {
         const val KEY_INFINITE_MODE = "infinite_mode"
         const val KEY_VIDEOS_COMPLETED = "videos_completed"
         const val KEY_LAST_REWARD_AT = "last_reward_at"
+        const val KEY_AD_ACTIVE = "ad_active"
         private const val AD_DISPLAY_TIMEOUT_MS = 90_000L
         private const val WATCHDOG_INTERVAL_MS = 1_000L
 
@@ -235,6 +249,24 @@ class BackgroundViewingService : Service() {
             } catch (error: Exception) {
                 Log.e(TAG, "Could not request foreground service start", error)
             }
+        }
+
+        fun onAdDisplayed(context: android.content.Context) {
+            val prefs = context.getSharedPreferences(PREFS_NAME, android.content.Context.MODE_PRIVATE)
+            val displayedAt = System.currentTimeMillis()
+            prefs.edit()
+                .putLong(KEY_LAST_REWARD_AT, displayedAt)
+                .putBoolean(KEY_AD_ACTIVE, true)
+                .apply()
+            Log.i(TAG, "MAX ad display recorded; 90-second watchdog armed at $displayedAt")
+            start(context)
+        }
+
+        fun onAdHidden(context: android.content.Context) {
+            val prefs = context.getSharedPreferences(PREFS_NAME, android.content.Context.MODE_PRIVATE)
+            prefs.edit().putBoolean(KEY_AD_ACTIVE, false).apply()
+            Log.i(TAG, "MAX ad hidden; active display timer cleared")
+            if (!prefs.getBoolean(KEY_INFINITE_MODE, false)) stop(context)
         }
 
         fun stop(context: android.content.Context) {
