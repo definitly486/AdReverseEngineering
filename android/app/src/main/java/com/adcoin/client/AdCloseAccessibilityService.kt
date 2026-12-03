@@ -57,15 +57,11 @@ class AdCloseAccessibilityService : AccessibilityService() {
         Log.i(TAG, "MAX_CLOSE_REQUEST package=$expectedPackage")
         Thread({
             var closed = false
-            for (attempt in 1..MAX_CLOSE_ATTEMPTS) {
-                if (!prefs.getBoolean(AdAutoCloser.KEY_ACTIVE, false)) {
-                    Log.w(TAG, "MAX_CLOSE_ABORT reason=watch_inactive_during_retry package=$expectedPackage attempt=$attempt")
-                    break
-                }
-                Log.i(TAG, "MAX_CLOSE_ATTEMPT package=$expectedPackage attempt=$attempt/$MAX_CLOSE_ATTEMPTS")
+            if (!prefs.getBoolean(AdAutoCloser.KEY_ACTIVE, false)) {
+                Log.w(TAG, "MAX_CLOSE_ABORT reason=watch_inactive_before_remove package=$expectedPackage")
+            } else {
+                Log.i(TAG, "MAX_CLOSE_ATTEMPT package=$expectedPackage attempt=1/1")
                 closed = closeMaxFreeformTask(expectedPackage)
-                if (closed) break
-                if (attempt < MAX_CLOSE_ATTEMPTS) Thread.sleep(MAX_CLOSE_RETRY_DELAY_MS)
             }
             val now = SystemClock.elapsedRealtime()
             prefs.edit()
@@ -74,7 +70,7 @@ class AdCloseAccessibilityService : AccessibilityService() {
                 .putLong(MaxBlackContentDetector.KEY_DETECTED_AT, now)
                 .putString(AdAutoCloser.KEY_LAST_RESULT, "type=BLACK_MAX_CONTENT package=$expectedPackage taskClosed=$closed")
                 .apply()
-            Log.w(TAG, "MAX black content confirmed; closing only MAX task package=$expectedPackage success=$closed attempts=$MAX_CLOSE_ATTEMPTS")
+            Log.w(TAG, "MAX black content confirmed; closing only MAX task package=$expectedPackage success=$closed attempts=1")
         }, "max-task-close").start()
     } }
     private val mainHandler = Handler(Looper.getMainLooper())
@@ -196,7 +192,7 @@ class AdCloseAccessibilityService : AccessibilityService() {
             fi
             echo "MAX_TASK_MATCHED taskId=${'$'}{TASK_ID} package=${'$'}{EXPECTED_PACKAGE}"
             # Remove only the task whose ActivityRecord matched this package and MAX fullscreen Activity.
-            am task remove "${'$'}{TASK_ID}"
+            am stack remove "${'$'}{TASK_ID}"
             AM_STATUS=${'$'}?
             echo "MAX_TASK_REMOVE_EXIT=${'$'}{AM_STATUS} taskId=${'$'}{TASK_ID}"
             if [ "${'$'}{AM_STATUS}" -ne 0 ]; then
@@ -1000,8 +996,6 @@ class AdCloseAccessibilityService : AccessibilityService() {
         private const val VISUAL_SCAN_INTERVAL_MS = 1200L
         private const val BLACK_SCAN_INTERVAL_MS = 5_000L
         private const val BLACK_WATCHDOG_INTERVAL_MS = 5_000L
-        private const val MAX_CLOSE_ATTEMPTS = 4
-        private const val MAX_CLOSE_RETRY_DELAY_MS = 750L
         private const val SCREENSHOT_MIN_INTERVAL_MS = 5_000L
         private const val CHOOSER_DISMISS_COOLDOWN_MS = 1200L
         private const val MAX_DIAGNOSTIC_NODES = 80
