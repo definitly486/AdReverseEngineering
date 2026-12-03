@@ -153,9 +153,21 @@ class AdCloseAccessibilityService : AccessibilityService() {
      * Dispatch BACK through AccessibilityService only while the expected MAX
      * fullscreen Activity is still the active accessibility window.
      */
-    private fun performMaxWindowBack(expectedPackage: String): Boolean {
-        var sent = false
-        val latch = CountDownLatch(1)
+    private fun performMaxWindowBack(expectedPackage: String, expectedTaskId: String): Boolean {
+        // A new MAX ad can be launched immediately after the old one closes.
+        // Confirm that the same task is still resumed before sending another BACK.
+        val resumedTaskId = runCatching {
+            val process = Shizuku.newProcess(arrayOf("sh", "-c", "dumpsys activity activities 2>&1"), null, null)
+            val dump = process.inputStream.bufferedReader().use { it.readText() }
+            val exit = process.waitFor()
+            if (exit != 0) null else Regex("(?:mResumedActivity|topResumedActivity)[^\\n]*\\bt(\\d+)\\b")
+                .find(dump)?.groupValues?.getOrNull(1)
+        }.onFailure { Log.w(TAG, "MAX_RESUMED_TASK_CHECK_FAILED taskId=$expectedTaskId", it) }.getOrNull()
+        if (resumedTaskId != expectedTaskId) {
+            Log.w(TAG, "MAX_ACCESSIBILITY_BACK_SKIPPED reason=task_not_resumed expectedTaskId=$expectedTaskId resumedTaskId=$resumedTaskId")
+            return false
+        }
+        var sent = false        val latch = CountDownLatch(1)
         val action = {
             try {
                 val root = rootInActiveWindow
@@ -273,7 +285,7 @@ class AdCloseAccessibilityService : AccessibilityService() {
                 if (exitCode != 4 || taskId == null) {
                     false
                 } else {
-                    val backSent = performMaxWindowBack(expectedPackage)
+                    val backSent = performMaxWindowBack(expectedPackage, taskId)
                     Log.i(TAG, "MAX_ACCESSIBILITY_BACK sent=$backSent taskId=$taskId package=$expectedPackage")
                     if (!backSent) {
                         false
