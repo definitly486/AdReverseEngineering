@@ -222,6 +222,20 @@ internal class MaxBlackContentDetector(
         }
     }
 
+
+    /**
+     * Pauses the current black-frame candidate while a foreign overlay obscures
+     * the screenshot. Unlike reset(), this deliberately preserves persisted
+     * detection metadata for diagnostics.
+     */
+    fun pause(reason: String) {
+        if (blackSince != 0L || reported) {
+            Log.i(TAG, "MAX black-content scan paused: $reason")
+        }
+        blackSince = 0L
+        reported = false
+    }
+
     fun reset(reason: String) {
         if (blackSince == 0L && !reported) return
         blackSince = 0L
