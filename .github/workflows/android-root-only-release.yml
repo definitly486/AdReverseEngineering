@@ -103,7 +103,7 @@ jobs:
             - Привилегированные команды: Magisk root (`su`), без Shizuku.
             - Commit: ${{ github.sha }}
           target_commitish: ${{ github.sha }}
-          files: android/app/build/outputs/apk/release/app-release.apk
+          files: android/app/build/outputs/apk/release/AdReverse-*.apk
           fail_on_unmatched_files: true
           make_latest: true
           generate_release_notes: true
