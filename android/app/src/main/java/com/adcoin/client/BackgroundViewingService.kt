@@ -51,7 +51,8 @@ class BackgroundViewingService : Service() {
         override fun run() {
             val prefs = sessionPrefs()
             val adActive = prefs.getBoolean(KEY_AD_ACTIVE, false)
-            if (!prefs.getBoolean(KEY_INFINITE_MODE, false) && !adActive) {
+            val adPending = prefs.getBoolean(KEY_AD_PENDING, false)
+            if (!prefs.getBoolean(KEY_INFINITE_MODE, false) && !adActive && !adPending) {
                 Log.i(TAG, "Watchdog idle: no active ad and infinite mode is disabled")
                 stopSelf()
                 return
@@ -60,7 +61,10 @@ class BackgroundViewingService : Service() {
             val displayedAt = prefs.getLong(KEY_LAST_REWARD_AT, 0L)
             val elapsed = if (displayedAt > 0L) System.currentTimeMillis() - displayedAt else 0L
             if (adActive && displayedAt > 0L && elapsed >= AD_DISPLAY_TIMEOUT_MS) {
-                prefs.edit().putBoolean(KEY_AD_ACTIVE, false).apply()
+                prefs.edit()
+                .putBoolean(KEY_AD_ACTIVE, false)
+                .putBoolean(KEY_AD_PENDING, false)
+                .apply()
                 Log.e(TAG, "AD_DISPLAY_TIMEOUT: elapsed=${elapsed}ms; forcing MAX Activity close")
 
                 val ad = maxAdActivity
@@ -92,7 +96,8 @@ class BackgroundViewingService : Service() {
                 }
             }
             if (prefs.getBoolean(KEY_INFINITE_MODE, false) ||
-                prefs.getBoolean(KEY_AD_ACTIVE, false)
+                prefs.getBoolean(KEY_AD_ACTIVE, false) ||
+                prefs.getBoolean(KEY_AD_PENDING, false)
             ) {
                 watchdogHandler.postDelayed(this, WATCHDOG_INTERVAL_MS)
             }
@@ -108,7 +113,8 @@ class BackgroundViewingService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         val prefs = sessionPrefs()
         if (!prefs.getBoolean(KEY_INFINITE_MODE, false) &&
-            !prefs.getBoolean(KEY_AD_ACTIVE, false)
+            !prefs.getBoolean(KEY_AD_ACTIVE, false) &&
+            !prefs.getBoolean(KEY_AD_PENDING, false)
         ) {
             Log.i(TAG, "Service start ignored: no active ad or infinite session")
             stopSelf(startId)
@@ -235,6 +241,7 @@ class BackgroundViewingService : Service() {
         const val KEY_VIDEOS_COMPLETED = "videos_completed"
         const val KEY_LAST_REWARD_AT = "last_reward_at"
         const val KEY_AD_ACTIVE = "ad_active"
+        const val KEY_AD_PENDING = "ad_pending"
         private const val AD_DISPLAY_TIMEOUT_MS = 90_000L
         private const val WATCHDOG_INTERVAL_MS = 1_000L
 
@@ -251,12 +258,20 @@ class BackgroundViewingService : Service() {
             }
         }
 
+        fun onAdShowRequested(context: android.content.Context) {
+            val prefs = context.getSharedPreferences(PREFS_NAME, android.content.Context.MODE_PRIVATE)
+            prefs.edit().putBoolean(KEY_AD_PENDING, true).apply()
+            Log.i(TAG, "MAX show requested; starting watchdog before fullscreen Activity launch")
+            start(context)
+        }
+
         fun onAdDisplayed(context: android.content.Context) {
             val prefs = context.getSharedPreferences(PREFS_NAME, android.content.Context.MODE_PRIVATE)
             val displayedAt = System.currentTimeMillis()
             prefs.edit()
                 .putLong(KEY_LAST_REWARD_AT, displayedAt)
                 .putBoolean(KEY_AD_ACTIVE, true)
+                .putBoolean(KEY_AD_PENDING, false)
                 .apply()
             Log.i(TAG, "MAX ad display recorded; 90-second watchdog armed at $displayedAt")
             start(context)
@@ -271,7 +286,9 @@ class BackgroundViewingService : Service() {
 
         fun stop(context: android.content.Context) {
             val prefs = context.getSharedPreferences(PREFS_NAME, android.content.Context.MODE_PRIVATE)
-            if (prefs.getBoolean(KEY_AD_ACTIVE, false)) {
+            if (prefs.getBoolean(KEY_AD_ACTIVE, false) ||
+                prefs.getBoolean(KEY_AD_PENDING, false)
+            ) {
                 Log.i(TAG, "Keeping watchdog alive: a MAX ad is still displayed")
                 return
             }
