@@ -80,20 +80,28 @@ jobs:
           BUILD_TIME: ${{ github.run_started_at }}
         run: gradle --no-daemon --stacktrace assembleRelease
 
+      - name: Rename APK with source commit
+        run: |
+          set -euo pipefail
+          SOURCE_APK="source/android/app/build/outputs/apk/release/app-release.apk"
+          RELEASE_APK="source/android/app/build/outputs/apk/release/AdReverseEngineering-676bbdf-release.apk"
+          test -s "$SOURCE_APK"
+          mv "$SOURCE_APK" "$RELEASE_APK"
+          echo "RELEASE_APK=$RELEASE_APK" >> "$GITHUB_ENV"
+
       - name: Verify APK signature
         run: |
           set -euo pipefail
-          APK="source/android/app/build/outputs/apk/release/app-release.apk"
-          test -s "$APK"
+          test -s "$RELEASE_APK"
           APKSIGNER="$(find "$ANDROID_HOME/build-tools" -type f -name apksigner | sort -V | tail -n 1)"
           test -x "$APKSIGNER"
-          "$APKSIGNER" verify --verbose "$APK"
+          "$APKSIGNER" verify --verbose "$RELEASE_APK"
 
       - name: Upload Release APK artifact
         uses: actions/upload-artifact@v4
         with:
           name: AdReverseEngineering-676bbdf-release
-          path: source/android/app/build/outputs/apk/release/app-release.apk
+          path: source/android/app/build/outputs/apk/release/AdReverseEngineering-676bbdf-release.apk
           if-no-files-found: error
           retention-days: 30
 
@@ -105,6 +113,6 @@ jobs:
           target_commitish: 676bbdf4ab1949b756d7131760c9226e38e8328a
           body: |
             Signed Release APK built from commit 676bbdf4ab1949b756d7131760c9226e38e8328a.
-          files: source/android/app/build/outputs/apk/release/app-release.apk
+          files: source/android/app/build/outputs/apk/release/AdReverseEngineering-676bbdf-release.apk
           fail_on_unmatched_files: true
           make_latest: false
