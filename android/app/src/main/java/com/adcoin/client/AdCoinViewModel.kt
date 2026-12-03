@@ -269,18 +269,9 @@ class AdCoinViewModel(application: Application) : AndroidViewModel(application) 
     fun onMaxAdDisplayed() {
         balanceBeforeCurrentAd = _state.value.balance
 
-        // A newly displayed MAX ad starts a fresh waiting period. The timer
-        // continues from this impression until AdCoin confirms the next credit.
-        if (_state.value.infiniteMode) {
-            lastConfirmedRewardAt = System.currentTimeMillis()
-            backgroundPrefs.edit()
-                .putLong(BackgroundViewingService.KEY_LAST_REWARD_AT, lastConfirmedRewardAt)
-                .apply()
-            Log.i(
-                "AdCoin.Reward",
-                "New MAX ad displayed; reward timeout timer reset at $lastConfirmedRewardAt"
-            )
-        }
+        // Do not reset the no-credit watchdog when an ad is displayed.
+        // Only a server-confirmed balance increase in onRewarded() resets it;
+        // repeated/recreated MAX Activities must not postpone stalled-ad recovery.
 
         _state.value = _state.value.copy(
             adReady = false, adHidden = false,
