@@ -387,29 +387,49 @@ class AdCloseAccessibilityService : AccessibilityService() {
                                     Log.w(TAG, "SCREENSHOT_BITMAP_UNAVAILABLE source=visual-x")
                                     return
                                 }
-                            val bitmap = hardwareBitmap.copy(Bitmap.Config.ARGB_8888, false)
-                                ?: run {
-                                    hardwareBitmap.recycle()
-                                    Log.w(TAG, "visual X screenshot could not create software bitmap")
-                                    return
-                                }
                             try {
-                                Log.d(TAG, "SCREENSHOT_OK source=visual-x bitmap=" + bitmap.width + "x" + bitmap.height + " windows=" + windowRects.size)
+                                Log.d(TAG, "SCREENSHOT_OK source=visual-x bitmap=${hardwareBitmap.width}x${hardwareBitmap.height} windows=${windowRects.size}")
                                 var scannedWindows = 0
                                 for (windowRect in windowRects) {
                                     scannedWindows++
-                                    val center = findGraphicX(bitmap, windowRect)
-                                    if (center == null) {
-                                        Log.d(TAG, "VISUAL_X_NOT_FOUND window=$windowRect bitmap=" + bitmap.width + "x" + bitmap.height)
+                                    val bounds = Rect(
+                                        windowRect.left.coerceAtLeast(0),
+                                        windowRect.top.coerceAtLeast(0),
+                                        windowRect.right.coerceAtMost(hardwareBitmap.width),
+                                        windowRect.bottom.coerceAtMost(hardwareBitmap.height)
+                                    )
+                                    if (bounds.width() < 80 || bounds.height() < 80) {
+                                        Log.d(TAG, "VISUAL_X_SKIP reason=window_too_small bounds=$bounds")
                                         continue
                                     }
-                                    Log.i(TAG, "VISUAL_X_FOUND center=$center window=$windowRect")
-                                    dispatchTap(center.first.toFloat(), center.second.toFloat())
-                                    return
+
+                                    // Convert only this ad window to a software bitmap.
+                                    val hardwareCrop = Bitmap.createBitmap(
+                                        hardwareBitmap, bounds.left, bounds.top, bounds.width(), bounds.height()
+                                    )
+                                    val bitmap = hardwareCrop.copy(Bitmap.Config.ARGB_8888, false)
+                                    if (bitmap == null) {
+                                        if (hardwareCrop !== hardwareBitmap) hardwareCrop.recycle()
+                                        Log.w(TAG, "visual X window crop conversion failed bounds=$bounds")
+                                        continue
+                                    }
+                                    try {
+                                        val localCenter = findGraphicX(bitmap, Rect(0, 0, bitmap.width, bitmap.height))
+                                        if (localCenter == null) {
+                                            Log.d(TAG, "VISUAL_X_NOT_FOUND window=$bounds crop=${bitmap.width}x${bitmap.height}")
+                                            continue
+                                        }
+                                        val center = (localCenter.first + bounds.left) to (localCenter.second + bounds.top)
+                                        Log.i(TAG, "VISUAL_X_FOUND center=$center window=$bounds")
+                                        dispatchTap(center.first.toFloat(), center.second.toFloat())
+                                        return
+                                    } finally {
+                                        bitmap.recycle()
+                                        if (hardwareCrop !== hardwareBitmap) hardwareCrop.recycle()
+                                    }
                                 }
                                 Log.d(TAG, "VISUAL_X_SCAN_COMPLETE result=not_found scannedWindows=$scannedWindows")
                             } finally {
-                                bitmap.recycle()
                                 hardwareBitmap.recycle()
                             }
                         } finally {
