@@ -85,7 +85,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: AdCoin-black-overlay-${{ github.sha }}
-          path: android/app/build/outputs/apk/release/AdCoin-black-overlay-${{ github.sha }}.apk
+          path: android/app/build/outputs/apk/release/AdCoin-black-overlay-*.apk
           if-no-files-found: error
           retention-days: 30
 
@@ -100,7 +100,7 @@ jobs:
             Исходный коммит: 64bd67bbb44a86308476f1ec49f6f0ee299eb33a
             Commit сборки: ${{ github.sha }}
           target_commitish: feature/full-screen-black-overlay-64bd67b
-          files: android/app/build/outputs/apk/release/AdCoin-black-overlay-${{ github.sha }}.apk
+          files: android/app/build/outputs/apk/release/AdCoin-black-overlay-*.apk
           fail_on_unmatched_files: true
           make_latest: true
           generate_release_notes: true
