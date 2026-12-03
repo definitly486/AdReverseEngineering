@@ -145,7 +145,7 @@ class AdCloseAccessibilityService : AccessibilityService() {
     /**
      * AccessibilityManager.appTasks only exposes tasks owned by this app,
      * while MAX's fullscreen Activity is hosted in the target application.
-     * Use the already-authorized Shizuku shell and remove only the MAX task (not its stack).
+     * Use the already-authorized Shizuku shell and remove only the MAX task.
      */
     private fun closeMaxFreeformTask(expectedPackage: String): Boolean {
         if (!expectedPackage.matches(Regex("[A-Za-z0-9_.]+"))) {
