@@ -1,5 +1,10 @@
 package com.adcoin.client
 
+import android.app.Activity
+import android.app.Application
+import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -20,10 +25,69 @@ import android.util.Log
 class BackgroundViewingService : Service() {
 
     private var modeWakeLock: PowerManager.WakeLock? = null
+    private val watchdogHandler = Handler(Looper.getMainLooper())
+    @Volatile private var maxAdActivity: Activity? = null
+
+    private val activityLifecycle = object : Application.ActivityLifecycleCallbacks {
+        override fun onActivityResumed(activity: Activity) {
+            if (activity.javaClass.name.startsWith("com.applovin.adview.AppLovinFullscreen")) {
+                maxAdActivity = activity
+                Log.i(TAG, "Watchdog tracked MAX Activity: ${activity.javaClass.name}")
+            }
+        }
+
+        override fun onActivityDestroyed(activity: Activity) {
+            if (activity === maxAdActivity) maxAdActivity = null
+        }
+
+        override fun onActivityCreated(activity: Activity, state: Bundle?) {}
+        override fun onActivityStarted(activity: Activity) {}
+        override fun onActivityPaused(activity: Activity) {}
+        override fun onActivityStopped(activity: Activity) {}
+        override fun onActivitySaveInstanceState(activity: Activity, state: Bundle) {}
+    }
+
+    private val watchdog = object : Runnable {
+        override fun run() {
+            val prefs = sessionPrefs()
+            if (!prefs.getBoolean(KEY_INFINITE_MODE, false)) return
+
+            val displayedAt = prefs.getLong(KEY_LAST_REWARD_AT, 0L)
+            val elapsed = if (displayedAt > 0L) System.currentTimeMillis() - displayedAt else 0L
+            if (displayedAt > 0L && elapsed >= AD_DISPLAY_TIMEOUT_MS) {
+                val now = System.currentTimeMillis()
+                prefs.edit().putLong(KEY_LAST_REWARD_AT, now).apply()
+                Log.e(TAG, "AD_DISPLAY_TIMEOUT: elapsed=${elapsed}ms; forcing MAX Activity close")
+
+                val ad = maxAdActivity
+                if (ad != null && !ad.isFinishing && !ad.isDestroyed) {
+                    Log.w(TAG, "Finishing timed-out MAX Activity: ${ad.javaClass.name}")
+                    ad.finish()
+                } else {
+                    Log.e(TAG, "AD_DISPLAY_TIMEOUT: no live MAX Activity reference; cannot finish window directly")
+                }
+
+                // Bring AdReverse back so its MAX controller can recreate/reload the placement.
+                runCatching {
+                    startActivity(
+                        Intent(this@BackgroundViewingService, MainActivity::class.java).apply {
+                            addFlags(
+                                Intent.FLAG_ACTIVITY_NEW_TASK or
+                                    Intent.FLAG_ACTIVITY_CLEAR_TOP or
+                                    Intent.FLAG_ACTIVITY_SINGLE_TOP
+                            )
+                        }
+                    )
+                }.onFailure { Log.e(TAG, "Unable to reopen MainActivity after ad timeout", it) }
+            }
+            watchdogHandler.postDelayed(this, WATCHDOG_INTERVAL_MS)
+        }
+    }
 
     override fun onCreate() {
         super.onCreate()
         createNotificationChannel()
+        application.registerActivityLifecycleCallbacks(activityLifecycle)
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -33,6 +97,8 @@ class BackgroundViewingService : Service() {
         }
 
         acquireSessionWakeLock()
+        watchdogHandler.removeCallbacks(watchdog)
+        watchdogHandler.post(watchdog)
 
         val notification = buildNotification()
         try {
@@ -62,6 +128,9 @@ class BackgroundViewingService : Service() {
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onDestroy() {
+        watchdogHandler.removeCallbacks(watchdog)
+        application.unregisterActivityLifecycleCallbacks(activityLifecycle)
+        maxAdActivity = null
         releaseModeWakeLock()
         super.onDestroy()
         Log.i(TAG, "background session service stopped")
@@ -145,6 +214,8 @@ class BackgroundViewingService : Service() {
         const val KEY_INFINITE_MODE = "infinite_mode"
         const val KEY_VIDEOS_COMPLETED = "videos_completed"
         const val KEY_LAST_REWARD_AT = "last_reward_at"
+        private const val AD_DISPLAY_TIMEOUT_MS = 90_000L
+        private const val WATCHDOG_INTERVAL_MS = 1_000L
 
         fun start(context: android.content.Context) {
             val intent = Intent(context, BackgroundViewingService::class.java)
