@@ -78,6 +78,91 @@ class AdCloseAccessibilityService : AccessibilityService() {
     }
 
     /**
+     * Detects a full-screen accessibility overlay covering the MAX window.
+     *
+     * FakeStandby uses TYPE_ACCESSIBILITY_OVERLAY. Its root may be unavailable
+     * because the other service does not expose window content, so bounds/type
+     * are the primary signals. If MAX's window layer cannot be identified, a
+     * large overlapping accessibility overlay is treated conservatively.
+     *
+     * UNKNOWN/error is fail-closed for screenshot-based actions only; normal
+     * Accessibility-node inspection and ACTION_CLICK remain available.
+     */
+    private data class OverlayCheck(
+        val blocksScreenshot: Boolean,
+        val reason: String
+    )
+
+    private fun inspectAccessibilityOverlay(
+        adBounds: Rect,
+        expectedPackage: String
+    ): OverlayCheck {
+        if (adBounds.isEmpty) {
+            return OverlayCheck(true, "empty_max_bounds")
+        }
+
+        return try {
+            val visibleWindows = windows.toList()
+            val maxWindow = visibleWindows.firstOrNull { window ->
+                window.root?.packageName?.toString() == expectedPackage
+            }
+
+            val adArea = adBounds.width().toLong() * adBounds.height().toLong()
+            for (window in visibleWindows) {
+                val bounds = Rect()
+                window.getBoundsInScreen(bounds)
+                val rootPackage = runCatching {
+                    window.root?.packageName?.toString()
+                }.getOrNull()
+
+                Log.d(
+                    TAG,
+                    "ACCESSIBILITY_WINDOW id=${window.id} type=${window.type} " +
+                        "layer=${window.layer} bounds=$bounds rootPackage=$rootPackage"
+                )
+
+                if (window.type !=
+                    android.view.accessibility.AccessibilityWindowInfo.TYPE_ACCESSIBILITY_OVERLAY
+                ) {
+                    continue
+                }
+
+                val intersection = Rect(adBounds)
+                if (bounds.isEmpty || !intersection.intersect(bounds)) continue
+
+                val overlapArea = intersection.width().toLong() *
+                    intersection.height().toLong()
+                val coverage = overlapArea.toFloat() / adArea
+                if (coverage < ACCESSIBILITY_OVERLAY_COVERAGE_THRESHOLD) continue
+
+                // Higher layer means drawn above MAX. If MAX's window cannot
+                // be matched (FakeStandby may hide its root), err on the safe side.
+                val aboveMax = maxWindow == null || window.layer > maxWindow.layer
+                Log.i(
+                    TAG,
+                    "ACCESSIBILITY_OVERLAY_CANDIDATE package=$rootPackage " +
+                        "layer=${window.layer} maxLayer=${maxWindow?.layer} " +
+                        "coverage=${"%.3f".format(java.util.Locale.US, coverage)} " +
+                        "aboveMax=$aboveMax"
+                )
+
+                if (aboveMax) {
+                    return OverlayCheck(
+                        true,
+                        if (maxWindow == null) "overlay_covering_max_layer_unknown"
+                        else "accessibility_overlay_above_max"
+                    )
+                }
+            }
+
+            OverlayCheck(false, "no_obscuring_accessibility_overlay")
+        } catch (error: Throwable) {
+            Log.w(TAG, "ACCESSIBILITY_OVERLAY_INSPECTION_FAILED", error)
+            OverlayCheck(true, "overlay_inspection_failed")
+        }
+    }
+
+    /**
      * AccessibilityManager.appTasks only exposes tasks owned by this app,
      * while MAX's fullscreen Activity is hosted in the target application.
      * Use the already-authorized Shizuku shell and remove only the MAX task.
@@ -228,10 +313,34 @@ class AdCloseAccessibilityService : AccessibilityService() {
             return
         }
 
+        // Inspect overlays before taking a global screenshot. FakeStandby's
+        // black accessibility overlay can otherwise look like black MAX content.
+        val shouldBlackScan = now - lastBlackScanAt >= BLACK_SCAN_INTERVAL_MS
+        val shouldVisualScan = now - lastVisualScanAt >= VISUAL_SCAN_INTERVAL_MS
+        val maxRootForOverlayCheck = roots.firstOrNull {
+            it.packageName?.toString() == expectedPackage
+        }
+        val overlayCheck = if ((shouldBlackScan || shouldVisualScan) &&
+            maxRootForOverlayCheck != null
+        ) {
+            val maxBounds = Rect().also(maxRootForOverlayCheck::getBoundsInScreen)
+            inspectAccessibilityOverlay(maxBounds, expectedPackage)
+        } else {
+            OverlayCheck(false, "not_checked")
+        }
+
         // Check the actual MAX window independently from close-button detection.
-        if (now - lastBlackScanAt >= BLACK_SCAN_INTERVAL_MS) {
+        if (shouldBlackScan) {
             lastBlackScanAt = now
-            blackContentDetector.scan(roots, expectedPackage)
+            if (overlayCheck.blocksScreenshot) {
+                blackContentDetector.pause("accessibility_overlay:${overlayCheck.reason}")
+                Log.w(
+                    TAG,
+                    "MAX_BLACK_SCAN_SKIPPED reason=${overlayCheck.reason} package=$expectedPackage"
+                )
+            } else {
+                blackContentDetector.scan(roots, expectedPackage)
+            }
         }
 
         if (now - lastTreeDumpAt >= TREE_DUMP_INTERVAL_MS) {
@@ -273,15 +382,18 @@ class AdCloseAccessibilityService : AccessibilityService() {
             }
         }
 
-        // Keep the existing Accessibility-node search above. If it cannot see
-        // the graphic X, add a screenshot-based scan as a second independent path.
-        if (now - lastVisualScanAt >= VISUAL_SCAN_INTERVAL_MS) {
+        // Keep Accessibility-node search active above. Only screenshot-based
+        // detection/taps are paused while an accessibility overlay obscures MAX.
+        if (shouldVisualScan) {
             lastVisualScanAt = now
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                // Keep Android 11+ on the native Accessibility screenshot API.
+            if (overlayCheck.blocksScreenshot) {
+                Log.w(
+                    TAG,
+                    "VISUAL_X_SCAN_SKIPPED reason=${overlayCheck.reason} package=$expectedPackage"
+                )
+            } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
                 scanForGraphicCloseX(roots)
             } else {
-                // Android 10 has no AccessibilityService.takeScreenshot().
                 scanForGraphicCloseXAndroid10(roots)
             }
         }
@@ -863,6 +975,7 @@ class AdCloseAccessibilityService : AccessibilityService() {
         private const val VISUAL_SCAN_INTERVAL_MS = 1200L
         private const val BLACK_SCAN_INTERVAL_MS = 2000L
         private const val SCREENSHOT_MIN_INTERVAL_MS = 10_000L
+        private const val ACCESSIBILITY_OVERLAY_COVERAGE_THRESHOLD = 0.80f
         private const val CHOOSER_DISMISS_COOLDOWN_MS = 1200L
         private const val MAX_DIAGNOSTIC_NODES = 80
         private const val AGGRESSIVE_AFTER_MS = 12_000L
