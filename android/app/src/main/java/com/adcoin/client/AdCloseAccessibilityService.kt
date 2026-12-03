@@ -167,7 +167,8 @@ class AdCloseAccessibilityService : AccessibilityService() {
             Log.w(TAG, "MAX_ACCESSIBILITY_BACK_SKIPPED reason=task_not_resumed expectedTaskId=$expectedTaskId resumedTaskId=$resumedTaskId")
             return false
         }
-        var sent = false        val latch = CountDownLatch(1)
+        var sent = false
+        val latch = CountDownLatch(1)
         val action = {
             try {
                 val root = rootInActiveWindow
