@@ -48,18 +48,73 @@ class AdCloseAccessibilityService : AccessibilityService() {
         // updated KEY_LAST_CLICK, but black-content task removal is independent
         // and must still run. The old guard discarded this callback and the
         // detector's reported latch prevented another attempt.
-        val now = SystemClock.elapsedRealtime()
         Log.i(TAG, "MAX_CLOSE_REQUEST package=$expectedPackage")
-        val closed = closeMaxFreeformTask(expectedPackage)
-        prefs.edit()
-            .putLong(AdAutoCloser.KEY_LAST_CLICK, now)
-            .putBoolean(MaxBlackContentDetector.KEY_DETECTED, true)
-            .putLong(MaxBlackContentDetector.KEY_DETECTED_AT, now)
-            .putString(AdAutoCloser.KEY_LAST_RESULT, "type=BLACK_MAX_CONTENT package=$expectedPackage taskClosed=$closed")
-            .apply()
-        Log.w(TAG, "MAX black content confirmed; closing only MAX Freeform task package=$expectedPackage success=$closed")
+        Thread({
+            var closed = false
+            for (attempt in 1..MAX_CLOSE_ATTEMPTS) {
+                if (!prefs.getBoolean(AdAutoCloser.KEY_ACTIVE, false)) {
+                    Log.w(TAG, "MAX_CLOSE_ABORT reason=watch_inactive_during_retry package=$expectedPackage attempt=$attempt")
+                    break
+                }
+                Log.i(TAG, "MAX_CLOSE_ATTEMPT package=$expectedPackage attempt=$attempt/$MAX_CLOSE_ATTEMPTS")
+                closed = closeMaxFreeformTask(expectedPackage)
+                if (closed) break
+                if (attempt < MAX_CLOSE_ATTEMPTS) Thread.sleep(MAX_CLOSE_RETRY_DELAY_MS)
+            }
+            val now = SystemClock.elapsedRealtime()
+            prefs.edit()
+                .putLong(AdAutoCloser.KEY_LAST_CLICK, now)
+                .putBoolean(MaxBlackContentDetector.KEY_DETECTED, true)
+                .putLong(MaxBlackContentDetector.KEY_DETECTED_AT, now)
+                .putString(AdAutoCloser.KEY_LAST_RESULT, "type=BLACK_MAX_CONTENT package=$expectedPackage taskClosed=$closed")
+                .apply()
+            Log.w(TAG, "MAX black content confirmed; closing only MAX task package=$expectedPackage success=$closed attempts=$MAX_CLOSE_ATTEMPTS")
+        }, "max-task-close").start()
     } }
     private val mainHandler = Handler(Looper.getMainLooper())
+    @Volatile private var blackWatchdogScheduled = false
+    private val blackWatchdog = object : Runnable {
+        override fun run() {
+            val prefs = getSharedPreferences(AdAutoCloser.PREFS, MODE_PRIVATE)
+            if (!prefs.getBoolean(AdAutoCloser.KEY_ACTIVE, false)) {
+                blackWatchdogScheduled = false
+                blackContentDetector.reset("watchdog_inactive")
+                Log.i(TAG, "BLACK_WATCHDOG_STOP reason=watch_inactive")
+                return
+            }
+
+            val expectedPackage = prefs.getString(AdAutoCloser.KEY_AD_PACKAGE, null)
+            if (!expectedPackage.isNullOrBlank()) {
+                val roots = ArrayList<AccessibilityNodeInfo>()
+                runCatching {
+                    rootInActiveWindow?.let { root ->
+                        if (root.packageName?.toString() == expectedPackage) roots.add(root)
+                    }
+                    windows.forEach { window ->
+                        val candidate = window.root
+                        if (candidate != null && candidate.packageName?.toString() == expectedPackage) {
+                            roots.add(candidate)
+                        }
+                    }
+                }.onFailure { Log.w(TAG, "BLACK_WATCHDOG_WINDOWS_FAILED package=$expectedPackage", it) }
+
+                if (roots.isNotEmpty()) {
+                    Log.d(TAG, "BLACK_WATCHDOG_SCAN package=$expectedPackage roots=${roots.size}")
+                    blackContentDetector.scan(roots, expectedPackage)
+                } else {
+                    Log.d(TAG, "BLACK_WATCHDOG_WAIT package=$expectedPackage reason=no_visible_root")
+                }
+            }
+            mainHandler.postDelayed(this, BLACK_WATCHDOG_INTERVAL_MS)
+        }
+    }
+
+    private fun startBlackWatchdog() {
+        if (blackWatchdogScheduled) return
+        blackWatchdogScheduled = true
+        Log.i(TAG, "BLACK_WATCHDOG_START intervalMs=$BLACK_WATCHDOG_INTERVAL_MS")
+        mainHandler.post(blackWatchdog)
+    }
 
     // Serialize both screenshot paths; Android rate-limits takeScreenshot().
     private fun beginSharedScreenshot(source: String): Boolean {
@@ -212,6 +267,13 @@ class AdCloseAccessibilityService : AccessibilityService() {
         if (expectedPackage == null) {
             Log.v(TAG, "armed; waiting to identify ad package")
             return
+        }
+
+        val eventClass = event.className?.toString().orEmpty()
+        if (eventClass.contains("AppLovinFullscreen", ignoreCase = true) ||
+            roots.isNotEmpty()
+        ) {
+            startBlackWatchdog()
         }
 
         // Android's "Open with app" resolver belongs to the system package,
@@ -860,6 +922,12 @@ class AdCloseAccessibilityService : AccessibilityService() {
         return false
     }
 
+    override fun onDestroy() {
+        mainHandler.removeCallbacks(blackWatchdog)
+        blackWatchdogScheduled = false
+        super.onDestroy()
+    }
+
     override fun onInterrupt() = Unit
 
     companion object {
@@ -867,7 +935,10 @@ class AdCloseAccessibilityService : AccessibilityService() {
         private const val CLICK_COOLDOWN_MS = 800L
         private const val TREE_DUMP_INTERVAL_MS = 2000L
         private const val VISUAL_SCAN_INTERVAL_MS = 1200L
-        private const val BLACK_SCAN_INTERVAL_MS = 2000L
+        private const val BLACK_SCAN_INTERVAL_MS = 5_000L
+        private const val BLACK_WATCHDOG_INTERVAL_MS = 5_000L
+        private const val MAX_CLOSE_ATTEMPTS = 4
+        private const val MAX_CLOSE_RETRY_DELAY_MS = 750L
         private const val SCREENSHOT_MIN_INTERVAL_MS = 5_000L
         private const val CHOOSER_DISMISS_COOLDOWN_MS = 1200L
         private const val MAX_DIAGNOSTIC_NODES = 80
