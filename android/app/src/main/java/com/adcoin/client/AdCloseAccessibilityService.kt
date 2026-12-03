@@ -36,7 +36,7 @@ class AdCloseAccessibilityService : AccessibilityService() {
     private var lastChooserDismissAt = 0L
     private var lastBlackScanAt = 0L
     private var lastScreenshotRequestAt = 0L
-    private var screenshotInFlight = false
+    @Volatile private var screenshotInFlight = false
     // Screenshot callbacks and full-frame bitmap conversion must never run on the UI thread.
     private val screenshotThread = HandlerThread("adcoin-screenshot").apply { start() }
     private val screenshotHandler = Handler(screenshotThread.looper)
@@ -372,6 +372,8 @@ class AdCloseAccessibilityService : AccessibilityService() {
             return
         }
         if (!beginSharedScreenshot("visual-x")) return
+        // AccessibilityNodeInfo is obtained on the service thread; pass immutable bounds to the worker.
+        val windowRects = roots.map { Rect().also(it::getBoundsInScreen) }.filterNot { it.isEmpty }
         runCatching {
             takeScreenshot(
                 android.view.Display.DEFAULT_DISPLAY,
@@ -392,10 +394,9 @@ class AdCloseAccessibilityService : AccessibilityService() {
                                     return
                                 }
                             try {
-                                Log.d(TAG, "SCREENSHOT_OK source=visual-x bitmap=" + bitmap.width + "x" + bitmap.height + " roots=" + roots.size)
+                                Log.d(TAG, "SCREENSHOT_OK source=visual-x bitmap=" + bitmap.width + "x" + bitmap.height + " windows=" + windowRects.size)
                                 var scannedWindows = 0
-                                for (root in roots) {
-                                    val windowRect = Rect().also(root::getBoundsInScreen)
+                                for (windowRect in windowRects) {
                                     scannedWindows++
                                     val center = findGraphicX(bitmap, windowRect)
                                     if (center == null) {
