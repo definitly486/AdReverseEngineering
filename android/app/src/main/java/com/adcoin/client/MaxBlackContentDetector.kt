@@ -59,72 +59,35 @@ internal class MaxBlackContentDetector(
                         try {
                             val hardwareBitmap = Bitmap.wrapHardwareBuffer(buffer, result.colorSpace)
                                 ?: run { reset("bitmap_unavailable"); return }
-                            val bitmap = hardwareBitmap.copy(Bitmap.Config.ARGB_8888, false)
+                            val bounds = Rect(
+                                windowRect.left.coerceAtLeast(0),
+                                windowRect.top.coerceAtLeast(0),
+                                windowRect.right.coerceAtMost(hardwareBitmap.width),
+                                windowRect.bottom.coerceAtMost(hardwareBitmap.height)
+                            )
+                            if (bounds.width() < MIN_WINDOW_SIZE || bounds.height() < MIN_WINDOW_SIZE) {
+                                hardwareBitmap.recycle()
+                                reset("window_out_of_screenshot")
+                                return
+                            }
+
+                            // Crop while the screenshot is still hardware-backed. Only the
+                            // ad-window pixels are copied into an ARGB_8888 software bitmap.
+                            val hardwareCrop = Bitmap.createBitmap(
+                                hardwareBitmap, bounds.left, bounds.top, bounds.width(), bounds.height()
+                            )
+                            val bitmap = hardwareCrop.copy(Bitmap.Config.ARGB_8888, false)
                                 ?: run {
+                                    if (hardwareCrop !== hardwareBitmap) hardwareCrop.recycle()
                                     hardwareBitmap.recycle()
                                     reset("software_bitmap_unavailable")
                                     return
                                 }
                             try {
-                                val bounds = Rect(
-                                    windowRect.left.coerceAtLeast(0),
-                                    windowRect.top.coerceAtLeast(0),
-                                    windowRect.right.coerceAtMost(bitmap.width),
-                                    windowRect.bottom.coerceAtMost(bitmap.height)
-                                )
-                                if (bounds.width() < MIN_WINDOW_SIZE || bounds.height() < MIN_WINDOW_SIZE) {
-                                    reset("window_out_of_screenshot")
-                                    return
-                                }
-
-                                // Adapt the grid to the actual small Freeform window.
-                                val columns = minOf(SAMPLE_SIZE, bounds.width()).coerceAtLeast(1)
-                                val rows = minOf(SAMPLE_SIZE, bounds.height()).coerceAtLeast(1)
-                                val total = columns * rows
-                                var blackPixels = 0
-                                for (gy in 0 until rows) {
-                                    val y = bounds.top + ((gy + 0.5f) * bounds.height() / rows).toInt()
-                                    for (gx in 0 until columns) {
-                                        val x = bounds.left + ((gx + 0.5f) * bounds.width() / columns).toInt()
-                                        val pixel = bitmap.getPixel(x, y)
-                                        if (Color.red(pixel) <= CHANNEL_THRESHOLD &&
-                                            Color.green(pixel) <= CHANNEL_THRESHOLD &&
-                                            Color.blue(pixel) <= CHANNEL_THRESHOLD
-                                        ) blackPixels++
-                                    }
-                                }
-
-                                val ratio = blackPixels.toFloat() / total
-                                Log.d(TAG, "SCREENSHOT_OK source=black-content bitmap=" + bitmap.width + "x" + bitmap.height + " window=$bounds sampled=" + columns + "x" + rows + " blackRatio=" + String.format(Locale.US, "%.3f", ratio))
-                                val now = SystemClock.elapsedRealtime()
-                                if (ratio >= BLACK_RATIO_THRESHOLD) {
-                                    if (blackSince == 0L) blackSince = now
-                                    val duration = now - blackSince
-                                    if (!reported && duration >= CONFIRMATION_MS) {
-                                        reported = true
-                                        service.getSharedPreferences(AdAutoCloser.PREFS, 0).edit()
-                                            .putBoolean(KEY_DETECTED, true)
-                                            .putFloat(KEY_RATIO, ratio)
-                                            .putLong(KEY_DETECTED_AT, now)
-                                            .apply()
-                                        Log.w(TAG, "BLACK_MAX_CONTENT package=$expectedPackage ratio=${"%.3f".format(Locale.US, ratio)} durationMs=$duration window=$bounds")
-                                        onBlackContent(expectedPackage)
-                                    } else if (!reported) {
-                                        Log.d(TAG, "BLACK_MAX_CANDIDATE ratio=${"%.3f".format(Locale.US, ratio)} durationMs=$duration/$CONFIRMATION_MS")
-                                    }
-                                } else {
-                                    if (blackSince != 0L || reported) {
-                                        Log.i(TAG, "BLACK_MAX_CLEARED ratio=${"%.3f".format(Locale.US, ratio)}")
-                                    }
-                                    blackSince = 0L
-                                    reported = false
-                                    service.getSharedPreferences(AdAutoCloser.PREFS, 0).edit()
-                                        .putBoolean(KEY_DETECTED, false)
-                                        .putFloat(KEY_RATIO, ratio)
-                                        .apply()
-                                }
+                                analyzeBitmap(bitmap, Rect(0, 0, bitmap.width, bitmap.height), expectedPackage)
                             } finally {
                                 bitmap.recycle()
+                                if (hardwareCrop !== hardwareBitmap) hardwareCrop.recycle()
                                 hardwareBitmap.recycle()
                             }
                         } finally {
