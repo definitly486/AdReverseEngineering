@@ -39,11 +39,17 @@ class AdCloseAccessibilityService : AccessibilityService() {
     private val blackContentDetector by lazy {
         MaxBlackContentDetector(this, mainHandler, { beginSharedScreenshot("black-content") }, ::endSharedScreenshot) { expectedPackage ->
         val prefs = getSharedPreferences(AdAutoCloser.PREFS, MODE_PRIVATE)
-        if (!prefs.getBoolean(AdAutoCloser.KEY_ACTIVE, false)) return@MaxBlackContentDetector
-        val now = SystemClock.elapsedRealtime()
-        val lastClick = prefs.getLong(AdAutoCloser.KEY_LAST_CLICK, 0L)
-        if (now - lastClick < CLICK_COOLDOWN_MS) return@MaxBlackContentDetector
+        if (!prefs.getBoolean(AdAutoCloser.KEY_ACTIVE, false)) {
+            Log.w(TAG, "MAX_CLOSE_ABORT reason=watch_inactive package=$expectedPackage")
+            return@MaxBlackContentDetector
+        }
 
+        // Do not apply CLICK_COOLDOWN_MS here. A normal X click may have just
+        // updated KEY_LAST_CLICK, but black-content task removal is independent
+        // and must still run. The old guard discarded this callback and the
+        // detector's reported latch prevented another attempt.
+        val now = SystemClock.elapsedRealtime()
+        Log.i(TAG, "MAX_CLOSE_REQUEST package=$expectedPackage")
         val closed = closeMaxFreeformTask(expectedPackage)
         prefs.edit()
             .putLong(AdAutoCloser.KEY_LAST_CLICK, now)
