@@ -262,6 +262,9 @@ class MaxRewardedController(
             retryHandler.removeCallbacks(displayCallbackWatchdog)
             retryHandler.postDelayed(displayCallbackWatchdog, DISPLAY_CALLBACK_TIMEOUT_MS)
             autoCloser?.startWatchingForClose()
+            // Register the watchdog before MAX launches its fullscreen Activity,
+            // so the service can observe that Activity's onResume callback.
+            BackgroundViewingService.onAdShowRequested(activity)
             rewardedAd.showAd()
             Log.i("AdCoin.MaxRewarded", "showAd() accepted; waiting for onAdDisplayed()")
             true
@@ -270,6 +273,7 @@ class MaxRewardedController(
             retryHandler.removeCallbacks(displayCallbackWatchdog)
             isShowing.set(false)
             autoCloser?.stop()
+            BackgroundViewingService.onAdHidden(activity)
             Log.e("AdCoin.MaxRewarded", "Unable to show rewarded ad; retrying", error)
             scheduleLoadRetry("showAd exception: ${error.message}")
             false
