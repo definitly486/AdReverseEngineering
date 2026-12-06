@@ -244,7 +244,7 @@ class AdCloseAccessibilityService : AccessibilityService() {
         }.getOrDefault(emptyList())
         Log.d(
             TAG,
-            "SYSTEM_WINDOW_CLOSE_SCOPE package=$expectedPackage maxBounds=$maxBounds maxLayer=$maxLayer candidates=\${candidates.size} caption=[$captionLeft,$captionTop-$captionRight,$captionBottom]"
+            "SYSTEM_WINDOW_CLOSE_SCOPE package=$expectedPackage maxBounds=$maxBounds maxLayer=$maxLayer candidates=${candidates.size} caption=[$captionLeft,$captionTop-$captionRight,$captionBottom]"
         )
         for (root in candidates) {
             val queue = ArrayDeque<AccessibilityNodeInfo>()
@@ -300,7 +300,7 @@ class AdCloseAccessibilityService : AccessibilityService() {
             Log.w(TAG, "SYSTEM_WINDOW_CLOSE_SCAN_FAILED reason=overlap_check package=$expectedPackage", it)
         }.getOrDefault(true)
         if (anotherAppAboveMax) {
-            Log.w(TAG, "SYSTEM_WINDOW_CLOSE_TAP_BLOCKED reason=another_app_above_max package=$expectedPackage x=\${tapX.toInt()} y=\${tapY.toInt()} maxLayer=$maxLayer")
+            Log.w(TAG, "SYSTEM_WINDOW_CLOSE_TAP_BLOCKED reason=another_app_above_max package=$expectedPackage x=${tapX.toInt()} y=${tapY.toInt()} maxLayer=$maxLayer")
             return false
         }
         if (tapX >= 0f && tapY >= 0f &&
@@ -320,22 +320,22 @@ class AdCloseAccessibilityService : AccessibilityService() {
                         .putLong(AdAutoCloser.KEY_LAST_CLICK, now)
                         .putString(
                             AdAutoCloser.KEY_LAST_RESULT,
-                            "type=BLACK_MAX_CONTENT systemWindowCloseTap=x:\${tapX.toInt()},y=\${tapY.toInt()} dispatched=true"
+                            "type=BLACK_MAX_CONTENT systemWindowCloseTap=x:${tapX.toInt()},y=${tapY.toInt()} dispatched=true"
                         )
                         .apply()
-                    Log.i(TAG, "SYSTEM_WINDOW_CLOSE_TAP_COMPLETED package=$expectedPackage x=\${tapX.toInt()} y=\${tapY.toInt()} maxBounds=$maxBounds maxLayer=$maxLayer")
+                    Log.i(TAG, "SYSTEM_WINDOW_CLOSE_TAP_COMPLETED package=$expectedPackage x=${tapX.toInt()} y=${tapY.toInt()} maxBounds=$maxBounds maxLayer=$maxLayer")
                 }
 
                 override fun onCancelled(gestureDescription: GestureDescription?) {
-                    Log.w(TAG, "SYSTEM_WINDOW_CLOSE_TAP_CANCELLED package=$expectedPackage x=\${tapX.toInt()} y=\${tapY.toInt()} maxBounds=$maxBounds")
+                    Log.w(TAG, "SYSTEM_WINDOW_CLOSE_TAP_CANCELLED package=$expectedPackage x=${tapX.toInt()} y=${tapY.toInt()} maxBounds=$maxBounds")
                 }
             }, mainHandler)
-            Log.i(TAG, "SYSTEM_WINDOW_CLOSE_TAP_DISPATCH package=$expectedPackage accepted=$accepted x=\${tapX.toInt()} y=\${tapY.toInt()} maxBounds=$maxBounds maxLayer=$maxLayer")
+            Log.i(TAG, "SYSTEM_WINDOW_CLOSE_TAP_DISPATCH package=$expectedPackage accepted=$accepted x=${tapX.toInt()} y=${tapY.toInt()} maxBounds=$maxBounds maxLayer=$maxLayer")
             if (accepted) return true
         } else {
-            Log.w(TAG, "SYSTEM_WINDOW_CLOSE_TAP_OUT_OF_BOUNDS package=$expectedPackage x=$tapX y=$tapY display=\${display.widthPixels}x\${display.heightPixels} maxBounds=$maxBounds")
+            Log.w(TAG, "SYSTEM_WINDOW_CLOSE_TAP_OUT_OF_BOUNDS package=$expectedPackage x=$tapX y=$tapY display=${display.widthPixels}x${display.heightPixels} maxBounds=$maxBounds")
         }
-        Log.d(TAG, "SYSTEM_WINDOW_CLOSE_NOT_FOUND package=$expectedPackage maxBounds=$maxBounds maxLayer=$maxLayer scopedSystemWindows=\${candidates.size}")
+        Log.d(TAG, "SYSTEM_WINDOW_CLOSE_NOT_FOUND package=$expectedPackage maxBounds=$maxBounds maxLayer=$maxLayer scopedSystemWindows=${candidates.size}")
         return false
     }
 
