@@ -190,9 +190,9 @@ class AdCloseAccessibilityService : AccessibilityService() {
         // Bind the search to the exact MAX accessibility window. System caption
         // controls belonging to other app windows (including MainActivity) are excluded.
         val maxWindow = runCatching {
-            windows.firstOrNull { window ->
+            windows.filter { window ->
                 window.root?.packageName?.toString() == expectedPackage
-            }
+            }.maxByOrNull { it.layer }
         }.onFailure {
             Log.w(TAG, "SYSTEM_WINDOW_CLOSE_SCAN_FAILED reason=max_window_lookup package=$expectedPackage", it)
         }.getOrNull() ?: return false
@@ -205,6 +205,26 @@ class AdCloseAccessibilityService : AccessibilityService() {
         val captionRight = maxBounds.right + (32f * density).toInt()
         val captionTop = maxBounds.top - (24f * density).toInt()
         val captionBottom = maxBounds.top + (72f * density).toInt()
+        val anotherAppAboveCaption = runCatching {
+            windows.any { window ->
+                if (window.id == maxWindow.id || window.layer <= maxLayer) {
+                    false
+                } else {
+                    val root = window.root
+                    val pkg = root?.packageName?.toString()
+                    val bounds = Rect().also(window::getBoundsInScreen)
+                    pkg != null && pkg != "com.android.systemui" &&
+                        bounds.right >= captionLeft && bounds.left <= captionRight &&
+                        bounds.bottom >= captionTop && bounds.top <= captionBottom
+                }
+            }
+        }.onFailure {
+            Log.w(TAG, "SYSTEM_WINDOW_CLOSE_SCAN_FAILED reason=caption_overlap_check package=$expectedPackage", it)
+        }.getOrDefault(true)
+        if (anotherAppAboveCaption) {
+            Log.w(TAG, "SYSTEM_WINDOW_CLOSE_BLOCKED reason=another_app_above_max_caption package=$expectedPackage maxBounds=$maxBounds maxLayer=$maxLayer")
+            return false
+        }
         val candidates = runCatching {
             windows.mapNotNull { window ->
                 if (window.id == maxWindow.id || window.layer <= maxLayer) return@mapNotNull null
