@@ -40,6 +40,10 @@ android {
         buildConfigField("String", "BUILD_TIME", "\"$buildTime\"")
     }
 
+    // The main APK embeds the separately installable copy APK as an asset.
+    // CI builds the copy flavor first and places it in this generated directory.
+    sourceSets.getByName("main").assets.srcDir(layout.buildDirectory.dir("generated/embeddedCopyAssets"))
+
     flavorDimensions += "distribution"
     productFlavors {
         create("main") {
