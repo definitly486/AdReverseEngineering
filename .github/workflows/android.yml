@@ -1,23 +1,22 @@
-name: Android Release Build
+name: Android Dual APK Release
 
 on:
   push:
     branches:
-      - feature/freeform-screen-power-modes
-      - feature/full-screen-black-overlay-64bd67b
+      - feature/dual-install-auto-release
   workflow_dispatch:
 
 permissions:
   contents: write
 
 concurrency:
-  group: android-release-build-${{ github.ref }}
+  group: android-dual-release-${{ github.ref }}
   cancel-in-progress: false
 
 jobs:
   release:
-    if: github.ref == 'refs/heads/feature/freeform-screen-power-modes' || github.ref == 'refs/heads/feature/full-screen-black-overlay-64bd67b'
-    name: Build and publish Release APK
+    if: github.ref == 'refs/heads/feature/dual-install-auto-release'
+    name: Build and publish both APKs
     runs-on: ubuntu-latest
     timeout-minutes: 45
 
@@ -61,7 +60,7 @@ jobs:
           echo "BUILD_TIME=$(date -u +%Y-%m-%dT%H:%M:%SZ)" >> "$GITHUB_ENV"
           echo "COMMIT_SHORT=${GITHUB_SHA::7}" >> "$GITHUB_ENV"
 
-      - name: Build signed Release APK
+      - name: Build both signed Release APKs
         working-directory: android
         env:
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
@@ -73,34 +72,40 @@ jobs:
           ANDROID_VERSION_CODE: ${{ github.run_number }}
           BUILD_BRANCH: ${{ github.ref_name }}
           BUILD_COMMIT: ${{ github.sha }}
-        run: gradle --no-daemon --stacktrace assembleRelease
+        run: gradle --no-daemon --stacktrace assembleMainRelease assembleCopyRelease
 
-      - name: Rename APK with commit hash
+      - name: Rename APKs with commit hash
         run: |
           set -euo pipefail
-          cp android/app/build/outputs/apk/release/app-release.apk "android/app/build/outputs/apk/release/AdCoin-black-overlay-${COMMIT_SHORT}.apk"
-          test -s "android/app/build/outputs/apk/release/AdCoin-black-overlay-${COMMIT_SHORT}.apk"
+          mkdir -p release-apks
+          cp android/app/build/outputs/apk/main/release/app-main-release.apk "release-apks/AdReverse-main-${COMMIT_SHORT}.apk"
+          cp android/app/build/outputs/apk/copy/release/app-copy-release.apk "release-apks/AdReverse-copy-${COMMIT_SHORT}.apk"
+          test -s "release-apks/AdReverse-main-${COMMIT_SHORT}.apk"
+          test -s "release-apks/AdReverse-copy-${COMMIT_SHORT}.apk"
 
-      - name: Upload APK as workflow artifact
+      - name: Upload both APKs as workflow artifact
         uses: actions/upload-artifact@v4
         with:
-          name: AdCoin-black-overlay-${{ github.sha }}
-          path: android/app/build/outputs/apk/release/AdCoin-black-overlay-*.apk
+          name: AdReverse-${{ github.sha }}
+          path: release-apks/*.apk
           if-no-files-found: error
           retention-days: 30
 
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: black-overlay-${{ github.run_number }}
-          name: Latest build #${{ github.run_number }} — black overlay (${{ github.sha }})
+          tag_name: adreverse-${{ github.run_number }}-${{ github.sha }}
+          name: AdReverse build #${{ github.run_number }} (${{ github.sha }})
           body: |
-            Автоматическая сборка ветки `feature/full-screen-black-overlay-64bd67b`.
+            Автоматическая сборка ветки `feature/dual-install-auto-release`.
 
-            Исходный коммит: 64bd67bbb44a86308476f1ec49f6f0ee299eb33a
-            Commit сборки: ${{ github.sha }}
-          target_commitish: feature/full-screen-black-overlay-64bd67b
-          files: android/app/build/outputs/apk/release/AdCoin-black-overlay-*.apk
+            Коммит сборки: ${{ github.sha }}
+
+            В релизе два установочных файла:
+            - `AdReverse-main-<commit>.apk` — основное приложение.
+            - `AdReverse-copy-<commit>.apk` — устанавливаемая рядом копия с отдельными данными.
+          target_commitish: ${{ github.ref_name }}
+          files: release-apks/*.apk
           fail_on_unmatched_files: true
           make_latest: true
           generate_release_notes: true

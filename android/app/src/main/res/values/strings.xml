@@ -1,3 +1,5 @@
 <resources>
+    <string name="app_name">AdReverse</string>
+    <string name="accessibility_service_label">AdReverse — кнопка закрытия рекламы</string>
     <string name="ad_close_accessibility_description">Находит и нажимает только предполагаемую кнопку закрытия рекламного окна после получения награды MAX. Работает только во время ожидания закрытия рекламы.</string>
 </resources>

@@ -11,7 +11,7 @@
     <application
         android:name=".AdCoinApplication"
         android:allowBackup="false"
-        android:label="AdReverse"
+        android:label="@string/app_name"
         android:supportsRtl="true"
         android:theme="@android:style/Theme.Material.Light.NoActionBar">
         <meta-data
@@ -31,8 +31,7 @@
             android:name=".MainActivity"
             android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboardHidden"
             android:exported="true"
-            android:resizeableActivity="true"
-            >
+            android:resizeableActivity="true">
             <layout
                 android:defaultWidth="220dp"
                 android:defaultHeight="320dp"
@@ -68,7 +67,7 @@
             android:name=".TimerActivity"
             android:exported="true"
             android:launchMode="singleTask"
-            android:taskAffinity="com.pavloffmedev.dcn.timer"
+            android:taskAffinity="${applicationId}.timer"
             android:resizeableActivity="true">
             <layout
                 android:defaultWidth="240dp"
@@ -81,7 +80,7 @@
             android:name=".StatsActivity"
             android:exported="true"
             android:launchMode="singleTask"
-            android:taskAffinity="com.pavloffmedev.dcn.stats"
+            android:taskAffinity="${applicationId}.stats"
             android:resizeableActivity="true">
             <layout
                 android:defaultWidth="160dp"
@@ -95,7 +94,7 @@
             android:name="com.applovin.adview.AppLovinFullscreenActivity"
             tools:replace="android:launchMode"
             android:launchMode="singleTask"
-            android:taskAffinity="com.pavloffmedev.dcn.max"
+            android:taskAffinity="${applicationId}.max"
             android:resizeableActivity="true">
             <layout
                 android:defaultWidth="280dp"
@@ -107,7 +106,7 @@
             android:name="com.applovin.adview.AppLovinFullscreenImmersiveActivity"
             tools:replace="android:launchMode"
             android:launchMode="singleTask"
-            android:taskAffinity="com.pavloffmedev.dcn.max.immersive"
+            android:taskAffinity="${applicationId}.max.immersive"
             android:resizeableActivity="true">
             <layout
                 android:defaultWidth="280dp"
@@ -126,7 +125,7 @@
         </service>
         <service
             android:name=".AdCloseAccessibilityService"
-            android:label="AdReverse — кнопка закрытия рекламы"
+            android:label="@string/accessibility_service_label"
             android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE"
             android:exported="true">
             <intent-filter>

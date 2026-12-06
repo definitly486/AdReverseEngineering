@@ -381,7 +381,7 @@ class MainActivity : ComponentActivity() {
                     WIDTH=${'$'}{SIZE%x*}
                     RIGHT=${'$'}((WIDTH / 2))
                     BOTTOM=190
-                    am start --windowingMode 5 -f 0x10000000 -n com.pavloffmedev.dcn/com.adcoin.client.TimerActivity
+                    am start --windowingMode 5 -f 0x10000000 -n ${packageName}/com.adcoin.client.TimerActivity
                     sleep 1
                     TASK_ID=${'$'}(dumpsys activity activities | awk '
                         /Task(Record)?[{]/ {
@@ -447,7 +447,7 @@ class MainActivity : ComponentActivity() {
                 val command = """
                     settings put global enable_freeform_support 1
                     settings put global force_resizable_activities 1
-                    am start --windowingMode 5 -f 0x10000000 -n com.pavloffmedev.dcn/com.adcoin.client.LogcatActivity
+                    am start --windowingMode 5 -f 0x10000000 -n ${packageName}/com.adcoin.client.LogcatActivity
                 """.trimIndent()
                 val process = Shizuku.newProcess(arrayOf("sh", "-c", command), null, null)
                 val output = process.inputStream.bufferedReader().use { it.readText() }
@@ -483,7 +483,7 @@ class MainActivity : ComponentActivity() {
                     LEFT=${'$'}((WIDTH - 400))
                     if [ "${'$'}LEFT" -lt 0 ]; then LEFT=0; fi
 
-                    am start --windowingMode 5 -f 0x10000000 -n com.pavloffmedev.dcn/com.adcoin.client.StatsActivity
+                    am start --windowingMode 5 -f 0x10000000 -n ${packageName}/com.adcoin.client.StatsActivity
                     sleep 1
 
                     TASK_ID=$(dumpsys activity activities | awk '
@@ -533,7 +533,7 @@ class MainActivity : ComponentActivity() {
                 val command = """
                     settings put global enable_freeform_support 1
                     settings put global force_resizable_activities 1
-                    am start --windowingMode 5 --activity-reorder-to-front --ez freeform_relaunch true -n com.pavloffmedev.dcn/com.adcoin.client.MainActivity
+                    am start --windowingMode 5 --activity-reorder-to-front --ez freeform_relaunch true -n ${packageName}/com.adcoin.client.MainActivity
                     sleep 1
                     SIZE=${'$'}(wm size | tail -n 1 | sed 's/.*: //')
                     WIDTH=${'$'}{SIZE%x*}

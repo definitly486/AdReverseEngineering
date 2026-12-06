@@ -28,7 +28,6 @@ android {
     compileSdk = 35
 
     defaultConfig {
-        applicationId = "com.pavloffmedev.dcn"
         minSdk = 24
         targetSdk = 35
         versionCode = androidVersionCode
@@ -39,6 +38,18 @@ android {
         buildConfigField("String", "BUILD_BRANCH", "\"$buildBranch\"")
         buildConfigField("String", "BUILD_COMMIT", "\"$buildCommit\"")
         buildConfigField("String", "BUILD_TIME", "\"$buildTime\"")
+    }
+
+    flavorDimensions += "distribution"
+    productFlavors {
+        create("main") {
+            dimension = "distribution"
+            applicationId = "com.pavloffmedev.dcn"
+        }
+        create("copy") {
+            dimension = "distribution"
+            applicationId = "com.pavloffmedev.dcn.copy"
+        }
     }
 
     signingConfigs {

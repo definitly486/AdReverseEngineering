@@ -1,0 +1,4 @@
+<resources>
+    <string name="app_name">AdReverse Copy</string>
+    <string name="accessibility_service_label">AdReverse Copy — кнопка закрытия рекламы</string>
+</resources>
