@@ -568,8 +568,121 @@ class MainActivity : ComponentActivity() {
                 val command = """
                     settings put global enable_freeform_support 1
                     settings put global force_resizable_activities 1
-                    USER_ID=\${androidUserId}
-                    am start --user "${'
+                    USER_ID=${androidUserId}
+                    am start --user "${'$'}USER_ID" --windowingMode 5 --activity-reorder-to-front --ez freeform_relaunch true -n ${packageName}/com.adcoin.client.MainActivity
+                    sleep 1
+                    SIZE=${'$'}(wm size | tail -n 1 | sed 's/.*: //')
+                    WIDTH=${'$'}{SIZE%x*}
+                    HEIGHT=${'$'}{SIZE#*x}
+                    MID=${'$'}((WIDTH / 2))
+                    if [ "${'$'}USER_ID" -eq 0 ]; then
+                        LEFT=0
+                        RIGHT="${'$'}MID"
+                    else
+                        LEFT="${'$'}MID"
+                        RIGHT="${'$'}WIDTH"
+                    fi
+                    TASK_ID=${'$'}(dumpsys activity activities | awk -v target_user="${'$'}USER_ID" '
+                        /Task(Record)?[{]/ {
+                            taskId = ""
+                            taskUser = ""
+                            if (match(${'0, /#[0-9]+/)) {
+                                taskId = substr(${ '$' }0, RSTART + 1, RLENGTH - 1)
+                            }
+                            if (match(${ '$' }0, /U=[0-9]+/)) {
+                                taskUser = substr(${ '$' }0, RSTART + 2, RLENGTH - 2)
+                            }
+                        }
+                        /([/.])MainActivity([[:space:]}]|${'$'})/ &&
+                            taskId != "" && taskUser == target_user {
+                            print taskId
+                            exit
+                        }
+                    ')
+                    if [ -n "${'$'}TASK_ID" ]; then
+                        am task resize "${'$'}TASK_ID" "${'$'}LEFT,0,${'$'}RIGHT,${'$'}HEIGHT"
+                        echo "MAIN_TASK_POSITIONED user=${'$'}USER_ID task=${'$'}TASK_ID bounds=${'$'}LEFT,0,${'$'}RIGHT,${'$'}HEIGHT"
+                    else
+                        echo "MAIN_TASK_NOT_FOUND_FOR_USER=${'$'}USER_ID"
+                        exit 2
+                    fi
+                """.trimIndent()
+}0, /#[0-9]+/)) {
+                                taskId = substr(${'0, RSTART + 1, RLENGTH - 1)
+                            }
+                            if (match(${ '$' }0, /U=[0-9]+/)) {
+                                taskUser = substr(${ '$' }0, RSTART + 2, RLENGTH - 2)
+                            }
+                        }
+                        /([/.])MainActivity([[:space:]}]|${'$'})/ &&
+                            taskId != "" && taskUser == target_user {
+                            print taskId
+                            exit
+                        }
+                    ')
+                    if [ -n "${'$'}TASK_ID" ]; then
+                        am task resize "${'$'}TASK_ID" "${'$'}LEFT,0,${'$'}RIGHT,${'$'}HEIGHT"
+                        echo "MAIN_TASK_POSITIONED user=${'$'}USER_ID task=${'$'}TASK_ID bounds=${'$'}LEFT,0,${'$'}RIGHT,${'$'}HEIGHT"
+                    else
+                        echo "MAIN_TASK_NOT_FOUND_FOR_USER=${'$'}USER_ID"
+                        exit 2
+                    fi
+                """.trimIndent()
+}0, RSTART + 1, RLENGTH - 1)
+                            }
+                            if (match(${'0, /U=[0-9]+/)) {
+                                taskUser = substr(${ '$' }0, RSTART + 2, RLENGTH - 2)
+                            }
+                        }
+                        /([/.])MainActivity([[:space:]}]|${'$'})/ &&
+                            taskId != "" && taskUser == target_user {
+                            print taskId
+                            exit
+                        }
+                    ')
+                    if [ -n "${'$'}TASK_ID" ]; then
+                        am task resize "${'$'}TASK_ID" "${'$'}LEFT,0,${'$'}RIGHT,${'$'}HEIGHT"
+                        echo "MAIN_TASK_POSITIONED user=${'$'}USER_ID task=${'$'}TASK_ID bounds=${'$'}LEFT,0,${'$'}RIGHT,${'$'}HEIGHT"
+                    else
+                        echo "MAIN_TASK_NOT_FOUND_FOR_USER=${'$'}USER_ID"
+                        exit 2
+                    fi
+                """.trimIndent()
+}0, /U=[0-9]+/)) {
+                                taskUser = substr(${'0, RSTART + 2, RLENGTH - 2)
+                            }
+                        }
+                        /([/.])MainActivity([[:space:]}]|${'$'})/ &&
+                            taskId != "" && taskUser == target_user {
+                            print taskId
+                            exit
+                        }
+                    ')
+                    if [ -n "${'$'}TASK_ID" ]; then
+                        am task resize "${'$'}TASK_ID" "${'$'}LEFT,0,${'$'}RIGHT,${'$'}HEIGHT"
+                        echo "MAIN_TASK_POSITIONED user=${'$'}USER_ID task=${'$'}TASK_ID bounds=${'$'}LEFT,0,${'$'}RIGHT,${'$'}HEIGHT"
+                    else
+                        echo "MAIN_TASK_NOT_FOUND_FOR_USER=${'$'}USER_ID"
+                        exit 2
+                    fi
+                """.trimIndent()
+}0, RSTART + 2, RLENGTH - 2)
+                            }
+                        }
+                        /([/.])MainActivity([[:space:]}]|${'$'})/ &&
+                            taskId != "" && taskUser == target_user {
+                            print taskId
+                            exit
+                        }
+                    ')
+                    if [ -n "${'$'}TASK_ID" ]; then
+                        am task resize "${'$'}TASK_ID" "${'$'}LEFT,0,${'$'}RIGHT,${'$'}HEIGHT"
+                        echo "MAIN_TASK_POSITIONED user=${'$'}USER_ID task=${'$'}TASK_ID bounds=${'$'}LEFT,0,${'$'}RIGHT,${'$'}HEIGHT"
+                    else
+                        echo "MAIN_TASK_NOT_FOUND_FOR_USER=${'$'}USER_ID"
+                        exit 2
+                    fi
+                """.trimIndent()
                 val process = Shizuku.newProcess(arrayOf("sh", "-c", command), null, null)
                 val output = process.inputStream.bufferedReader().use { it.readText() }
                 val exitCode = process.waitFor()
