@@ -260,41 +260,59 @@ class AdCoinViewModel(application: Application) : AndroidViewModel(application) 
 
             var credited = false
             var lastRefreshSucceeded = false
+            var rewardCheckAttempt = 0
+            var networkRetry = 0
 
-            // Query immediately, then allow the AdCoin backend time to process
-            // its MAX server-side reward callback. Never manufacture a balance.
-            for (attempt in 0 until 12) {
-                val result = runCatching { api.wallet() }.getOrNull()
-                if (result != null) {
-                    lastRefreshSucceeded = true
-                    store.updateUserId(result.userId)
-                    persistServerStats(result)
-                    val next = result.balance
-                    _state.value = _state.value.copy(
-                        balance = next ?: _state.value.balance,
-                        dailyProgress = result.dailyProgress ?: _state.value.dailyProgress,
-                        dailyTarget = result.dailyTarget ?: _state.value.dailyTarget,
-                        dailyReward = result.dailyReward ?: _state.value.dailyReward,
-                        userId = result.userId ?: store.userId()
-                    )
-
-                    if (baseline != null && next != null && next > baseline + 0.0001) {
-                        credited = true
-                        Log.i("AdCoin.Reward", "AdCoin balance increased: $baseline -> $next")
+            // A temporary API outage is not a failed reward check. During the
+            // user-enabled infinite session, keep waiting until the API responds
+            // or the user explicitly stops that session.
+            while (rewardCheckAttempt < 12) {
+                val walletResult = runCatching { api.wallet() }
+                val result = walletResult.getOrNull()
+                if (result == null) {
+                    lastRefreshSucceeded = false
+                    if (!_state.value.infiniteMode) {
+                        Log.w("AdCoin.Reward", "AdCoin API unavailable outside infinite mode; ending this reward check")
                         break
                     }
-                } else {
+
+                    networkRetry++
+                    val retryDelay = minOf(60_000L, 5_000L * networkRetry)
+                    val error = walletResult.exceptionOrNull()
                     Log.w(
                         "AdCoin.Reward",
-                        "AdCoin wallet refresh failed (attempt ${attempt + 1}/12); " +
-                            "stopping balance polling so the ad button is not blocked by a network outage"
+                        "AdCoin API unavailable; keeping the session alive and retrying in ${retryDelay}ms",
+                        error
                     )
-                    // A transport/API failure cannot become a credit confirmation.
-                    // Stop immediately; MAX loading/retry is handled independently.
+                    _state.value = _state.value.copy(
+                        message = "API AdCoin временно недоступно. Экран остаётся включённым, повторная проверка через ${retryDelay / 1000} сек."
+                    )
+                    delay(retryDelay)
+                    continue
+                }
+
+                lastRefreshSucceeded = true
+                networkRetry = 0
+                rewardCheckAttempt++
+                store.updateUserId(result.userId)
+                persistServerStats(result)
+                val next = result.balance
+                _state.value = _state.value.copy(
+                    balance = next ?: _state.value.balance,
+                    dailyProgress = result.dailyProgress ?: _state.value.dailyProgress,
+                    dailyTarget = result.dailyTarget ?: _state.value.dailyTarget,
+                    dailyReward = result.dailyReward ?: _state.value.dailyReward,
+                    userId = result.userId ?: store.userId()
+                )
+
+                if (baseline != null && next != null && next > baseline + 0.0001) {
+                    credited = true
+                    Log.i("AdCoin.Reward", "AdCoin balance increased: $baseline -> $next")
                     break
                 }
-                // Wait only when AdCoin is reachable but has not posted the reward yet.
-                if (!credited && attempt < 11) delay(5_000)
+
+                // Give the backend time to post the reward before the next check.
+                if (!credited && rewardCheckAttempt < 12) delay(5_000L)
             }
 
             val wasInfinite = _state.value.infiniteMode
