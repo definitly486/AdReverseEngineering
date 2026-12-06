@@ -423,9 +423,9 @@ class MainActivity : ComponentActivity() {
                             if (match(${'$'}0, /#[0-9]+/)) {
                                 taskId = substr(${'$'}0, RSTART + 1, RLENGTH - 1)
                             }
-                        }
-                        /([/.])TimerActivity([[:space:]}]|$)/ && taskId != "" {
-                            print taskId
+                            if (match(${'$'}0, /U=[0-9]+/)) {
+                                taskUser = substr(${'$'}0, RSTART + 2, RLENGTH - 2)
+                            }
                             exit
                         }
                     ')
