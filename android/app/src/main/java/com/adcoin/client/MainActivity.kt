@@ -600,8 +600,8 @@ class MainActivity : ComponentActivity() {
                 Log.e(TAG, "Ошибка запуска Freeform через Shizuku", e)
                 val errorMessage = e.message ?: "unknown error"
                 runOnUiThread {
-                    showToast("Ошибка Shizuku: ${'
-            }
+                    showToast("Ошибка Shizuku: " + errorMessage)
+                }
         }.start()
     }
     private fun showToast(message: String) {
