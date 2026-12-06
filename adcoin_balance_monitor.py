@@ -1,7 +1,8 @@
-
 #!/usr/bin/env python3
 
 import fcntl
+import os
+import signal
 import subprocess
 import sys
 import time
@@ -20,6 +21,7 @@ SCRIPT_DIR = Path(__file__).resolve().parent
 LOGIN_SCRIPT = SCRIPT_DIR / "adcoin_login.py"
 LOG_FILE = SCRIPT_DIR / "adcoin_balance.log"
 LOCK_FILE = SCRIPT_DIR / "adcoin_balance.lock"
+PID_FILE = SCRIPT_DIR / "adcoin_balance.pid"
 
 INTERVAL = 60
 PERIOD_10MIN = 10
@@ -43,6 +45,109 @@ except BlockingIOError:
         file=sys.stderr
     )
     sys.exit(1)
+
+
+# ==========================================
+# PID / PROCESS MANAGEMENT
+# ==========================================
+
+def read_pid():
+    try:
+        return int(PID_FILE.read_text(encoding="utf-8").strip())
+    except (OSError, ValueError):
+        return None
+
+
+def process_is_running(pid):
+    if pid is None or pid <= 0:
+        return False
+
+    try:
+        os.kill(pid, 0)
+        return True
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+
+
+def remove_own_pid_file():
+    try:
+        if read_pid() == os.getpid():
+            PID_FILE.unlink(missing_ok=True)
+    except OSError:
+        pass
+
+
+def start_background():
+    existing_pid = read_pid()
+
+    if process_is_running(existing_pid):
+        print(f"AdCoin monitor is already running (PID {existing_pid}).")
+        return 0
+
+    # Remove a stale PID file before starting a new process.
+    PID_FILE.unlink(missing_ok=True)
+
+    process = subprocess.Popen(
+        [sys.executable, str(Path(__file__).resolve()), "foreground"],
+        cwd=str(SCRIPT_DIR),
+        stdin=subprocess.DEVNULL,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+        start_new_session=True,
+        close_fds=True
+    )
+
+    # The child creates the PID file after acquiring the instance lock.
+    for _ in range(30):
+        time.sleep(0.1)
+
+        if process.poll() is not None:
+            print("Failed to start AdCoin monitor. Check the log file.")
+            return 1
+
+        pid = read_pid()
+        if pid == process.pid and process_is_running(pid):
+            print(f"AdCoin monitor started in background (PID {pid}).")
+            print(f"Log: {LOG_FILE}")
+            return 0
+
+    print("Monitor process was started, but its PID file was not created.")
+    print(f"Check the log file: {LOG_FILE}")
+    return 1
+
+
+def stop_background():
+    pid = read_pid()
+
+    if not process_is_running(pid):
+        PID_FILE.unlink(missing_ok=True)
+        print("AdCoin monitor is not running.")
+        return 0
+
+    try:
+        os.kill(pid, signal.SIGTERM)
+    except ProcessLookupError:
+        PID_FILE.unlink(missing_ok=True)
+        print("AdCoin monitor is not running.")
+        return 0
+
+    print(f"Stop signal sent to AdCoin monitor (PID {pid}).")
+    return 0
+
+
+def show_status():
+    pid = read_pid()
+
+    if process_is_running(pid):
+        print(f"AdCoin monitor is running (PID {pid}).")
+        print(f"Log: {LOG_FILE}")
+    else:
+        PID_FILE.unlink(missing_ok=True)
+        print("AdCoin monitor is not running.")
+
+    return 0
 
 
 # ==========================================
@@ -89,13 +194,14 @@ def get_balance():
 
     result = subprocess.run(
         [
-            "python3",
+            sys.executable,
             str(LOGIN_SCRIPT),
             "balance"
         ],
         capture_output=True,
         text=True,
-        timeout=50
+        timeout=50,
+        cwd=str(SCRIPT_DIR)
     )
 
     if result.returncode != 0:
@@ -130,6 +236,15 @@ def main():
     global earnings_1hour
     global checks_10min
     global checks_1hour
+
+    PID_FILE.write_text(
+        str(os.getpid()) + "\n",
+        encoding="utf-8"
+    )
+
+    # Convert SIGTERM into a normal shutdown handled by the existing
+    # KeyboardInterrupt path.
+    signal.signal(signal.SIGTERM, lambda signum, frame: (_ for _ in ()).throw(KeyboardInterrupt()))
 
     log("==========================================")
     log("AdCoin balance monitor started")
@@ -223,7 +338,11 @@ def main():
             INTERVAL - elapsed
         )
 
-        time.sleep(sleep_time)
+        try:
+            time.sleep(sleep_time)
+        except KeyboardInterrupt:
+            log("Monitor stopped by signal")
+            break
 
 
 # ==========================================
@@ -231,6 +350,25 @@ def main():
 # ==========================================
 
 if __name__ == "__main__":
+
+    command = sys.argv[1].lower() if len(sys.argv) > 1 else "foreground"
+
+    if len(sys.argv) > 2:
+        print("Usage: adcoin_balance_monitor.py [start|stop|status|foreground]")
+        sys.exit(2)
+
+    if command == "start":
+        sys.exit(start_background())
+
+    if command == "stop":
+        sys.exit(stop_background())
+
+    if command == "status":
+        sys.exit(show_status())
+
+    if command not in ("foreground",):
+        print("Usage: adcoin_balance_monitor.py [start|stop|status|foreground]")
+        sys.exit(2)
 
     try:
         main()
@@ -240,3 +378,4 @@ if __name__ == "__main__":
 
     finally:
         log("AdCoin balance monitor stopped")
+        remove_own_pid_file()
