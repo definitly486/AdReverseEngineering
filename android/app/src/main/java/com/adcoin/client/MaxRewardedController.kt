@@ -4,6 +4,7 @@ import android.app.Activity
 import android.util.Log
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import com.applovin.mediation.MaxAd
 import com.applovin.mediation.MaxError
 import com.applovin.mediation.MaxReward
@@ -28,7 +29,24 @@ class MaxRewardedController(
     private val retryHandler = Handler(Looper.getMainLooper())
     private var loadRetryAttempt = 0
     private var retryScheduled = false
+    private val isLoading = AtomicBoolean(false)
+    @Volatile private var loadStartedAtMs = 0L
     @Volatile private var awaitingDisplayCallback = false
+
+    // MAX normally reports load completion through a listener callback. If it does
+    // not, log the stalled request but do not issue another loadAd() while MAX may
+    // still internally be in LOADING state.
+    private val loadCallbackWatchdog = Runnable {
+        if (isLoading.get()) {
+            val elapsed = SystemClock.elapsedRealtime() - loadStartedAtMs
+            Log.e(
+                "AdCoin.MaxRewarded",
+                "LOAD_CALLBACK_TIMEOUT: no MAX load callback after ${elapsed}ms; " +
+                    "package=${activity.packageName}, adUnitId=$adUnitId. " +
+                    "Keeping request marked as loading to avoid duplicate loadAd()."
+            )
+        }
+    }
 
     // This watchdog covers only the interval between showAd() and onAdDisplayed().
     // It is cancelled as soon as MAX confirms display, so a valid ad is never
@@ -41,8 +59,7 @@ class MaxRewardedController(
             Log.e("AdCoin.MaxRewarded", "DISPLAY_TIMEOUT: MAX did not call onAdDisplayed() within ${DISPLAY_CALLBACK_TIMEOUT_MS}ms")
             // Ask MAX for a fresh placement. If it is still not ready, the normal
             // retry schedule below will continue with backoff.
-            runCatching { rewardedAd.loadAd() }
-                .onFailure { Log.e("AdCoin.MaxRewarded", "Reload after DISPLAY_TIMEOUT failed", it) }
+            requestAdLoad("DISPLAY_TIMEOUT")
             scheduleLoadRetry("DISPLAY_TIMEOUT")
         }
     }
@@ -53,19 +70,59 @@ class MaxRewardedController(
         const val MAX_SCAN_DEPTH = 10
         const val MIN_VIDEO_BYTES = 32L * 1024L
         const val DISPLAY_CALLBACK_TIMEOUT_MS = 20_000L
+        const val LOAD_CALLBACK_TIMEOUT_MS = 60_000L
     }
 
     private val loadRetryRunnable = Runnable {
         retryScheduled = false
         if (!rewardedAd.isReady) {
             Log.i("AdCoin.MaxRewarded", "Retrying ad load (attempt ${loadRetryAttempt + 1})")
-            rewardedAd.loadAd()
+            requestAdLoad("retry_${loadRetryAttempt + 1}")
         }
     }
 
     init {
+        Log.i(
+            "AdCoin.MaxRewarded",
+            "Controller created: package=${activity.packageName}, " +
+                "activity=${activity.javaClass.name}@${System.identityHashCode(activity)}, adUnitId=$adUnitId"
+        )
         rewardedAd.setListener(this)
-        rewardedAd.loadAd()
+        requestAdLoad("controller_init")
+    }
+
+    private fun requestAdLoad(reason: String) {
+        if (rewardedAd.isReady) {
+            isLoading.set(false)
+            retryHandler.removeCallbacks(loadCallbackWatchdog)
+            cancelLoadRetry()
+            return
+        }
+        if (!isLoading.compareAndSet(false, true)) {
+            Log.w(
+                "AdCoin.MaxRewarded",
+                "Duplicate load request suppressed: reason=$reason, " +
+                    "elapsed=${SystemClock.elapsedRealtime() - loadStartedAtMs}ms"
+            )
+            return
+        }
+
+        loadStartedAtMs = SystemClock.elapsedRealtime()
+        retryHandler.removeCallbacks(loadCallbackWatchdog)
+        retryHandler.postDelayed(loadCallbackWatchdog, LOAD_CALLBACK_TIMEOUT_MS)
+        Log.i(
+            "AdCoin.MaxRewarded",
+            "loadAd() requested: reason=$reason package=${activity.packageName} " +
+                "adUnitId=$adUnitId"
+        )
+        try {
+            rewardedAd.loadAd()
+        } catch (error: Exception) {
+            isLoading.set(false)
+            retryHandler.removeCallbacks(loadCallbackWatchdog)
+            Log.e("AdCoin.MaxRewarded", "loadAd() threw for reason=$reason", error)
+            scheduleLoadRetry("loadAd exception: ${error.message}")
+        }
     }
 
     fun load() {
@@ -73,11 +130,11 @@ class MaxRewardedController(
             cancelLoadRetry()
             return
         }
-        if (!retryScheduled) rewardedAd.loadAd()
+        if (!retryScheduled) requestAdLoad("load()")
     }
 
     private fun scheduleLoadRetry(reason: String) {
-        if (rewardedAd.isReady || retryScheduled) return
+        if (rewardedAd.isReady || isLoading.get() || retryScheduled) return
         loadRetryAttempt++
         val delayMs = when (loadRetryAttempt) {
             1 -> 2_000L
@@ -281,13 +338,24 @@ class MaxRewardedController(
     }
 
     override fun onAdLoaded(ad: MaxAd) {
-        Log.i("AdCoin.MaxRewarded", "Ad loaded")
+        isLoading.set(false)
+        retryHandler.removeCallbacks(loadCallbackWatchdog)
+        val latencyMs = SystemClock.elapsedRealtime() - loadStartedAtMs
+        Log.i("AdCoin.MaxRewarded", "Ad loaded: latency=${latencyMs}ms adUnitId=$adUnitId")
         cancelLoadRetry()
         onAdLoaded()
     }
 
     override fun onAdLoadFailed(adUnitId: String, error: MaxError) {
-        Log.e("AdCoin.MaxRewarded", "Ad load failed: ${error.message}")
+        isLoading.set(false)
+        retryHandler.removeCallbacks(loadCallbackWatchdog)
+        Log.e(
+            "AdCoin.MaxRewarded",
+            "Ad load failed: code=${error.code}, message=${error.message}, " +
+                "mediatedCode=${error.mediatedNetworkErrorCode}, " +
+                "mediatedMessage=${error.mediatedNetworkErrorMessage}, " +
+                "waterfall=${error.waterfall}"
+        )
         if (awaitingDisplayCallback) {
             awaitingDisplayCallback = false
             retryHandler.removeCallbacks(displayCallbackWatchdog)
