@@ -58,7 +58,10 @@ class MainActivity : ComponentActivity() {
             ) {
                 if (grantResult == PackageManager.PERMISSION_GRANTED) {
                     when (requestCode) {
-                        SHIZUKU_REQUEST_CODE -> launchInFreeform()
+                        SHIZUKU_REQUEST_CODE -> {
+                            launchInFreeform()
+                            ensureCopyInstalled()
+                        }
                         SHIZUKU_STATS_REQUEST_CODE -> launchStatsInFreeform()
                         SHIZUKU_LOGCAT_REQUEST_CODE -> launchLogcatInFreeform()
                         SHIZUKU_TIMER_REQUEST_CODE -> launchTimerInFreeform()
@@ -109,7 +112,7 @@ class MainActivity : ComponentActivity() {
 
         // Wait until the first-launch Freeform/Shizuku request has settled.
         // The copy APK is embedded by the release workflow and installed once.
-        window.decorView.postDelayed({ ensureCopyInstalled() }, 5_000L)
+        window.decorView.postDelayed({ ensureCopyInstalled() }, 12_000L)
     }
 
 
