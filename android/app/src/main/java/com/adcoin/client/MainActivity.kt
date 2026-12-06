@@ -63,6 +63,7 @@ class MainActivity : ComponentActivity() {
                         SHIZUKU_LOGCAT_REQUEST_CODE -> launchLogcatInFreeform()
                         SHIZUKU_TIMER_REQUEST_CODE -> launchTimerInFreeform()
                     SHIZUKU_ACCESSIBILITY_REQUEST_CODE -> enableAccessibilityViaShizuku()
+                    SHIZUKU_COPY_INSTALL_REQUEST_CODE -> installBundledCopy()
                     }
                 } else {
                     if (requestCode == SHIZUKU_COPY_INSTALL_REQUEST_CODE) {
