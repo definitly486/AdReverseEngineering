@@ -31,8 +31,6 @@ private const val SHIZUKU_STATS_REQUEST_CODE = 4108
 private const val SHIZUKU_LOGCAT_REQUEST_CODE = 4109
 private const val SHIZUKU_TIMER_REQUEST_CODE = 4110
 private const val SHIZUKU_ACCESSIBILITY_REQUEST_CODE = 4111
-private const val SHIZUKU_COPY_INSTALL_REQUEST_CODE = 4112
-private const val COPY_PACKAGE_NAME = "com.pavloffmedev.dcn.copy"
 
 class MainActivity : ComponentActivity() {
 
@@ -45,7 +43,6 @@ class MainActivity : ComponentActivity() {
 
     private var adCoinViewModel: AdCoinViewModel? = null
     private var autoFreeformLaunchAttempted = false
-    private var copyInstallCheckStarted = false
 
     private val shizukuPermissionListener =
         Shizuku.OnRequestPermissionResultListener { requestCode, grantResult ->
@@ -53,27 +50,20 @@ class MainActivity : ComponentActivity() {
                 requestCode == SHIZUKU_STATS_REQUEST_CODE ||
                 requestCode == SHIZUKU_LOGCAT_REQUEST_CODE ||
                 requestCode == SHIZUKU_TIMER_REQUEST_CODE ||
-                requestCode == SHIZUKU_ACCESSIBILITY_REQUEST_CODE ||
-                requestCode == SHIZUKU_COPY_INSTALL_REQUEST_CODE
+                requestCode == SHIZUKU_ACCESSIBILITY_REQUEST_CODE
             ) {
                 if (grantResult == PackageManager.PERMISSION_GRANTED) {
                     when (requestCode) {
                         SHIZUKU_REQUEST_CODE -> {
                             launchInFreeform()
-                            ensureCopyInstalled()
                         }
                         SHIZUKU_STATS_REQUEST_CODE -> launchStatsInFreeform()
                         SHIZUKU_LOGCAT_REQUEST_CODE -> launchLogcatInFreeform()
                         SHIZUKU_TIMER_REQUEST_CODE -> launchTimerInFreeform()
-                    SHIZUKU_ACCESSIBILITY_REQUEST_CODE -> enableAccessibilityViaShizuku()
-                    SHIZUKU_COPY_INSTALL_REQUEST_CODE -> installBundledCopy()
+                        SHIZUKU_ACCESSIBILITY_REQUEST_CODE -> enableAccessibilityViaShizuku()
                     }
                 } else {
-                    if (requestCode == SHIZUKU_COPY_INSTALL_REQUEST_CODE) {
-                        showToast("Без разрешения Shizuku автоматическая установка AdReverse Copy невозможна")
-                    } else {
-                        showToast("Разрешение Shizuku не предоставлено")
-                    }
+                    showToast("Разрешение Shizuku не предоставлено")
                 }
             }
         }
@@ -83,7 +73,7 @@ class MainActivity : ComponentActivity() {
         Log.i(
             TAG,
             "MainActivity onCreate: instance=${System.identityHashCode(this)} taskId=$taskId " +
-                "package=$packageName savedState=${savedInstanceState != null}"
+                "package=$packageName uid=${android.os.Process.myUid()} savedState=${savedInstanceState != null}"
         )
         Shizuku.addRequestPermissionResultListener(shizukuPermissionListener)
 
@@ -115,100 +105,6 @@ class MainActivity : ComponentActivity() {
 
         initializeAppLovin()
 
-        // Wait until the first-launch Freeform/Shizuku request has settled.
-        // The copy APK is embedded by the release workflow and installed once.
-        window.decorView.postDelayed({ ensureCopyInstalled() }, 12_000L)
-    }
-
-
-    private fun isPackageInstalled(packageName: String): Boolean {
-        return try {
-            packageManager.getPackageInfo(packageName, 0)
-            true
-        } catch (_: PackageManager.NameNotFoundException) {
-            false
-        }
-    }
-
-    private fun ensureCopyInstalled() {
-        if (packageName != "com.pavloffmedev.dcn" || copyInstallCheckStarted) return
-        copyInstallCheckStarted = true
-
-        if (isPackageInstalled(COPY_PACKAGE_NAME)) {
-            Log.i(TAG, "AdReverse Copy is already installed")
-            return
-        }
-
-        try {
-            if (!Shizuku.pingBinder()) {
-                showToast("Для автоматической установки AdReverse Copy запустите Shizuku и перезапустите AdReverse")
-                Log.w(TAG, "Copy installation skipped: Shizuku is not running")
-                return
-            }
-
-            if (Shizuku.checkSelfPermission() == PackageManager.PERMISSION_GRANTED) {
-                installBundledCopy()
-            } else {
-                showToast("Разрешите AdReverse доступ Shizuku для установки второй копии")
-                Shizuku.requestPermission(SHIZUKU_COPY_INSTALL_REQUEST_CODE)
-            }
-        } catch (e: Exception) {
-            Log.e(TAG, "Не удалось запросить Shizuku для установки AdReverse Copy", e)
-            showToast("Не удалось подготовить установку AdReverse Copy: ${e.message ?: "ошибка Shizuku"}")
-        }
-    }
-
-    private fun installBundledCopy() {
-        if (isPackageInstalled(COPY_PACKAGE_NAME)) {
-            Log.i(TAG, "AdReverse Copy is already installed; skipping installation")
-            return
-        }
-
-        Thread {
-            try {
-                if (!Shizuku.pingBinder() ||
-                    Shizuku.checkSelfPermission() != PackageManager.PERMISSION_GRANTED
-                ) {
-                    runOnUiThread {
-                        showToast("Shizuku отключён или разрешение отозвано. Копия не установлена.")
-                    }
-                    return@Thread
-                }
-
-                val destinationDir = getExternalFilesDir(null)
-                    ?: throw IllegalStateException("Внешнее хранилище приложения недоступно")
-                val apkFile = java.io.File(destinationDir, "AdReverse-copy.apk")
-                assets.open("adreverse-copy.apk").use { input ->
-                    apkFile.outputStream().use { output -> input.copyTo(output) }
-                }
-                if (!apkFile.setReadable(true, false)) {
-                    throw IllegalStateException("Не удалось открыть APK для системного установщика")
-                }
-
-                val process = Shizuku.newProcess(
-                    arrayOf("pm", "install", "-r", apkFile.absolutePath),
-                    null,
-                    null
-                )
-                val output = process.inputStream.bufferedReader().use { it.readText() }
-                val error = process.errorStream.bufferedReader().use { it.readText() }
-                val exitCode = process.waitFor()
-                Log.i(TAG, "AdReverse Copy install exit=$exitCode output=$output error=$error")
-
-                runOnUiThread {
-                    if (exitCode == 0 && isPackageInstalled(COPY_PACKAGE_NAME)) {
-                        showToast("AdReverse Copy успешно установлена")
-                    } else {
-                        showToast("Не удалось установить AdReverse Copy: ${(error.ifBlank { output }).take(180)}")
-                    }
-                }
-            } catch (e: Exception) {
-                Log.e(TAG, "Ошибка установки AdReverse Copy", e)
-                runOnUiThread {
-                    showToast("Ошибка установки AdReverse Copy: ${e.message ?: "неизвестная ошибка"}")
-                }
-            }
-        }.start()
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -226,7 +122,7 @@ class MainActivity : ComponentActivity() {
             Log.i(
                 TAG,
                 "initializeAppLovin requested: instance=${System.identityHashCode(this)} " +
-                    "package=$packageName taskId=$taskId"
+                    "package=$packageName uid=${android.os.Process.myUid()} taskId=$taskId"
             )
             val sdkKey = BuildConfig.APPLOVIN_SDK_KEY
 
@@ -278,7 +174,7 @@ class MainActivity : ComponentActivity() {
         Log.i(
             TAG,
             "Creating MAX controller: instance=${System.identityHashCode(this)} " +
-                "package=$packageName taskId=$taskId"
+                "package=$packageName uid=${android.os.Process.myUid()} taskId=$taskId"
         )
 
         val adUnitId = BuildConfig.APPLOVIN_REWARDED_AD_UNIT_ID

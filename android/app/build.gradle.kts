@@ -30,6 +30,7 @@ android {
     defaultConfig {
         minSdk = 24
         targetSdk = 35
+        applicationId = "com.pavloffmedev.dcn"
         versionCode = androidVersionCode
         versionName = androidVersionName
         manifestPlaceholders["applovinSdkKey"] = applovinSdkKey
@@ -38,23 +39,6 @@ android {
         buildConfigField("String", "BUILD_BRANCH", "\"$buildBranch\"")
         buildConfigField("String", "BUILD_COMMIT", "\"$buildCommit\"")
         buildConfigField("String", "BUILD_TIME", "\"$buildTime\"")
-    }
-
-    // The main APK embeds the separately installable copy APK as an asset.
-    // CI builds the copy flavor first and places it in this generated directory.
-    sourceSets.getByName("main").assets.srcDir(layout.buildDirectory.dir("generated/embeddedCopyAssets"))
-
-    flavorDimensions += "distribution"
-    productFlavors {
-        // Do not name this flavor "main": Android already has a source set named "main".
-        create("primary") {
-            dimension = "distribution"
-            applicationId = "com.pavloffmedev.dcn"
-        }
-        create("copy") {
-            dimension = "distribution"
-            applicationId = "com.pavloffmedev.dcn.copy"
-        }
     }
 
     signingConfigs {

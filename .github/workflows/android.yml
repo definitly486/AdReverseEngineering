@@ -1,4 +1,4 @@
-name: Android Dual APK Release
+name: Android Dual-Profile Release
 
 on:
   push:
@@ -10,13 +10,13 @@ permissions:
   contents: write
 
 concurrency:
-  group: android-dual-release-${{ github.ref }}
+  group: android-dual-profile-release-${{ github.ref }}
   cancel-in-progress: false
 
 jobs:
   release:
     if: github.ref == 'refs/heads/feature/dual-install-auto-release'
-    name: Build and publish both APKs
+    name: Build and publish one APK for both Android profiles
     runs-on: ubuntu-latest
     timeout-minutes: 45
 
@@ -60,7 +60,7 @@ jobs:
           echo "BUILD_TIME=$(date -u +%Y-%m-%dT%H:%M:%SZ)" >> "$GITHUB_ENV"
           echo "COMMIT_SHORT=${GITHUB_SHA::7}" >> "$GITHUB_ENV"
 
-      - name: Build signed copy APK first
+      - name: Build signed APK
         working-directory: android
         env:
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
@@ -72,39 +72,16 @@ jobs:
           ANDROID_VERSION_CODE: ${{ github.run_number }}
           BUILD_BRANCH: ${{ github.ref_name }}
           BUILD_COMMIT: ${{ github.sha }}
-        run: gradle --no-daemon --stacktrace assembleCopyRelease
+        run: gradle --no-daemon --stacktrace assembleRelease
 
-      - name: Embed copy APK into main APK assets
-        run: |
-          set -euo pipefail
-          mkdir -p android/app/build/generated/embeddedCopyAssets
-          cp android/app/build/outputs/apk/copy/release/app-copy-release.apk android/app/build/generated/embeddedCopyAssets/adreverse-copy.apk
-          test -s android/app/build/generated/embeddedCopyAssets/adreverse-copy.apk
-
-      - name: Build signed main APK with embedded copy
-        working-directory: android
-        env:
-          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
-          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
-          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
-          APPLOVIN_SDK_KEY: ${{ secrets.APPLOVIN_SDK_KEY }}
-          APPLOVIN_REWARDED_AD_UNIT_ID: ${{ secrets.APPLOVIN_REWARDED_AD_UNIT_ID }}
-          ANDROID_VERSION_NAME: 1.0.${{ github.run_number }}
-          ANDROID_VERSION_CODE: ${{ github.run_number }}
-          BUILD_BRANCH: ${{ github.ref_name }}
-          BUILD_COMMIT: ${{ github.sha }}
-        run: gradle --no-daemon --stacktrace assemblePrimaryRelease
-
-      - name: Rename APKs with commit hash
+      - name: Rename APK with commit hash
         run: |
           set -euo pipefail
           mkdir -p release-apks
-          cp android/app/build/outputs/apk/primary/release/app-primary-release.apk "release-apks/AdReverse-main-${COMMIT_SHORT}.apk"
-          cp android/app/build/outputs/apk/copy/release/app-copy-release.apk "release-apks/AdReverse-copy-${COMMIT_SHORT}.apk"
-          test -s "release-apks/AdReverse-main-${COMMIT_SHORT}.apk"
-          test -s "release-apks/AdReverse-copy-${COMMIT_SHORT}.apk"
+          cp android/app/build/outputs/apk/release/app-release.apk "release-apks/AdReverse-${COMMIT_SHORT}.apk"
+          test -s "release-apks/AdReverse-${COMMIT_SHORT}.apk"
 
-      - name: Upload both APKs as workflow artifact
+      - name: Upload APK as workflow artifact
         uses: actions/upload-artifact@v4
         with:
           name: AdReverse-${{ github.sha }}
@@ -122,9 +99,9 @@ jobs:
 
             Коммит сборки: ${{ github.sha }}
 
-            В релизе два установочных файла:
-            - `AdReverse-main-<commit>.apk` — основное приложение.
-            - `AdReverse-copy-<commit>.apk` — устанавливаемая рядом копия с отдельными данными.
+            В релизе один APK `AdReverse-<commit>.apk`.
+            Установите этот же APK в основной профиль Android и в рабочий профиль.
+            Оба экземпляра имеют package name `com.pavloffmedev.dcn` и используют одну конфигурацию AppLovin MAX.
           target_commitish: ${{ github.ref_name }}
           files: release-apks/*.apk
           fail_on_unmatched_files: true

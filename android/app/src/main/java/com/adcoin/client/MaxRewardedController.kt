@@ -84,7 +84,7 @@ class MaxRewardedController(
     init {
         Log.i(
             "AdCoin.MaxRewarded",
-            "Controller created: package=${activity.packageName}, " +
+            "Controller created: package=${activity.packageName}, uid=${android.os.Process.myUid()}, " +
                 "activity=${activity.javaClass.name}@${System.identityHashCode(activity)}, adUnitId=$adUnitId"
         )
         rewardedAd.setListener(this)
@@ -113,7 +113,7 @@ class MaxRewardedController(
         Log.i(
             "AdCoin.MaxRewarded",
             "loadAd() requested: reason=$reason package=${activity.packageName} " +
-                "adUnitId=$adUnitId"
+                "uid=${android.os.Process.myUid()} adUnitId=$adUnitId"
         )
         try {
             rewardedAd.loadAd()
