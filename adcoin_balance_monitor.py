@@ -27,24 +27,29 @@ INTERVAL = 60
 PERIOD_10MIN = 10
 PERIOD_1HOUR = 60
 
+lock_handle = None
+
 
 # ==========================================
 # SINGLE INSTANCE PROTECTION
 # ==========================================
 
-lock_handle = open(LOCK_FILE, "w")
+def acquire_instance_lock():
+    global lock_handle
 
-try:
-    fcntl.flock(
-        lock_handle.fileno(),
-        fcntl.LOCK_EX | fcntl.LOCK_NB
-    )
-except BlockingIOError:
-    print(
-        "AdCoin monitor is already running. Exiting.",
-        file=sys.stderr
-    )
-    sys.exit(1)
+    lock_handle = open(LOCK_FILE, "w")
+
+    try:
+        fcntl.flock(
+            lock_handle.fileno(),
+            fcntl.LOCK_EX | fcntl.LOCK_NB
+        )
+    except BlockingIOError:
+        print(
+            "AdCoin monitor is already running. Exiting.",
+            file=sys.stderr
+        )
+        sys.exit(1)
 
 
 # ==========================================
@@ -86,7 +91,6 @@ def start_background():
         print(f"AdCoin monitor is already running (PID {existing_pid}).")
         return 0
 
-    # Remove a stale PID file before starting a new process.
     PID_FILE.unlink(missing_ok=True)
 
     process = subprocess.Popen(
@@ -99,7 +103,7 @@ def start_background():
         close_fds=True
     )
 
-    # The child creates the PID file after acquiring the instance lock.
+    # The child creates the PID file only after acquiring the lock.
     for _ in range(30):
         time.sleep(0.1)
 
@@ -229,6 +233,10 @@ def get_balance():
 # MAIN MONITOR
 # ==========================================
 
+def handle_shutdown_signal(signum, frame):
+    raise KeyboardInterrupt
+
+
 def main():
 
     global previous_balance
@@ -237,14 +245,15 @@ def main():
     global checks_10min
     global checks_1hour
 
+    acquire_instance_lock()
+
     PID_FILE.write_text(
         str(os.getpid()) + "\n",
         encoding="utf-8"
     )
 
-    # Convert SIGTERM into a normal shutdown handled by the existing
-    # KeyboardInterrupt path.
-    signal.signal(signal.SIGTERM, lambda signum, frame: (_ for _ in ()).throw(KeyboardInterrupt()))
+    signal.signal(signal.SIGTERM, handle_shutdown_signal)
+    signal.signal(signal.SIGHUP, handle_shutdown_signal)
 
     log("==========================================")
     log("AdCoin balance monitor started")
@@ -261,7 +270,6 @@ def main():
 
             balance = get_balance()
 
-            # First successful check
             if previous_balance is None:
 
                 previous_balance = balance
@@ -272,19 +280,15 @@ def main():
 
             else:
 
-                # Earnings since previous check
                 earned = balance - previous_balance
-
                 previous_balance = balance
 
-                # Accumulate earnings
                 earnings_10min += earned
                 earnings_1hour += earned
 
                 checks_10min += 1
                 checks_1hour += 1
 
-                # Current statistics
                 log(
                     f"Balance: {balance} | "
                     f"Last minute: {earned:+} | "
@@ -294,7 +298,6 @@ def main():
                     f"({checks_1hour}/60)"
                 )
 
-                # Every 10 successful intervals
                 if checks_10min >= PERIOD_10MIN:
 
                     log("------------------------------------------")
@@ -307,7 +310,6 @@ def main():
                     earnings_10min = Decimal("0")
                     checks_10min = 0
 
-                # Every 60 successful intervals
                 if checks_1hour >= PERIOD_1HOUR:
 
                     log("==========================================")
@@ -324,24 +326,19 @@ def main():
             log("ERROR: Balance request timed out")
 
         except KeyboardInterrupt:
-            log("Monitor stopped by user")
+            log("Monitor shutdown requested")
             break
 
         except Exception as error:
             log(f"ERROR: {error}")
 
-        # Keep approximately 60-second intervals
         elapsed = time.monotonic() - started
-
-        sleep_time = max(
-            0,
-            INTERVAL - elapsed
-        )
+        sleep_time = max(0, INTERVAL - elapsed)
 
         try:
             time.sleep(sleep_time)
         except KeyboardInterrupt:
-            log("Monitor stopped by signal")
+            log("Monitor shutdown requested")
             break
 
 
@@ -366,7 +363,7 @@ if __name__ == "__main__":
     if command == "status":
         sys.exit(show_status())
 
-    if command not in ("foreground",):
+    if command != "foreground":
         print("Usage: adcoin_balance_monitor.py [start|stop|status|foreground]")
         sys.exit(2)
 
