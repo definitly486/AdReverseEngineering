@@ -62,28 +62,23 @@ class AdCloseAccessibilityService : AccessibilityService() {
             }
             val systemCloseClicked = clickSystemWindowCloseButton(expectedPackage)
             if (systemCloseClicked) {
+                Log.i(TAG, "SYSTEM_WINDOW_CLOSE_ACCEPTED package=$expectedPackage; verifying task")
+            } else {
+                Log.w(TAG, "SYSTEM_WINDOW_CLOSE_NOT_FOUND package=$expectedPackage; using task fallback")
+            }
+            // Gesture dispatch acceptance is not proof that the window actually closed.
+            Thread({
+                if (systemCloseClicked) Thread.sleep(700L)
+                val closed = if (prefs.getBoolean(AdAutoCloser.KEY_ACTIVE, false)) closeMaxFreeformTask(expectedPackage) else false
                 val now = SystemClock.elapsedRealtime()
                 prefs.edit()
                     .putLong(AdAutoCloser.KEY_LAST_CLICK, now)
                     .putBoolean(MaxBlackContentDetector.KEY_DETECTED, true)
                     .putLong(MaxBlackContentDetector.KEY_DETECTED_AT, now)
-                    .putString(AdAutoCloser.KEY_LAST_RESULT, "type=BLACK_MAX_CONTENT package=$expectedPackage systemWindowClose=true")
+                    .putString(AdAutoCloser.KEY_LAST_RESULT, "type=BLACK_MAX_CONTENT package=$expectedPackage systemCloseAccepted=$systemCloseClicked taskFallback=$closed")
                     .apply()
-                Log.w(TAG, "MAX black content dismissed with system window close button package=$expectedPackage")
-            } else {
-                Log.w(TAG, "SYSTEM_WINDOW_CLOSE_NOT_FOUND package=$expectedPackage; trying task-removal fallback")
-                Thread({
-                    val closed = if (prefs.getBoolean(AdAutoCloser.KEY_ACTIVE, false)) closeMaxFreeformTask(expectedPackage) else false
-                    val now = SystemClock.elapsedRealtime()
-                    prefs.edit()
-                        .putLong(AdAutoCloser.KEY_LAST_CLICK, now)
-                        .putBoolean(MaxBlackContentDetector.KEY_DETECTED, true)
-                        .putLong(MaxBlackContentDetector.KEY_DETECTED_AT, now)
-                        .putString(AdAutoCloser.KEY_LAST_RESULT, "type=BLACK_MAX_CONTENT package=$expectedPackage taskClosed=$closed")
-                        .apply()
-                    Log.w(TAG, "MAX black content task-removal fallback package=$expectedPackage success=$closed")
-                }, "max-task-close-fallback").start()
-            }
+                Log.w(TAG, "MAX black content close verification package=$expectedPackage systemCloseAccepted=$systemCloseClicked taskFallback=$closed")
+            }, "max-task-close-fallback").start()
         }
     } }
     private val mainHandler = Handler(Looper.getMainLooper())
@@ -258,13 +253,14 @@ class AdCloseAccessibilityService : AccessibilityService() {
             return false
         }
 
-        // Merge stderr into stdout so shell, dumpsys and am errors are visible in logcat.
-        // Match the ActivityRecord line while retaining the task ID from its Task{... #ID} or TaskRecord{... #ID} header.
+        // Only remove the MAX task belonging to this Android user/profile.
+        val targetUserId = android.os.Process.myUid() / 100000
         val command = """
             exec 2>&1
             echo MAX_CLOSE_DIAG_BEGIN
             id
             EXPECTED_PACKAGE='${expectedPackage}'
+            TARGET_USER_ID='${targetUserId}'
             DUMP_OUTPUT=${'$'}(dumpsys activity activities 2>&1)
             DUMP_STATUS=${'$'}?
             if [ "${'$'}{DUMP_STATUS}" -ne 0 ]; then
@@ -272,53 +268,44 @@ class AdCloseAccessibilityService : AccessibilityService() {
                 echo "${'$'}{DUMP_OUTPUT}"
                 exit 20
             fi
-            TASK_ID=${'$'}(printf '%s\n' "${'$'}{DUMP_OUTPUT}" | awk -v pkg="${'$'}{EXPECTED_PACKAGE}" '
+            TASK_ID=${'$'}(printf '%s\\n' "${'$'}{DUMP_OUTPUT}" | awk -v pkg="${'$'}{EXPECTED_PACKAGE}" -v user="${'$'}{TARGET_USER_ID}" '
                 /Task(Record)?[{]/ {
                     taskId = ""
-                    if (match(${'$'}0, /#[0-9]+/)) {
-                        taskId = substr(${'$'}0, RSTART + 1, RLENGTH - 1)
-                    }
+                    taskUser = ""
+                    if (match($(0), /#[0-9]+/)) taskId = substr($(0), RSTART + 1, RLENGTH - 1)
+                    if (match($(0), /U=[0-9]+/)) taskUser = substr($(0), RSTART + 2, RLENGTH - 2)
                 }
-                taskId != "" && index(${'$'}0, pkg) && /AppLovinFullscreen(Activity|ImmersiveActivity)/ {
-                    print taskId
-                    exit
-                }
+                taskId != "" && taskUser == user && index($(0), pkg) && /AppLovinFullscreen(Activity|ImmersiveActivity)/ { print taskId; exit }
             ')
             if [ -z "${'$'}{TASK_ID}" ]; then
-                echo "MAX_TASK_NOT_FOUND package=${'$'}{EXPECTED_PACKAGE}"
-                printf '%s\n' "${'$'}{DUMP_OUTPUT}" | grep -E -C 3 "Task\\{| ${'$'}{EXPECTED_PACKAGE}|AppLovinFullscreen" | head -n 100
+                echo "MAX_TASK_NOT_FOUND package=${'$'}{EXPECTED_PACKAGE} user=${'$'}{TARGET_USER_ID}"
+                printf '%s\\n' "${'$'}{DUMP_OUTPUT}" | grep -E -C 3 "Task\\{| ${'$'}{EXPECTED_PACKAGE}|AppLovinFullscreen" | head -n 100
                 exit 3
             fi
-            echo "MAX_TASK_MATCHED taskId=${'$'}{TASK_ID} package=${'$'}{EXPECTED_PACKAGE}"
-            # Remove only the task whose ActivityRecord matched this package and MAX fullscreen Activity.
+            echo "MAX_TASK_MATCHED taskId=${'$'}{TASK_ID} package=${'$'}{EXPECTED_PACKAGE} user=${'$'}{TARGET_USER_ID}"
             am stack remove "${'$'}{TASK_ID}"
             AM_STATUS=${'$'}?
             echo "MAX_TASK_REMOVE_EXIT=${'$'}{AM_STATUS} taskId=${'$'}{TASK_ID}"
-            if [ "${'$'}{AM_STATUS}" -ne 0 ]; then
-                exit "${'$'}{AM_STATUS}"
-            fi
+            if [ "${'$'}{AM_STATUS}" -ne 0 ]; then exit "${'$'}{AM_STATUS}"; fi
             sleep 0.5
             VERIFY_OUTPUT=${'$'}(dumpsys activity activities 2>&1)
             VERIFY_STATUS=${'$'}?
-            if [ "${'$'}{VERIFY_STATUS}" -ne 0 ]; then
-                echo "MAX_VERIFY_FAILED exit=${'$'}{VERIFY_STATUS}"
-                exit 5
-            fi
-            STILL_PRESENT=${'$'}(printf '%s\\n' "${'$'}{VERIFY_OUTPUT}" | awk -v id="${'$'}{TASK_ID}" -v pkg="${'$'}{EXPECTED_PACKAGE}" '
+            if [ "${'$'}{VERIFY_STATUS}" -ne 0 ]; then echo "MAX_VERIFY_FAILED exit=${'$'}{VERIFY_STATUS}"; exit 5; fi
+            STILL_PRESENT=${'$'}(printf '%s\\n' "${'$'}{VERIFY_OUTPUT}" | awk -v id="${'$'}{TASK_ID}" -v pkg="${'$'}{EXPECTED_PACKAGE}" -v user="${'$'}{TARGET_USER_ID}" '
                 /Task(Record)?[{]/ {
                     taskId = ""
-                    if (match($0, /#[0-9]+/)) {
-                        taskId = substr($0, RSTART + 1, RLENGTH - 1)
-                    }
+                    taskUser = ""
+                    if (match($(0), /#[0-9]+/)) taskId = substr($(0), RSTART + 1, RLENGTH - 1)
+                    if (match($(0), /U=[0-9]+/)) taskUser = substr($(0), RSTART + 2, RLENGTH - 2)
                 }
-                taskId == id && index($0, pkg) && /AppLovinFullscreen(Activity|ImmersiveActivity)/ { found = 1 }
+                taskId == id && taskUser == user && index($(0), pkg) && /AppLovinFullscreen(Activity|ImmersiveActivity)/ { found = 1 }
                 END { if (found) print "yes" }
             ')
             if [ "${'$'}{STILL_PRESENT}" = "yes" ]; then
-                echo "MAX_TASK_STILL_PRESENT taskId=${'$'}{TASK_ID} package=${'$'}{EXPECTED_PACKAGE}"
+                echo "MAX_TASK_STILL_PRESENT taskId=${'$'}{TASK_ID} package=${'$'}{EXPECTED_PACKAGE} user=${'$'}{TARGET_USER_ID}"
                 exit 4
             fi
-            echo "MAX_TASK_GONE taskId=${'$'}{TASK_ID} package=${'$'}{EXPECTED_PACKAGE}"
+            echo "MAX_TASK_GONE taskId=${'$'}{TASK_ID} package=${'$'}{EXPECTED_PACKAGE} user=${'$'}{TARGET_USER_ID}"
             exit 0
         """.trimIndent()
         return runCatching {
