@@ -50,10 +50,8 @@ class AdCloseAccessibilityService : AccessibilityService() {
             return@MaxBlackContentDetector
         }
 
-        // Do not apply CLICK_COOLDOWN_MS here. A normal X click may have just
-        // updated KEY_LAST_CLICK, but black-content task removal is independent
-        // and must still run. The old guard discarded this callback and the
-        // detector's reported latch prevented another attempt.
+        // Do not apply CLICK_COOLDOWN_MS here. A normal ad-X click may have just
+        // updated KEY_LAST_CLICK, but the system-caption close action is separate.
         Log.i(TAG, "MAX_CLOSE_REQUEST package=$expectedPackage")
         mainHandler.post {
             if (!prefs.getBoolean(AdAutoCloser.KEY_ACTIVE, false)) {
@@ -176,9 +174,7 @@ class AdCloseAccessibilityService : AccessibilityService() {
         return runCatching {
             windows.any { window ->
                 val root = window.root
-                root != null &&
-                    root.packageName?.toString() == expectedPackage &&
-                    window.isActive
+                root != null && root.packageName?.toString() == expectedPackage
             } || rootInActiveWindow?.packageName?.toString() == expectedPackage
         }.onFailure {
             Log.w(TAG, "SYSTEM_WINDOW_CLOSE_VERIFY_FAILED package=$expectedPackage", it)
