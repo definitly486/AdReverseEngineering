@@ -602,6 +602,7 @@ class MainActivity : ComponentActivity() {
                 runOnUiThread {
                     showToast("Ошибка Shizuku: " + errorMessage)
                 }
+            }
         }.start()
     }
     private fun showToast(message: String) {
