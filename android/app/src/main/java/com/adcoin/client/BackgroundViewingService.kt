@@ -162,29 +162,37 @@ class BackgroundViewingService : Service() {
         Log.i(TAG, "background session service stopped")
     }
 
-    /** Keep CPU awake during an active viewing session; do not alter display brightness. */
+    /**
+     * Keep the display on for the entire user-started session. A PARTIAL_WAKE_LOCK
+     * only keeps the CPU awake and still allows Android to turn the screen off.
+     * SCREEN_BRIGHT_WAKE_LOCK also wakes the display if it was already asleep.
+     */
+    @Suppress("DEPRECATION")
     private fun acquireSessionWakeLock() {
         releaseModeWakeLock()
         val powerManager = getSystemService(PowerManager::class.java)
-        val cpuWakeLock = powerManager.newWakeLock(
-            PowerManager.PARTIAL_WAKE_LOCK,
-            "${packageName}:FreeformSession"
+        val screenWakeLock = powerManager.newWakeLock(
+            PowerManager.SCREEN_BRIGHT_WAKE_LOCK or
+                PowerManager.ACQUIRE_CAUSES_WAKEUP or
+                PowerManager.ON_AFTER_RELEASE,
+            "${packageName}:AdReverseKeepScreenOn"
         )
         try {
-            cpuWakeLock.setReferenceCounted(false)
-            cpuWakeLock.acquire()
-            modeWakeLock = cpuWakeLock
-            Log.i(TAG, "CPU wake lock acquired; display brightness is unchanged")
+            screenWakeLock.setReferenceCounted(false)
+            screenWakeLock.acquire()
+            modeWakeLock = screenWakeLock
+            Log.i(TAG, "Screen wake lock acquired; display will remain on during the active session")
         } catch (error: Exception) {
-            Log.e(TAG, "Could not acquire CPU wake lock", error)
-            runCatching { if (cpuWakeLock.isHeld) cpuWakeLock.release() }
+            Log.e(TAG, "Could not acquire screen wake lock", error)
+            runCatching { if (screenWakeLock.isHeld) screenWakeLock.release() }
         }
     }
 
+    @Suppress("DEPRECATION")
     private fun releaseModeWakeLock() {
         modeWakeLock?.let { wakeLock ->
             runCatching { if (wakeLock.isHeld) wakeLock.release() }
-                .onFailure { Log.w(TAG, "Could not release CPU wake lock", it) }
+                .onFailure { Log.w(TAG, "Could not release screen wake lock", it) }
         }
         modeWakeLock = null
     }
