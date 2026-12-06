@@ -93,13 +93,13 @@ jobs:
           ANDROID_VERSION_CODE: ${{ github.run_number }}
           BUILD_BRANCH: ${{ github.ref_name }}
           BUILD_COMMIT: ${{ github.sha }}
-        run: gradle --no-daemon --stacktrace assembleMainRelease
+        run: gradle --no-daemon --stacktrace assemblePrimaryRelease
 
       - name: Rename APKs with commit hash
         run: |
           set -euo pipefail
           mkdir -p release-apks
-          cp android/app/build/outputs/apk/main/release/app-main-release.apk "release-apks/AdReverse-main-${COMMIT_SHORT}.apk"
+          cp android/app/build/outputs/apk/primary/release/app-primary-release.apk "release-apks/AdReverse-main-${COMMIT_SHORT}.apk"
           cp android/app/build/outputs/apk/copy/release/app-copy-release.apk "release-apks/AdReverse-copy-${COMMIT_SHORT}.apk"
           test -s "release-apks/AdReverse-main-${COMMIT_SHORT}.apk"
           test -s "release-apks/AdReverse-copy-${COMMIT_SHORT}.apk"
