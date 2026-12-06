@@ -420,11 +420,11 @@ class MainActivity : ComponentActivity() {
                     TASK_ID=${'$'}(dumpsys activity activities | awk '
                         /Task(Record)?[{]/ {
                             taskId = ""
-                            if (match(${'$'}0, /#[0-9]+/)) {
-                                taskId = substr(${'$'}0, RSTART + 1, RLENGTH - 1)
+                            if (match($(0), /#[0-9]+/)) {
+                                taskId = substr($(0), RSTART + 1, RLENGTH - 1)
                             }
-                            if (match(${'$'}0, /U=[0-9]+/)) {
-                                taskUser = substr(${'$'}0, RSTART + 2, RLENGTH - 2)
+                            if (match($(0), /U=[0-9]+/)) {
+                                taskUser = substr($(0), RSTART + 2, RLENGTH - 2)
                             }
                             exit
                         }
