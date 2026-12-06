@@ -80,6 +80,11 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        Log.i(
+            TAG,
+            "MainActivity onCreate: instance=${System.identityHashCode(this)} taskId=$taskId " +
+                "package=$packageName savedState=${savedInstanceState != null}"
+        )
         Shizuku.addRequestPermissionResultListener(shizukuPermissionListener)
 
         // Resolve the Activity-scoped ViewModel before MAX initialization so
@@ -206,8 +211,23 @@ class MainActivity : ComponentActivity() {
         }.start()
     }
 
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        Log.i(
+            TAG,
+            "MainActivity onNewIntent: instance=${System.identityHashCode(this)} " +
+                "taskId=$taskId freeformRelaunch=${intent.getBooleanExtra(EXTRA_FREEFORM_RELAUNCH, false)}"
+        )
+    }
+
     private fun initializeAppLovin() {
         try {
+            Log.i(
+                TAG,
+                "initializeAppLovin requested: instance=${System.identityHashCode(this)} " +
+                    "package=$packageName taskId=$taskId"
+            )
             val sdkKey = BuildConfig.APPLOVIN_SDK_KEY
 
             if (sdkKey.isBlank()) {
@@ -246,9 +266,20 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun createRewardedController() {
-        if (isFinishing || isDestroyed) return
+        if (isFinishing || isDestroyed) {
+            Log.w(TAG, "Skipping MAX controller creation: Activity is finishing/destroyed")
+            return
+        }
 
-        if (controllerState.value != null) return
+        if (controllerState.value != null) {
+            Log.i(TAG, "Skipping MAX controller creation: controller already exists in this Activity")
+            return
+        }
+        Log.i(
+            TAG,
+            "Creating MAX controller: instance=${System.identityHashCode(this)} " +
+                "package=$packageName taskId=$taskId"
+        )
 
         val adUnitId = BuildConfig.APPLOVIN_REWARDED_AD_UNIT_ID
 
