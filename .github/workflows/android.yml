@@ -60,7 +60,7 @@ jobs:
           echo "BUILD_TIME=$(date -u +%Y-%m-%dT%H:%M:%SZ)" >> "$GITHUB_ENV"
           echo "COMMIT_SHORT=${GITHUB_SHA::7}" >> "$GITHUB_ENV"
 
-      - name: Build both signed Release APKs
+      - name: Build signed copy APK first
         working-directory: android
         env:
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
@@ -72,7 +72,28 @@ jobs:
           ANDROID_VERSION_CODE: ${{ github.run_number }}
           BUILD_BRANCH: ${{ github.ref_name }}
           BUILD_COMMIT: ${{ github.sha }}
-        run: gradle --no-daemon --stacktrace assembleMainRelease assembleCopyRelease
+        run: gradle --no-daemon --stacktrace assembleCopyRelease
+
+      - name: Embed copy APK into main APK assets
+        run: |
+          set -euo pipefail
+          mkdir -p android/app/build/generated/embeddedCopyAssets
+          cp android/app/build/outputs/apk/copy/release/app-copy-release.apk android/app/build/generated/embeddedCopyAssets/adreverse-copy.apk
+          test -s android/app/build/generated/embeddedCopyAssets/adreverse-copy.apk
+
+      - name: Build signed main APK with embedded copy
+        working-directory: android
+        env:
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          APPLOVIN_SDK_KEY: ${{ secrets.APPLOVIN_SDK_KEY }}
+          APPLOVIN_REWARDED_AD_UNIT_ID: ${{ secrets.APPLOVIN_REWARDED_AD_UNIT_ID }}
+          ANDROID_VERSION_NAME: 1.0.${{ github.run_number }}
+          ANDROID_VERSION_CODE: ${{ github.run_number }}
+          BUILD_BRANCH: ${{ github.ref_name }}
+          BUILD_COMMIT: ${{ github.sha }}
+        run: gradle --no-daemon --stacktrace assembleMainRelease
 
       - name: Rename APKs with commit hash
         run: |
