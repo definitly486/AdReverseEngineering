@@ -60,25 +60,49 @@ class AdCloseAccessibilityService : AccessibilityService() {
                 Log.w(TAG, "MAX_CLOSE_ABORT reason=watch_inactive_before_system_close package=$expectedPackage")
                 return@post
             }
-            val systemCloseClicked = clickSystemWindowCloseButton(expectedPackage)
-            if (systemCloseClicked) {
-                Log.i(TAG, "SYSTEM_WINDOW_CLOSE_ACCEPTED package=$expectedPackage; verifying task")
-            } else {
-                Log.w(TAG, "SYSTEM_WINDOW_CLOSE_NOT_FOUND package=$expectedPackage; using task fallback")
-            }
-            // Gesture dispatch acceptance is not proof that the window actually closed.
-            Thread({
-                if (systemCloseClicked) Thread.sleep(700L)
-                val closed = if (prefs.getBoolean(AdAutoCloser.KEY_ACTIVE, false)) closeMaxFreeformTask(expectedPackage) else false
+            // Close the MAX freeform window only through Android's own caption
+            // close control. Never remove an Activity task/stack as a fallback.
+            var attempt = 0
+            var acceptedAny = false
+            val finishCloseAttempt = {
                 val now = SystemClock.elapsedRealtime()
                 prefs.edit()
                     .putLong(AdAutoCloser.KEY_LAST_CLICK, now)
                     .putBoolean(MaxBlackContentDetector.KEY_DETECTED, true)
                     .putLong(MaxBlackContentDetector.KEY_DETECTED_AT, now)
-                    .putString(AdAutoCloser.KEY_LAST_RESULT, "type=BLACK_MAX_CONTENT package=$expectedPackage systemCloseAccepted=$systemCloseClicked taskFallback=$closed")
+                    .putString(
+                        AdAutoCloser.KEY_LAST_RESULT,
+                        "type=BLACK_MAX_CONTENT package=$expectedPackage systemWindowCloseAccepted=$acceptedAny attempts=$attempt"
+                    )
                     .apply()
-                Log.w(TAG, "MAX black content close verification package=$expectedPackage systemCloseAccepted=$systemCloseClicked taskFallback=$closed")
-            }, "max-task-close-fallback").start()
+                Log.w(TAG, "MAX black content system-window close finished package=$expectedPackage accepted=$acceptedAny attempts=$attempt")
+            }
+            val retryClose = object : Runnable {
+                override fun run() {
+                    if (!prefs.getBoolean(AdAutoCloser.KEY_ACTIVE, false)) {
+                        Log.w(TAG, "SYSTEM_WINDOW_CLOSE_ABORT reason=watch_inactive package=$expectedPackage")
+                        finishCloseAttempt()
+                        return
+                    }
+                    val stillVisible = isMaxAccessibilityWindowVisible(expectedPackage)
+                    if (!stillVisible) {
+                        Log.i(TAG, "SYSTEM_WINDOW_CLOSE_VERIFIED package=$expectedPackage attempts=$attempt")
+                        finishCloseAttempt()
+                        return
+                    }
+                    if (attempt >= SYSTEM_WINDOW_CLOSE_MAX_ATTEMPTS) {
+                        Log.w(TAG, "SYSTEM_WINDOW_CLOSE_UNVERIFIED package=$expectedPackage accepted=$acceptedAny attempts=$attempt")
+                        finishCloseAttempt()
+                        return
+                    }
+                    attempt++
+                    val accepted = clickSystemWindowCloseButton(expectedPackage)
+                    acceptedAny = acceptedAny || accepted
+                    Log.i(TAG, "SYSTEM_WINDOW_CLOSE_ATTEMPT package=$expectedPackage attempt=$attempt accepted=$accepted stillVisible=$stillVisible")
+                    mainHandler.postDelayed(this, SYSTEM_WINDOW_CLOSE_RETRY_DELAY_MS)
+                }
+            }
+            retryClose.run()
         }
     } }
     private val mainHandler = Handler(Looper.getMainLooper())
@@ -146,6 +170,19 @@ class AdCloseAccessibilityService : AccessibilityService() {
 
     private fun endSharedScreenshot() {
         screenshotInFlight = false
+    }
+
+    private fun isMaxAccessibilityWindowVisible(expectedPackage: String): Boolean {
+        return runCatching {
+            windows.any { window ->
+                val root = window.root
+                root != null &&
+                    root.packageName?.toString() == expectedPackage &&
+                    window.isActive
+            } || rootInActiveWindow?.packageName?.toString() == expectedPackage
+        }.onFailure {
+            Log.w(TAG, "SYSTEM_WINDOW_CLOSE_VERIFY_FAILED package=$expectedPackage", it)
+        }.getOrDefault(true)
     }
 
     /**
@@ -234,96 +271,6 @@ class AdCloseAccessibilityService : AccessibilityService() {
         Log.d(TAG, "SYSTEM_WINDOW_CLOSE_NOT_FOUND package=$expectedPackage maxBounds=$maxBounds systemWindows=${candidates.size}")
         return false
     }
-    /**
-     * AccessibilityManager.appTasks only exposes tasks owned by this app,
-     * while MAX's fullscreen Activity is hosted in the target application.
-     * Use the already-authorized Shizuku shell and remove only the MAX task.
-     */
-    private fun closeMaxFreeformTask(expectedPackage: String): Boolean {
-        if (!expectedPackage.matches(Regex("[A-Za-z0-9_.]+"))) {
-            Log.w(TAG, "Refusing MAX task close: invalid package name")
-            return false
-        }
-        if (!Shizuku.pingBinder()) {
-            Log.w(TAG, "Cannot close MAX task: Shizuku binder unavailable")
-            return false
-        }
-        if (Shizuku.checkSelfPermission() != PackageManager.PERMISSION_GRANTED) {
-            Log.w(TAG, "Cannot close MAX task: Shizuku permission missing")
-            return false
-        }
-
-        // Only remove the MAX task belonging to this Android user/profile.
-        val targetUserId = android.os.Process.myUid() / 100000
-        val command = """
-            exec 2>&1
-            echo MAX_CLOSE_DIAG_BEGIN
-            id
-            EXPECTED_PACKAGE='${expectedPackage}'
-            TARGET_USER_ID='${targetUserId}'
-            DUMP_OUTPUT=${'$'}(dumpsys activity activities 2>&1)
-            DUMP_STATUS=${'$'}?
-            if [ "${'$'}{DUMP_STATUS}" -ne 0 ]; then
-                echo "DUMPSYS_FAILED exit=${'$'}{DUMP_STATUS}"
-                echo "${'$'}{DUMP_OUTPUT}"
-                exit 20
-            fi
-            TASK_ID=${'$'}(printf '%s\\n' "${'$'}{DUMP_OUTPUT}" | awk -v pkg="${'$'}{EXPECTED_PACKAGE}" -v user="${'$'}{TARGET_USER_ID}" '
-                /Task(Record)?[{]/ {
-                    taskId = ""
-                    taskUser = ""
-                    if (match($(0), /#[0-9]+/)) taskId = substr($(0), RSTART + 1, RLENGTH - 1)
-                    if (match($(0), /U=[0-9]+/)) taskUser = substr($(0), RSTART + 2, RLENGTH - 2)
-                }
-                taskId != "" && taskUser == user && index($(0), pkg) && /AppLovinFullscreen(Activity|ImmersiveActivity)/ { print taskId; exit }
-            ')
-            if [ -z "${'$'}{TASK_ID}" ]; then
-                echo "MAX_TASK_NOT_FOUND package=${'$'}{EXPECTED_PACKAGE} user=${'$'}{TARGET_USER_ID}"
-                printf '%s\\n' "${'$'}{DUMP_OUTPUT}" | grep -E -C 3 "Task\\{| ${'$'}{EXPECTED_PACKAGE}|AppLovinFullscreen" | head -n 100
-                exit 3
-            fi
-            echo "MAX_TASK_MATCHED taskId=${'$'}{TASK_ID} package=${'$'}{EXPECTED_PACKAGE} user=${'$'}{TARGET_USER_ID}"
-            am stack remove "${'$'}{TASK_ID}"
-            AM_STATUS=${'$'}?
-            echo "MAX_TASK_REMOVE_EXIT=${'$'}{AM_STATUS} taskId=${'$'}{TASK_ID}"
-            if [ "${'$'}{AM_STATUS}" -ne 0 ]; then exit "${'$'}{AM_STATUS}"; fi
-            sleep 0.5
-            VERIFY_OUTPUT=${'$'}(dumpsys activity activities 2>&1)
-            VERIFY_STATUS=${'$'}?
-            if [ "${'$'}{VERIFY_STATUS}" -ne 0 ]; then echo "MAX_VERIFY_FAILED exit=${'$'}{VERIFY_STATUS}"; exit 5; fi
-            STILL_PRESENT=${'$'}(printf '%s\\n' "${'$'}{VERIFY_OUTPUT}" | awk -v id="${'$'}{TASK_ID}" -v pkg="${'$'}{EXPECTED_PACKAGE}" -v user="${'$'}{TARGET_USER_ID}" '
-                /Task(Record)?[{]/ {
-                    taskId = ""
-                    taskUser = ""
-                    if (match($(0), /#[0-9]+/)) taskId = substr($(0), RSTART + 1, RLENGTH - 1)
-                    if (match($(0), /U=[0-9]+/)) taskUser = substr($(0), RSTART + 2, RLENGTH - 2)
-                }
-                taskId == id && taskUser == user && index($(0), pkg) && /AppLovinFullscreen(Activity|ImmersiveActivity)/ { found = 1 }
-                END { if (found) print "yes" }
-            ')
-            if [ "${'$'}{STILL_PRESENT}" = "yes" ]; then
-                echo "MAX_TASK_STILL_PRESENT taskId=${'$'}{TASK_ID} package=${'$'}{EXPECTED_PACKAGE} user=${'$'}{TARGET_USER_ID}"
-                exit 4
-            fi
-            echo "MAX_TASK_GONE taskId=${'$'}{TASK_ID} package=${'$'}{EXPECTED_PACKAGE} user=${'$'}{TARGET_USER_ID}"
-            exit 0
-        """.trimIndent()
-        return runCatching {
-            val process = Shizuku.newProcess(arrayOf("sh", "-c", command), null, null)
-            val output = process.inputStream.bufferedReader().use { it.readText() }.trim()
-            val exitCode = process.waitFor()
-            Log.i(TAG, "MAX task removal exit=$exitCode taskOutput=$output package=$expectedPackage")
-            if (exitCode == 0) {
-                true
-            } else {
-                Log.w(TAG, "MAX_TASK_REMOVE_FAILED exit=$exitCode package=$expectedPackage output=$output")
-                false
-            }
-        }.onFailure {
-            Log.e(TAG, "Failed to remove MAX Freeform task package=$expectedPackage", it)
-        }.getOrDefault(false)
-    }
-
     override fun onServiceConnected() {
         super.onServiceConnected()
         Log.i(TAG, "accessibility service connected")
@@ -1109,6 +1056,8 @@ class AdCloseAccessibilityService : AccessibilityService() {
         private const val BLACK_SCAN_INTERVAL_MS = 5_000L
         private const val BLACK_WATCHDOG_INTERVAL_MS = 5_000L
         private const val SCREENSHOT_MIN_INTERVAL_MS = 5_000L
+        private const val SYSTEM_WINDOW_CLOSE_MAX_ATTEMPTS = 3
+        private const val SYSTEM_WINDOW_CLOSE_RETRY_DELAY_MS = 900L
         private const val SYSTEM_CAPTION_SEARCH_HEIGHT_PX = 120
         private const val SYSTEM_CAPTION_RIGHT_AREA_PX = 180
         private const val CHOOSER_DISMISS_COOLDOWN_MS = 1200L
