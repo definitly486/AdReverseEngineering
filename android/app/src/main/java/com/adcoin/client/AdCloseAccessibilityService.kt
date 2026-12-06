@@ -441,12 +441,17 @@ class AdCloseAccessibilityService : AccessibilityService() {
         }
 
         for (root in roots) {
-            val result = findFirstTarget(root) ?: continue
+            val adWindowBounds = Rect().also(root::getBoundsInScreen)
+            if (adWindowBounds.isEmpty) {
+                Log.d(TAG, "AD_BUTTON_SCAN_SKIP reason=empty_ad_window_bounds")
+                continue
+            }
+            val result = findFirstTarget(root, adWindowBounds) ?: continue
             val (node, isGooglePlay) = result
             val rect = Rect().also(node::getBoundsInScreen)
             val label = describe(node)
 
-            val clicked = clickNodeOrParent(node)
+            val clicked = clickNodeOrParent(node, adWindowBounds)
             Log.i(
                 TAG,
                 "clicked first available: type=${if (isGooglePlay) "GOOGLE_PLAY" else "CLOSE"} " +
@@ -874,7 +879,11 @@ class AdCloseAccessibilityService : AccessibilityService() {
      * Возвращает первую найденную кнопку (без приоритета).
      * Pair(node, isGooglePlay)
      */
-    private fun findFirstTarget(root: AccessibilityNodeInfo): Pair<AccessibilityNodeInfo, Boolean>? {
+    private fun findFirstTarget(
+        root: AccessibilityNodeInfo,
+        adWindowBounds: Rect
+    ): Pair<AccessibilityNodeInfo, Boolean>? {
+        if (adWindowBounds.isEmpty) return null
         val queue = ArrayDeque<AccessibilityNodeInfo>()
         queue.add(root)
 
@@ -885,7 +894,13 @@ class AdCloseAccessibilityService : AccessibilityService() {
         while (queue.isNotEmpty()) {
             val node = queue.removeFirst()
 
-            if (node.isVisibleToUser && node.isEnabled) {
+            val nodeBounds = Rect().also(node::getBoundsInScreen)
+            val nodeCenterInsideAd = !nodeBounds.isEmpty &&
+                adWindowBounds.contains(nodeBounds.centerX(), nodeBounds.centerY())
+
+            // Some SDKs expose a decor/root hierarchy whose nodes extend beyond
+            // the actual ad surface. Never consider a candidate outside this ad window.
+            if (node.isVisibleToUser && node.isEnabled && nodeCenterInsideAd) {
                 val label = describe(node)
                 val clickable = node.isClickable || hasClickableParent(node)
 
@@ -1060,8 +1075,18 @@ class AdCloseAccessibilityService : AccessibilityService() {
         return false
     }
 
-    private fun clickNodeOrParent(node: AccessibilityNodeInfo): Boolean {
-        if (node.isClickable && node.isEnabled &&
+    private fun clickNodeOrParent(
+        node: AccessibilityNodeInfo,
+        allowedBounds: Rect? = null
+    ): Boolean {
+        fun isInsideAllowedWindow(candidate: AccessibilityNodeInfo): Boolean {
+            if (allowedBounds == null) return true
+            val bounds = Rect().also(candidate::getBoundsInScreen)
+            return !bounds.isEmpty &&
+                allowedBounds.contains(bounds.centerX(), bounds.centerY())
+        }
+
+        if (node.isClickable && node.isEnabled && isInsideAllowedWindow(node) &&
             node.performAction(AccessibilityNodeInfo.ACTION_CLICK)
         ) {
             return true
@@ -1070,7 +1095,7 @@ class AdCloseAccessibilityService : AccessibilityService() {
         var parent = node.parent
         repeat(5) {
             if (parent == null) return false
-            if (parent.isClickable && parent.isEnabled &&
+            if (parent.isClickable && parent.isEnabled && isInsideAllowedWindow(parent) &&
                 parent.performAction(AccessibilityNodeInfo.ACTION_CLICK)
             ) {
                 return true
