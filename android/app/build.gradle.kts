@@ -46,7 +46,8 @@ android {
 
     flavorDimensions += "distribution"
     productFlavors {
-        create("main") {
+        // Do not name this flavor "main": Android already has a source set named "main".
+        create("primary") {
             dimension = "distribution"
             applicationId = "com.pavloffmedev.dcn"
         }
