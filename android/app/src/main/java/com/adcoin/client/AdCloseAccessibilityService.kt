@@ -187,51 +187,102 @@ class AdCloseAccessibilityService : AccessibilityService() {
      * accessibility window and sits immediately above the MAX content bounds.
      */
     private fun clickSystemWindowCloseButton(expectedPackage: String): Boolean {
-        val maxRoot = runCatching {
-            windows.asSequence().mapNotNull { it.root }
-                .firstOrNull { it.packageName?.toString() == expectedPackage }
-        }.onFailure { Log.w(TAG, "SYSTEM_WINDOW_CLOSE_SCAN_FAILED reason=max_window_lookup package=$expectedPackage", it) }
-            .getOrNull() ?: return false
+        // Bind the search to the exact MAX accessibility window. System caption
+        // controls belonging to other app windows (including MainActivity) are excluded.
+        val maxWindow = runCatching {
+            windows.firstOrNull { window ->
+                window.root?.packageName?.toString() == expectedPackage
+            }
+        }.onFailure {
+            Log.w(TAG, "SYSTEM_WINDOW_CLOSE_SCAN_FAILED reason=max_window_lookup package=$expectedPackage", it)
+        }.getOrNull() ?: return false
+        val maxRoot = maxWindow.root ?: return false
         val maxBounds = Rect().also(maxRoot::getBoundsInScreen)
         if (maxBounds.isEmpty) return false
+        val maxLayer = maxWindow.layer
+        val density = resources.displayMetrics.density
+        val captionLeft = maxBounds.right - (72f * density).toInt()
+        val captionRight = maxBounds.right + (32f * density).toInt()
+        val captionTop = maxBounds.top - (24f * density).toInt()
+        val captionBottom = maxBounds.top + (72f * density).toInt()
         val candidates = runCatching {
-            windows.asSequence()
-                .mapNotNull { window ->
-                    val root = window.root ?: return@mapNotNull null
-                    if (root.packageName?.toString() == expectedPackage) null else root
-                }.toList()
-        }.onFailure { Log.w(TAG, "SYSTEM_WINDOW_CLOSE_SCAN_FAILED reason=window_enumeration package=$expectedPackage", it) }
-            .getOrDefault(emptyList())
+            windows.mapNotNull { window ->
+                if (window.id == maxWindow.id || window.layer <= maxLayer) return@mapNotNull null
+                val root = window.root ?: return@mapNotNull null
+                if (root.packageName?.toString() == expectedPackage) return@mapNotNull null
+                val windowBounds = Rect().also(window::getBoundsInScreen)
+                if (windowBounds.isEmpty ||
+                    windowBounds.right < captionLeft ||
+                    windowBounds.left > captionRight ||
+                    windowBounds.bottom < captionTop ||
+                    windowBounds.top > captionBottom
+                ) return@mapNotNull null
+                root
+            }
+        }.onFailure {
+            Log.w(TAG, "SYSTEM_WINDOW_CLOSE_SCAN_FAILED reason=window_enumeration package=$expectedPackage", it)
+        }.getOrDefault(emptyList())
+        Log.d(
+            TAG,
+            "SYSTEM_WINDOW_CLOSE_SCOPE package=$expectedPackage maxBounds=$maxBounds maxLayer=$maxLayer candidates=\${candidates.size} caption=[$captionLeft,$captionTop-$captionRight,$captionBottom]"
+        )
         for (root in candidates) {
             val queue = ArrayDeque<AccessibilityNodeInfo>()
             queue.add(root)
             while (queue.isNotEmpty()) {
                 val node = queue.removeFirst()
-                val label = listOfNotNull(node.text?.toString(), node.contentDescription?.toString(), node.viewIdResourceName)
-                    .joinToString(" ").lowercase()
-                val closeLabel = label.contains("close") || label.contains("закрыть") ||
-                    label.contains("close_window") || label.contains("closewindow") ||
+                val label = listOfNotNull(
+                    node.text?.toString(),
+                    node.contentDescription?.toString(),
+                    node.viewIdResourceName
+                ).joinToString(" ").lowercase()
+                val closeLabel = label.contains("close") ||
+                    label.contains("закрыть") ||
+                    label.contains("close_window") ||
+                    label.contains("closewindow") ||
                     label.trim() in setOf("x", "×", "✕", "✖")
                 val bounds = Rect().also(node::getBoundsInScreen)
-                val inCaptionArea = !bounds.isEmpty &&
-                    bounds.bottom <= maxBounds.top + SYSTEM_CAPTION_SEARCH_HEIGHT_PX &&
-                    bounds.centerX() >= maxBounds.right - SYSTEM_CAPTION_RIGHT_AREA_PX &&
-                    bounds.centerX() <= maxBounds.right + SYSTEM_CAPTION_RIGHT_AREA_PX
-                if (node.isVisibleToUser && node.isEnabled && closeLabel && inCaptionArea) {
+                val belongsToMaxCaption = !bounds.isEmpty &&
+                    bounds.centerX() in captionLeft..captionRight &&
+                    bounds.centerY() in captionTop..captionBottom
+                if (node.isVisibleToUser && node.isEnabled && closeLabel && belongsToMaxCaption) {
                     val clicked = clickNodeOrParent(node)
-                    Log.i(TAG, "SYSTEM_WINDOW_CLOSE_CANDIDATE label=$label bounds=$bounds maxBounds=$maxBounds clicked=$clicked")
+                    Log.i(
+                        TAG,
+                        "SYSTEM_WINDOW_CLOSE_CANDIDATE package=$expectedPackage label=$label bounds=$bounds maxBounds=$maxBounds maxLayer=$maxLayer clicked=$clicked"
+                    )
                     if (clicked) return true
                 }
-                for (i in 0 until node.childCount) node.getChild(i)?.let(queue::add)
+                for (i in 0 until node.childCount) {
+                    node.getChild(i)?.let(queue::add)
+                }
             }
         }
-        // The caption close control is not exposed as an accessibility node on
-        // some Android builds. In that case tap its standard position in the
-        // system caption bar: right side, just above the app content bounds.
-        val density = resources.displayMetrics.density
-        val tapX = maxBounds.right - 24f * density
-        val tapY = maxBounds.top - 16f * density
+
+        // If SystemUI does not expose a caption node, tap only the known MAX
+        // caption position. Never tap if another app window overlays this point.
+        val tapX = maxBounds.right - 55f * density
+        val tapY = maxBounds.top + 55f * density
         val display = resources.displayMetrics
+        val anotherAppAboveMax = runCatching {
+            windows.any { window ->
+                if (window.id == maxWindow.id || window.layer <= maxLayer) {
+                    false
+                } else {
+                    val root = window.root
+                    val pkg = root?.packageName?.toString()
+                    val bounds = Rect().also(window::getBoundsInScreen)
+                    pkg != null && pkg != "com.android.systemui" &&
+                        bounds.contains(tapX.toInt(), tapY.toInt())
+                }
+            }
+        }.onFailure {
+            Log.w(TAG, "SYSTEM_WINDOW_CLOSE_SCAN_FAILED reason=overlap_check package=$expectedPackage", it)
+        }.getOrDefault(true)
+        if (anotherAppAboveMax) {
+            Log.w(TAG, "SYSTEM_WINDOW_CLOSE_TAP_BLOCKED reason=another_app_above_max package=$expectedPackage x=\${tapX.toInt()} y=\${tapY.toInt()} maxLayer=$maxLayer")
+            return false
+        }
         if (tapX >= 0f && tapY >= 0f &&
             tapX < display.widthPixels && tapY < display.heightPixels
         ) {
@@ -249,24 +300,25 @@ class AdCloseAccessibilityService : AccessibilityService() {
                         .putLong(AdAutoCloser.KEY_LAST_CLICK, now)
                         .putString(
                             AdAutoCloser.KEY_LAST_RESULT,
-                            "type=BLACK_MAX_CONTENT systemWindowCloseTap=x:${tapX.toInt()},y:${tapY.toInt()} dispatched=true"
+                            "type=BLACK_MAX_CONTENT systemWindowCloseTap=x:\${tapX.toInt()},y=\${tapY.toInt()} dispatched=true"
                         )
                         .apply()
-                    Log.i(TAG, "SYSTEM_WINDOW_CLOSE_TAP_COMPLETED package=$expectedPackage x=${tapX.toInt()} y=${tapY.toInt()} maxBounds=$maxBounds")
+                    Log.i(TAG, "SYSTEM_WINDOW_CLOSE_TAP_COMPLETED package=$expectedPackage x=\${tapX.toInt()} y=\${tapY.toInt()} maxBounds=$maxBounds maxLayer=$maxLayer")
                 }
 
                 override fun onCancelled(gestureDescription: GestureDescription?) {
-                    Log.w(TAG, "SYSTEM_WINDOW_CLOSE_TAP_CANCELLED package=$expectedPackage x=${tapX.toInt()} y=${tapY.toInt()} maxBounds=$maxBounds")
+                    Log.w(TAG, "SYSTEM_WINDOW_CLOSE_TAP_CANCELLED package=$expectedPackage x=\${tapX.toInt()} y=\${tapY.toInt()} maxBounds=$maxBounds")
                 }
             }, mainHandler)
-            Log.i(TAG, "SYSTEM_WINDOW_CLOSE_TAP_DISPATCH package=$expectedPackage accepted=$accepted x=${tapX.toInt()} y=${tapY.toInt()} maxBounds=$maxBounds")
+            Log.i(TAG, "SYSTEM_WINDOW_CLOSE_TAP_DISPATCH package=$expectedPackage accepted=$accepted x=\${tapX.toInt()} y=\${tapY.toInt()} maxBounds=$maxBounds maxLayer=$maxLayer")
             if (accepted) return true
         } else {
-            Log.w(TAG, "SYSTEM_WINDOW_CLOSE_TAP_OUT_OF_BOUNDS package=$expectedPackage x=$tapX y=$tapY display=${display.widthPixels}x${display.heightPixels} maxBounds=$maxBounds")
+            Log.w(TAG, "SYSTEM_WINDOW_CLOSE_TAP_OUT_OF_BOUNDS package=$expectedPackage x=$tapX y=$tapY display=\${display.widthPixels}x\${display.heightPixels} maxBounds=$maxBounds")
         }
-        Log.d(TAG, "SYSTEM_WINDOW_CLOSE_NOT_FOUND package=$expectedPackage maxBounds=$maxBounds systemWindows=${candidates.size}")
+        Log.d(TAG, "SYSTEM_WINDOW_CLOSE_NOT_FOUND package=$expectedPackage maxBounds=$maxBounds maxLayer=$maxLayer scopedSystemWindows=\${candidates.size}")
         return false
     }
+
     override fun onServiceConnected() {
         super.onServiceConnected()
         Log.i(TAG, "accessibility service connected")
