@@ -27,6 +27,9 @@ internal class MaxBlackContentDetector(
     private val endScreenshot: () -> Unit,
     private val onBlackContent: (String) -> Unit
 ) {
+    // scan() completes on the screenshot handler, while reset() can be called
+    // from the main thread. Protect the confirmation state across both threads.
+    private val stateLock = Any()
     private var blackSince = 0L
     private var reported = false
 
@@ -168,31 +171,71 @@ internal class MaxBlackContentDetector(
         val ratio = blackPixels.toFloat() / total
         Log.d(TAG, "SCREENSHOT_OK source=black-content-android10 bitmap=${bitmap.width}x${bitmap.height} window=$bounds sampled=${columns}x${rows} blackRatio=${String.format(Locale.US, "%.3f", ratio)}")
         val now = SystemClock.elapsedRealtime()
+        var duration = 0L
+        var stateSince = 0L
+        var stateReported = false
+        var cleared = false
+        var shouldReport = false
+
+        synchronized(stateLock) {
+            if (ratio >= BLACK_RATIO_THRESHOLD) {
+                if (blackSince == 0L) blackSince = now
+                duration = now - blackSince
+                if (!reported && duration >= CONFIRMATION_MS) {
+                    reported = true
+                    shouldReport = true
+                }
+            } else {
+                cleared = blackSince != 0L || reported
+                blackSince = 0L
+                reported = false
+            }
+            stateSince = blackSince
+            stateReported = reported
+        }
+
+        Log.d(
+            TAG,
+            "BLACK_MAX_STATE package=$expectedPackage ratio=${String.format(Locale.US, "%.3f", ratio)} " +
+                "threshold=$BLACK_RATIO_THRESHOLD blackSince=$stateSince durationMs=$duration/$CONFIRMATION_MS " +
+                "reported=$stateReported cleared=$cleared window=$bounds"
+        )
+
+        val prefs = service.getSharedPreferences(AdAutoCloser.PREFS, 0)
         if (ratio >= BLACK_RATIO_THRESHOLD) {
-            if (blackSince == 0L) blackSince = now
-            val duration = now - blackSince
-            if (!reported && duration >= CONFIRMATION_MS) {
-                reported = true
-                service.getSharedPreferences(AdAutoCloser.PREFS, 0).edit().putBoolean(KEY_DETECTED, true).putFloat(KEY_RATIO, ratio).putLong(KEY_DETECTED_AT, now).apply()
+            if (shouldReport) {
+                prefs.edit().putBoolean(KEY_DETECTED, true).putFloat(KEY_RATIO, ratio).putLong(KEY_DETECTED_AT, now).apply()
                 Log.w(TAG, "BLACK_MAX_CONTENT package=$expectedPackage ratio=${String.format(Locale.US, "%.3f", ratio)} durationMs=$duration window=$bounds")
+                Log.w(TAG, "BLACK_MAX_CALLBACK package=$expectedPackage reported=$stateReported durationMs=$duration")
                 onBlackContent(expectedPackage)
-            } else if (!reported) Log.d(TAG, "BLACK_MAX_CANDIDATE ratio=$ratio durationMs=$duration/$CONFIRMATION_MS")
+            } else if (!stateReported) {
+                Log.d(TAG, "BLACK_MAX_CANDIDATE package=$expectedPackage ratio=$ratio durationMs=$duration/$CONFIRMATION_MS")
+            } else {
+                Log.d(TAG, "BLACK_MAX_ALREADY_REPORTED package=$expectedPackage durationMs=$duration")
+            }
         } else {
-            if (blackSince != 0L || reported) Log.i(TAG, "BLACK_MAX_CLEARED ratio=$ratio")
-            blackSince = 0L
-            reported = false
-            service.getSharedPreferences(AdAutoCloser.PREFS, 0).edit().putBoolean(KEY_DETECTED, false).putFloat(KEY_RATIO, ratio).apply()
+            if (cleared) Log.i(TAG, "BLACK_MAX_CLEARED package=$expectedPackage ratio=$ratio")
+            prefs.edit().putBoolean(KEY_DETECTED, false).putFloat(KEY_RATIO, ratio).apply()
         }
     }
 
     fun reset(reason: String) {
-        if (blackSince == 0L && !reported) return
-        blackSince = 0L
-        reported = false
+        var previousSince = 0L
+        var previousReported = false
+        synchronized(stateLock) {
+            previousSince = blackSince
+            previousReported = reported
+            blackSince = 0L
+            reported = false
+        }
+        Log.d(
+            TAG,
+            "BLACK_MAX_RESET reason=$reason previousBlackSince=$previousSince " +
+                "previousReported=$previousReported"
+        )
         service.getSharedPreferences(AdAutoCloser.PREFS, 0).edit()
             .putBoolean(KEY_DETECTED, false)
             .apply()
-        Log.d(TAG, "MAX black-content candidate reset: $reason")
     }
 
     companion object {
