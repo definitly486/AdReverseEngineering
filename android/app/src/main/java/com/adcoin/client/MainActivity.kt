@@ -700,7 +700,6 @@ private fun AdCoinApp(
     // show() атомарно блокирует повторные вызовы, пока MAX открывает/показывает рекламу.
     LaunchedEffect(
         controller,
-        isActivityResumed,
         state.hasPlaybackStarted,
         state.tokenPresent,
         state.checkingReward,
@@ -716,7 +715,7 @@ private fun AdCoinApp(
                 activeController.isShowing() -> "AD_ALREADY_SHOWING"
                 else -> null
             }
-            if (state.hasPlaybackStarted && state.tokenPresent && isActivityResumed &&
+            if (state.hasPlaybackStarted && state.tokenPresent &&
                 blockReason != lastLoggedBlockReason
             ) {
                 if (blockReason != null) {
@@ -731,7 +730,6 @@ private fun AdCoinApp(
                 state.hasPlaybackStarted &&
                 state.tokenPresent &&
                 !state.checkingReward &&
-                isActivityResumed &&
                 activeController != null &&
                 activeController.isReady() &&
                 !activeController.isShowing()
