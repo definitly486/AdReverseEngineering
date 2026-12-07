@@ -374,6 +374,7 @@ class MainActivity : ComponentActivity() {
                     runOnUiThread { showToast("Shizuku отключён или разрешение отозвано") }
                     return@Thread
                 }
+                val targetUserId = android.os.Process.myUid() / 100_000
                 val command = """
                     settings put global enable_freeform_support 1
                     settings put global force_resizable_activities 1
@@ -381,7 +382,535 @@ class MainActivity : ComponentActivity() {
                     WIDTH=${'$'}{SIZE%x*}
                     RIGHT=${'$'}((WIDTH / 2))
                     BOTTOM=190
-                    am start --windowingMode 5 -f 0x10000000 -n com.pavloffmedev.dcn/com.adcoin.client.TimerActivity
+                    am start --user ${'
+                    sleep 1
+                    TASK_ID=${'$'}(dumpsys activity activities | awk -v targetUser="${'
+                        /Task(Record)?[{]/ {
+                            taskId = ""
+                            taskUser = ""
+                            if (match(${'$'}0, /#[0-9]+/)) {
+                                taskId = substr(${'                        }
+                        /([/.])TimerActivity([[:space:]}]|$)/ && taskId != "" && taskUser == targetUser {
+                            print taskId
+                            exit
+                        }
+                    ')
+                    if [ -n "${'$'}TASK_ID" ]; then
+                        am task resize "${'$'}TASK_ID" "0,0,${'$'}RIGHT,${'$'}BOTTOM"
+                    else
+                        echo "Не удалось определить TASK_ID для TimerActivity"
+                        exit 1
+                    fi
+                """.trimIndent()
+                val process = Shizuku.newProcess(arrayOf("sh", "-c", command), null, null)
+                val output = process.inputStream.bufferedReader().use { it.readText() }
+                val exitCode = process.waitFor()
+                Log.i(TAG, "Timer Freeform command exit=$exitCode output=$output")
+                runOnUiThread {
+                    if (exitCode == 0) showToast("Окно таймера открыто")
+                    else showToast("Не удалось открыть таймер: $output")
+                }
+            } catch (e: Exception) {
+                Log.e(TAG, "Ошибка запуска окна таймера", e)
+                runOnUiThread {
+                    showToast("Ошибка окна таймера: ${e.message ?: "неизвестная ошибка"}")
+                }
+            }
+        }.start()
+    }
+
+}targetUserId --windowingMode 5 -f 0x10000000 -n com.pavloffmedev.dcn/com.adcoin.client.TimerActivity
+                    sleep 1
+                    TASK_ID=${'$'}(dumpsys activity activities | awk '
+                        /Task(Record)?[{]/ {
+                            taskId = ""
+                            if (match(${'$'}0, /#[0-9]+/)) {
+                                taskId = substr(${'$'}0, RSTART + 1, RLENGTH - 1)
+                            }
+                        }
+                        /([/.])TimerActivity([[:space:]}]|$)/ && taskId != "" {
+                            print taskId
+                            exit
+                        }
+                    ')
+                    if [ -n "${'$'}TASK_ID" ]; then
+                        am task resize "${'$'}TASK_ID" "0,0,${'$'}RIGHT,${'$'}BOTTOM"
+                    else
+                        echo "Не удалось определить TASK_ID для TimerActivity"
+                        exit 1
+                    fi
+                """.trimIndent()
+                val process = Shizuku.newProcess(arrayOf("sh", "-c", command), null, null)
+                val output = process.inputStream.bufferedReader().use { it.readText() }
+                val exitCode = process.waitFor()
+                Log.i(TAG, "Timer Freeform command exit=$exitCode output=$output")
+                runOnUiThread {
+                    if (exitCode == 0) showToast("Окно таймера открыто")
+                    else showToast("Не удалось открыть таймер: $output")
+                }
+            } catch (e: Exception) {
+                Log.e(TAG, "Ошибка запуска окна таймера", e)
+                runOnUiThread {
+                    showToast("Ошибка окна таймера: ${e.message ?: "неизвестная ошибка"}")
+                }
+            }
+        }.start()
+    }
+
+}0, RSTART + 1, RLENGTH - 1)
+                            }
+                            if (match(${'                        }
+                        /([/.])TimerActivity([[:space:]}]|$)/ && taskId != "" {
+                            print taskId
+                            exit
+                        }
+                    ')
+                    if [ -n "${'$'}TASK_ID" ]; then
+                        am task resize "${'$'}TASK_ID" "0,0,${'$'}RIGHT,${'$'}BOTTOM"
+                    else
+                        echo "Не удалось определить TASK_ID для TimerActivity"
+                        exit 1
+                    fi
+                """.trimIndent()
+                val process = Shizuku.newProcess(arrayOf("sh", "-c", command), null, null)
+                val output = process.inputStream.bufferedReader().use { it.readText() }
+                val exitCode = process.waitFor()
+                Log.i(TAG, "Timer Freeform command exit=$exitCode output=$output")
+                runOnUiThread {
+                    if (exitCode == 0) showToast("Окно таймера открыто")
+                    else showToast("Не удалось открыть таймер: $output")
+                }
+            } catch (e: Exception) {
+                Log.e(TAG, "Ошибка запуска окна таймера", e)
+                runOnUiThread {
+                    showToast("Ошибка окна таймера: ${e.message ?: "неизвестная ошибка"}")
+                }
+            }
+        }.start()
+    }
+
+}targetUserId --windowingMode 5 -f 0x10000000 -n com.pavloffmedev.dcn/com.adcoin.client.TimerActivity
+                    sleep 1
+                    TASK_ID=${'$'}(dumpsys activity activities | awk '
+                        /Task(Record)?[{]/ {
+                            taskId = ""
+                            if (match(${'$'}0, /#[0-9]+/)) {
+                                taskId = substr(${'$'}0, RSTART + 1, RLENGTH - 1)
+                            }
+                        }
+                        /([/.])TimerActivity([[:space:]}]|$)/ && taskId != "" {
+                            print taskId
+                            exit
+                        }
+                    ')
+                    if [ -n "${'$'}TASK_ID" ]; then
+                        am task resize "${'$'}TASK_ID" "0,0,${'$'}RIGHT,${'$'}BOTTOM"
+                    else
+                        echo "Не удалось определить TASK_ID для TimerActivity"
+                        exit 1
+                    fi
+                """.trimIndent()
+                val process = Shizuku.newProcess(arrayOf("sh", "-c", command), null, null)
+                val output = process.inputStream.bufferedReader().use { it.readText() }
+                val exitCode = process.waitFor()
+                Log.i(TAG, "Timer Freeform command exit=$exitCode output=$output")
+                runOnUiThread {
+                    if (exitCode == 0) showToast("Окно таймера открыто")
+                    else showToast("Не удалось открыть таймер: $output")
+                }
+            } catch (e: Exception) {
+                Log.e(TAG, "Ошибка запуска окна таймера", e)
+                runOnUiThread {
+                    showToast("Ошибка окна таймера: ${e.message ?: "неизвестная ошибка"}")
+                }
+            }
+        }.start()
+    }
+
+}0, /U=[0-9]+/)) {
+                                taskUser = substr(${'                        }
+                        /([/.])TimerActivity([[:space:]}]|$)/ && taskId != "" {
+                            print taskId
+                            exit
+                        }
+                    ')
+                    if [ -n "${'$'}TASK_ID" ]; then
+                        am task resize "${'$'}TASK_ID" "0,0,${'$'}RIGHT,${'$'}BOTTOM"
+                    else
+                        echo "Не удалось определить TASK_ID для TimerActivity"
+                        exit 1
+                    fi
+                """.trimIndent()
+                val process = Shizuku.newProcess(arrayOf("sh", "-c", command), null, null)
+                val output = process.inputStream.bufferedReader().use { it.readText() }
+                val exitCode = process.waitFor()
+                Log.i(TAG, "Timer Freeform command exit=$exitCode output=$output")
+                runOnUiThread {
+                    if (exitCode == 0) showToast("Окно таймера открыто")
+                    else showToast("Не удалось открыть таймер: $output")
+                }
+            } catch (e: Exception) {
+                Log.e(TAG, "Ошибка запуска окна таймера", e)
+                runOnUiThread {
+                    showToast("Ошибка окна таймера: ${e.message ?: "неизвестная ошибка"}")
+                }
+            }
+        }.start()
+    }
+
+}targetUserId --windowingMode 5 -f 0x10000000 -n com.pavloffmedev.dcn/com.adcoin.client.TimerActivity
+                    sleep 1
+                    TASK_ID=${'$'}(dumpsys activity activities | awk '
+                        /Task(Record)?[{]/ {
+                            taskId = ""
+                            if (match(${'$'}0, /#[0-9]+/)) {
+                                taskId = substr(${'$'}0, RSTART + 1, RLENGTH - 1)
+                            }
+                        }
+                        /([/.])TimerActivity([[:space:]}]|$)/ && taskId != "" {
+                            print taskId
+                            exit
+                        }
+                    ')
+                    if [ -n "${'$'}TASK_ID" ]; then
+                        am task resize "${'$'}TASK_ID" "0,0,${'$'}RIGHT,${'$'}BOTTOM"
+                    else
+                        echo "Не удалось определить TASK_ID для TimerActivity"
+                        exit 1
+                    fi
+                """.trimIndent()
+                val process = Shizuku.newProcess(arrayOf("sh", "-c", command), null, null)
+                val output = process.inputStream.bufferedReader().use { it.readText() }
+                val exitCode = process.waitFor()
+                Log.i(TAG, "Timer Freeform command exit=$exitCode output=$output")
+                runOnUiThread {
+                    if (exitCode == 0) showToast("Окно таймера открыто")
+                    else showToast("Не удалось открыть таймер: $output")
+                }
+            } catch (e: Exception) {
+                Log.e(TAG, "Ошибка запуска окна таймера", e)
+                runOnUiThread {
+                    showToast("Ошибка окна таймера: ${e.message ?: "неизвестная ошибка"}")
+                }
+            }
+        }.start()
+    }
+
+}0, RSTART + 2, RLENGTH - 2)
+                            }
+                        }
+                        /([/.])TimerActivity([[:space:]}]|$)/ && taskId != "" {
+                            print taskId
+                            exit
+                        }
+                    ')
+                    if [ -n "${'$'}TASK_ID" ]; then
+                        am task resize "${'$'}TASK_ID" "0,0,${'$'}RIGHT,${'$'}BOTTOM"
+                    else
+                        echo "Не удалось определить TASK_ID для TimerActivity"
+                        exit 1
+                    fi
+                """.trimIndent()
+                val process = Shizuku.newProcess(arrayOf("sh", "-c", command), null, null)
+                val output = process.inputStream.bufferedReader().use { it.readText() }
+                val exitCode = process.waitFor()
+                Log.i(TAG, "Timer Freeform command exit=$exitCode output=$output")
+                runOnUiThread {
+                    if (exitCode == 0) showToast("Окно таймера открыто")
+                    else showToast("Не удалось открыть таймер: $output")
+                }
+            } catch (e: Exception) {
+                Log.e(TAG, "Ошибка запуска окна таймера", e)
+                runOnUiThread {
+                    showToast("Ошибка окна таймера: ${e.message ?: "неизвестная ошибка"}")
+                }
+            }
+        }.start()
+    }
+
+}targetUserId --windowingMode 5 -f 0x10000000 -n com.pavloffmedev.dcn/com.adcoin.client.TimerActivity
+                    sleep 1
+                    TASK_ID=${'$'}(dumpsys activity activities | awk '
+                        /Task(Record)?[{]/ {
+                            taskId = ""
+                            if (match(${'$'}0, /#[0-9]+/)) {
+                                taskId = substr(${'$'}0, RSTART + 1, RLENGTH - 1)
+                            }
+                        }
+                        /([/.])TimerActivity([[:space:]}]|$)/ && taskId != "" {
+                            print taskId
+                            exit
+                        }
+                    ')
+                    if [ -n "${'$'}TASK_ID" ]; then
+                        am task resize "${'$'}TASK_ID" "0,0,${'$'}RIGHT,${'$'}BOTTOM"
+                    else
+                        echo "Не удалось определить TASK_ID для TimerActivity"
+                        exit 1
+                    fi
+                """.trimIndent()
+                val process = Shizuku.newProcess(arrayOf("sh", "-c", command), null, null)
+                val output = process.inputStream.bufferedReader().use { it.readText() }
+                val exitCode = process.waitFor()
+                Log.i(TAG, "Timer Freeform command exit=$exitCode output=$output")
+                runOnUiThread {
+                    if (exitCode == 0) showToast("Окно таймера открыто")
+                    else showToast("Не удалось открыть таймер: $output")
+                }
+            } catch (e: Exception) {
+                Log.e(TAG, "Ошибка запуска окна таймера", e)
+                runOnUiThread {
+                    showToast("Ошибка окна таймера: ${e.message ?: "неизвестная ошибка"}")
+                }
+            }
+        }.start()
+    }
+
+targetUserId}" '
+                        /Task(Record)?[{]/ {
+                            taskId = ""
+                            taskUser = ""
+                            if (match(${'$'}0, /#[0-9]+/)) {
+                                taskId = substr(${'                        }
+                        /([/.])TimerActivity([[:space:]}]|$)/ && taskId != "" && taskUser == targetUser {
+                            print taskId
+                            exit
+                        }
+                    ')
+                    if [ -n "${'$'}TASK_ID" ]; then
+                        am task resize "${'$'}TASK_ID" "0,0,${'$'}RIGHT,${'$'}BOTTOM"
+                    else
+                        echo "Не удалось определить TASK_ID для TimerActivity"
+                        exit 1
+                    fi
+                """.trimIndent()
+                val process = Shizuku.newProcess(arrayOf("sh", "-c", command), null, null)
+                val output = process.inputStream.bufferedReader().use { it.readText() }
+                val exitCode = process.waitFor()
+                Log.i(TAG, "Timer Freeform command exit=$exitCode output=$output")
+                runOnUiThread {
+                    if (exitCode == 0) showToast("Окно таймера открыто")
+                    else showToast("Не удалось открыть таймер: $output")
+                }
+            } catch (e: Exception) {
+                Log.e(TAG, "Ошибка запуска окна таймера", e)
+                runOnUiThread {
+                    showToast("Ошибка окна таймера: ${e.message ?: "неизвестная ошибка"}")
+                }
+            }
+        }.start()
+    }
+
+}targetUserId --windowingMode 5 -f 0x10000000 -n com.pavloffmedev.dcn/com.adcoin.client.TimerActivity
+                    sleep 1
+                    TASK_ID=${'$'}(dumpsys activity activities | awk '
+                        /Task(Record)?[{]/ {
+                            taskId = ""
+                            if (match(${'$'}0, /#[0-9]+/)) {
+                                taskId = substr(${'$'}0, RSTART + 1, RLENGTH - 1)
+                            }
+                        }
+                        /([/.])TimerActivity([[:space:]}]|$)/ && taskId != "" {
+                            print taskId
+                            exit
+                        }
+                    ')
+                    if [ -n "${'$'}TASK_ID" ]; then
+                        am task resize "${'$'}TASK_ID" "0,0,${'$'}RIGHT,${'$'}BOTTOM"
+                    else
+                        echo "Не удалось определить TASK_ID для TimerActivity"
+                        exit 1
+                    fi
+                """.trimIndent()
+                val process = Shizuku.newProcess(arrayOf("sh", "-c", command), null, null)
+                val output = process.inputStream.bufferedReader().use { it.readText() }
+                val exitCode = process.waitFor()
+                Log.i(TAG, "Timer Freeform command exit=$exitCode output=$output")
+                runOnUiThread {
+                    if (exitCode == 0) showToast("Окно таймера открыто")
+                    else showToast("Не удалось открыть таймер: $output")
+                }
+            } catch (e: Exception) {
+                Log.e(TAG, "Ошибка запуска окна таймера", e)
+                runOnUiThread {
+                    showToast("Ошибка окна таймера: ${e.message ?: "неизвестная ошибка"}")
+                }
+            }
+        }.start()
+    }
+
+}0, RSTART + 1, RLENGTH - 1)
+                            }
+                            if (match(${'                        }
+                        /([/.])TimerActivity([[:space:]}]|$)/ && taskId != "" {
+                            print taskId
+                            exit
+                        }
+                    ')
+                    if [ -n "${'$'}TASK_ID" ]; then
+                        am task resize "${'$'}TASK_ID" "0,0,${'$'}RIGHT,${'$'}BOTTOM"
+                    else
+                        echo "Не удалось определить TASK_ID для TimerActivity"
+                        exit 1
+                    fi
+                """.trimIndent()
+                val process = Shizuku.newProcess(arrayOf("sh", "-c", command), null, null)
+                val output = process.inputStream.bufferedReader().use { it.readText() }
+                val exitCode = process.waitFor()
+                Log.i(TAG, "Timer Freeform command exit=$exitCode output=$output")
+                runOnUiThread {
+                    if (exitCode == 0) showToast("Окно таймера открыто")
+                    else showToast("Не удалось открыть таймер: $output")
+                }
+            } catch (e: Exception) {
+                Log.e(TAG, "Ошибка запуска окна таймера", e)
+                runOnUiThread {
+                    showToast("Ошибка окна таймера: ${e.message ?: "неизвестная ошибка"}")
+                }
+            }
+        }.start()
+    }
+
+}targetUserId --windowingMode 5 -f 0x10000000 -n com.pavloffmedev.dcn/com.adcoin.client.TimerActivity
+                    sleep 1
+                    TASK_ID=${'$'}(dumpsys activity activities | awk '
+                        /Task(Record)?[{]/ {
+                            taskId = ""
+                            if (match(${'$'}0, /#[0-9]+/)) {
+                                taskId = substr(${'$'}0, RSTART + 1, RLENGTH - 1)
+                            }
+                        }
+                        /([/.])TimerActivity([[:space:]}]|$)/ && taskId != "" {
+                            print taskId
+                            exit
+                        }
+                    ')
+                    if [ -n "${'$'}TASK_ID" ]; then
+                        am task resize "${'$'}TASK_ID" "0,0,${'$'}RIGHT,${'$'}BOTTOM"
+                    else
+                        echo "Не удалось определить TASK_ID для TimerActivity"
+                        exit 1
+                    fi
+                """.trimIndent()
+                val process = Shizuku.newProcess(arrayOf("sh", "-c", command), null, null)
+                val output = process.inputStream.bufferedReader().use { it.readText() }
+                val exitCode = process.waitFor()
+                Log.i(TAG, "Timer Freeform command exit=$exitCode output=$output")
+                runOnUiThread {
+                    if (exitCode == 0) showToast("Окно таймера открыто")
+                    else showToast("Не удалось открыть таймер: $output")
+                }
+            } catch (e: Exception) {
+                Log.e(TAG, "Ошибка запуска окна таймера", e)
+                runOnUiThread {
+                    showToast("Ошибка окна таймера: ${e.message ?: "неизвестная ошибка"}")
+                }
+            }
+        }.start()
+    }
+
+}0, /U=[0-9]+/)) {
+                                taskUser = substr(${'                        }
+                        /([/.])TimerActivity([[:space:]}]|$)/ && taskId != "" {
+                            print taskId
+                            exit
+                        }
+                    ')
+                    if [ -n "${'$'}TASK_ID" ]; then
+                        am task resize "${'$'}TASK_ID" "0,0,${'$'}RIGHT,${'$'}BOTTOM"
+                    else
+                        echo "Не удалось определить TASK_ID для TimerActivity"
+                        exit 1
+                    fi
+                """.trimIndent()
+                val process = Shizuku.newProcess(arrayOf("sh", "-c", command), null, null)
+                val output = process.inputStream.bufferedReader().use { it.readText() }
+                val exitCode = process.waitFor()
+                Log.i(TAG, "Timer Freeform command exit=$exitCode output=$output")
+                runOnUiThread {
+                    if (exitCode == 0) showToast("Окно таймера открыто")
+                    else showToast("Не удалось открыть таймер: $output")
+                }
+            } catch (e: Exception) {
+                Log.e(TAG, "Ошибка запуска окна таймера", e)
+                runOnUiThread {
+                    showToast("Ошибка окна таймера: ${e.message ?: "неизвестная ошибка"}")
+                }
+            }
+        }.start()
+    }
+
+}targetUserId --windowingMode 5 -f 0x10000000 -n com.pavloffmedev.dcn/com.adcoin.client.TimerActivity
+                    sleep 1
+                    TASK_ID=${'$'}(dumpsys activity activities | awk '
+                        /Task(Record)?[{]/ {
+                            taskId = ""
+                            if (match(${'$'}0, /#[0-9]+/)) {
+                                taskId = substr(${'$'}0, RSTART + 1, RLENGTH - 1)
+                            }
+                        }
+                        /([/.])TimerActivity([[:space:]}]|$)/ && taskId != "" {
+                            print taskId
+                            exit
+                        }
+                    ')
+                    if [ -n "${'$'}TASK_ID" ]; then
+                        am task resize "${'$'}TASK_ID" "0,0,${'$'}RIGHT,${'$'}BOTTOM"
+                    else
+                        echo "Не удалось определить TASK_ID для TimerActivity"
+                        exit 1
+                    fi
+                """.trimIndent()
+                val process = Shizuku.newProcess(arrayOf("sh", "-c", command), null, null)
+                val output = process.inputStream.bufferedReader().use { it.readText() }
+                val exitCode = process.waitFor()
+                Log.i(TAG, "Timer Freeform command exit=$exitCode output=$output")
+                runOnUiThread {
+                    if (exitCode == 0) showToast("Окно таймера открыто")
+                    else showToast("Не удалось открыть таймер: $output")
+                }
+            } catch (e: Exception) {
+                Log.e(TAG, "Ошибка запуска окна таймера", e)
+                runOnUiThread {
+                    showToast("Ошибка окна таймера: ${e.message ?: "неизвестная ошибка"}")
+                }
+            }
+        }.start()
+    }
+
+}0, RSTART + 2, RLENGTH - 2)
+                            }
+                        }
+                        /([/.])TimerActivity([[:space:]}]|$)/ && taskId != "" {
+                            print taskId
+                            exit
+                        }
+                    ')
+                    if [ -n "${'$'}TASK_ID" ]; then
+                        am task resize "${'$'}TASK_ID" "0,0,${'$'}RIGHT,${'$'}BOTTOM"
+                    else
+                        echo "Не удалось определить TASK_ID для TimerActivity"
+                        exit 1
+                    fi
+                """.trimIndent()
+                val process = Shizuku.newProcess(arrayOf("sh", "-c", command), null, null)
+                val output = process.inputStream.bufferedReader().use { it.readText() }
+                val exitCode = process.waitFor()
+                Log.i(TAG, "Timer Freeform command exit=$exitCode output=$output")
+                runOnUiThread {
+                    if (exitCode == 0) showToast("Окно таймера открыто")
+                    else showToast("Не удалось открыть таймер: $output")
+                }
+            } catch (e: Exception) {
+                Log.e(TAG, "Ошибка запуска окна таймера", e)
+                runOnUiThread {
+                    showToast("Ошибка окна таймера: ${e.message ?: "неизвестная ошибка"}")
+                }
+            }
+        }.start()
+    }
+
+}targetUserId --windowingMode 5 -f 0x10000000 -n com.pavloffmedev.dcn/com.adcoin.client.TimerActivity
                     sleep 1
                     TASK_ID=${'$'}(dumpsys activity activities | awk '
                         /Task(Record)?[{]/ {
@@ -444,10 +973,30 @@ class MainActivity : ComponentActivity() {
                     runOnUiThread { showToast("Shizuku отключён или разрешение отозвано") }
                     return@Thread
                 }
+                val targetUserId = android.os.Process.myUid() / 100_000
                 val command = """
                     settings put global enable_freeform_support 1
                     settings put global force_resizable_activities 1
-                    am start --windowingMode 5 -f 0x10000000 -n com.pavloffmedev.dcn/com.adcoin.client.LogcatActivity
+                    am start --user ${'
+                """.trimIndent()
+                val process = Shizuku.newProcess(arrayOf("sh", "-c", command), null, null)
+                val output = process.inputStream.bufferedReader().use { it.readText() }
+                val exitCode = process.waitFor()
+                Log.i(TAG, "Logcat Freeform command exit=$exitCode output=$output")
+                runOnUiThread {
+                    if (exitCode == 0) showToast("Окно ADB Logcat открыто")
+                    else showToast("Не удалось открыть ADB Logcat: $output")
+                }
+            } catch (e: Exception) {
+                Log.e(TAG, "Ошибка запуска окна ADB Logcat", e)
+                runOnUiThread {
+                    showToast("Ошибка запуска ADB Logcat: ${e.message ?: "неизвестная ошибка"}")
+                }
+            }
+        }.start()
+    }
+
+}targetUserId --windowingMode 5 -f 0x10000000 -n com.pavloffmedev.dcn/com.adcoin.client.LogcatActivity
                 """.trimIndent()
                 val process = Shizuku.newProcess(arrayOf("sh", "-c", command), null, null)
                 val output = process.inputStream.bufferedReader().use { it.readText() }
@@ -475,6 +1024,7 @@ class MainActivity : ComponentActivity() {
                     runOnUiThread { showToast("Shizuku отключён или разрешение отозвано") }
                     return@Thread
                 }
+                val targetUserId = android.os.Process.myUid() / 100_000
                 val command = """
                     settings put global enable_freeform_support 1
                     settings put global force_resizable_activities 1
@@ -483,7 +1033,123 @@ class MainActivity : ComponentActivity() {
                     LEFT=${'$'}((WIDTH - 400))
                     if [ "${'$'}LEFT" -lt 0 ]; then LEFT=0; fi
 
-                    am start --windowingMode 5 -f 0x10000000 -n com.pavloffmedev.dcn/com.adcoin.client.StatsActivity
+                    am start --user ${'
+                    sleep 1
+
+                    TASK_ID=$(dumpsys activity activities | awk -v targetUser="${'
+                        /Task(Record)?[{]/ {
+                            taskId = ""
+                            taskUser = ""
+                            if (match($0, /#[0-9]+/)) {
+                                taskId = substr($0, RSTART + 1, RLENGTH - 1)
+                            }
+                            if (match($0, /U=[0-9]+/)) {
+                                taskUser = substr($0, RSTART + 2, RLENGTH - 2)
+                            }
+                        }
+                        /([/.])StatsActivity([[:space:]}]|$)/ && taskId != "" && taskUser == targetUser {
+                            print taskId
+                            exit
+                        }
+                    ')
+                    if [ -n "${'$'}TASK_ID" ]; then
+                        am task resize "${'$'}TASK_ID" "${'$'}LEFT,0,${'$'}WIDTH,260"
+                    else
+                        echo "Не удалось определить TASK_ID для StatsActivity"
+                        exit 1
+                    fi
+                """.trimIndent()
+                val process = Shizuku.newProcess(arrayOf("sh", "-c", command), null, null)
+                val output = process.inputStream.bufferedReader().use { it.readText() }
+                val exitCode = process.waitFor()
+                Log.i(TAG, "Stats Freeform command exit=$exitCode output=$output")
+                runOnUiThread {
+                    if (exitCode == 0) showToast("Окно статистики открыто")
+                    else showToast("Не удалось открыть статистику: $output")
+                }
+            } catch (e: Exception) {
+                Log.e(TAG, "Ошибка запуска окна статистики", e)
+                runOnUiThread { showToast("Ошибка окна статистики: ${e.message ?: "неизвестная ошибка"}") }
+            }
+        }.start()
+    }
+
+}targetUserId --windowingMode 5 -f 0x10000000 -n com.pavloffmedev.dcn/com.adcoin.client.StatsActivity
+                    sleep 1
+
+                    TASK_ID=$(dumpsys activity activities | awk '
+                        /Task(Record)?[{]/ {
+                            taskId = ""
+                            if (match($0, /#[0-9]+/)) {
+                                taskId = substr($0, RSTART + 1, RLENGTH - 1)
+                            }
+                        }
+                        /([/.])StatsActivity([[:space:]}]|$)/ && taskId != "" {
+                            print taskId
+                            exit
+                        }
+                    ')
+                    if [ -n "${'$'}TASK_ID" ]; then
+                        am task resize "${'$'}TASK_ID" "${'$'}LEFT,0,${'$'}WIDTH,260"
+                    else
+                        echo "Не удалось определить TASK_ID для StatsActivity"
+                        exit 1
+                    fi
+                """.trimIndent()
+                val process = Shizuku.newProcess(arrayOf("sh", "-c", command), null, null)
+                val output = process.inputStream.bufferedReader().use { it.readText() }
+                val exitCode = process.waitFor()
+                Log.i(TAG, "Stats Freeform command exit=$exitCode output=$output")
+                runOnUiThread {
+                    if (exitCode == 0) showToast("Окно статистики открыто")
+                    else showToast("Не удалось открыть статистику: $output")
+                }
+            } catch (e: Exception) {
+                Log.e(TAG, "Ошибка запуска окна статистики", e)
+                runOnUiThread { showToast("Ошибка окна статистики: ${e.message ?: "неизвестная ошибка"}") }
+            }
+        }.start()
+    }
+
+targetUserId}" '
+                        /Task(Record)?[{]/ {
+                            taskId = ""
+                            taskUser = ""
+                            if (match($0, /#[0-9]+/)) {
+                                taskId = substr($0, RSTART + 1, RLENGTH - 1)
+                            }
+                            if (match($0, /U=[0-9]+/)) {
+                                taskUser = substr($0, RSTART + 2, RLENGTH - 2)
+                            }
+                        }
+                        /([/.])StatsActivity([[:space:]}]|$)/ && taskId != "" && taskUser == targetUser {
+                            print taskId
+                            exit
+                        }
+                    ')
+                    if [ -n "${'$'}TASK_ID" ]; then
+                        am task resize "${'$'}TASK_ID" "${'$'}LEFT,0,${'$'}WIDTH,260"
+                    else
+                        echo "Не удалось определить TASK_ID для StatsActivity"
+                        exit 1
+                    fi
+                """.trimIndent()
+                val process = Shizuku.newProcess(arrayOf("sh", "-c", command), null, null)
+                val output = process.inputStream.bufferedReader().use { it.readText() }
+                val exitCode = process.waitFor()
+                Log.i(TAG, "Stats Freeform command exit=$exitCode output=$output")
+                runOnUiThread {
+                    if (exitCode == 0) showToast("Окно статистики открыто")
+                    else showToast("Не удалось открыть статистику: $output")
+                }
+            } catch (e: Exception) {
+                Log.e(TAG, "Ошибка запуска окна статистики", e)
+                runOnUiThread { showToast("Ошибка окна статистики: ${e.message ?: "неизвестная ошибка"}") }
+            }
+        }.start()
+    }
+
+}targetUserId --windowingMode 5 -f 0x10000000 -n com.pavloffmedev.dcn/com.adcoin.client.StatsActivity
                     sleep 1
 
                     TASK_ID=$(dumpsys activity activities | awk '
@@ -530,10 +1196,631 @@ class MainActivity : ComponentActivity() {
                     return@Thread
                 }
 
+                val targetUserId = android.os.Process.myUid() / 100_000
                 val command = """
                     settings put global enable_freeform_support 1
                     settings put global force_resizable_activities 1
-                    am start --windowingMode 5 --activity-reorder-to-front --ez freeform_relaunch true -n com.pavloffmedev.dcn/com.adcoin.client.MainActivity
+                    am start --user ${'
+                    sleep 1
+                    SIZE=${'$'}(wm size | tail -n 1 | sed 's/.*: //')
+                    WIDTH=${'$'}{SIZE%x*}
+                    HEIGHT=${'$'}{SIZE#*x}
+                    LEFT=${'$'}((WIDTH / 2))
+                    TASK_ID=${'$'}(dumpsys activity activities | awk -v targetUser="${'
+                        /Task(Record)?[{]/ {
+                            taskId = ""
+                            taskUser = ""
+                            if (match(${'$'}0, /#[0-9]+/)) {
+                                taskId = substr(${'                        }
+                        /([/.])MainActivity([[:space:]}]|$)/ && taskId != "" && taskUser == targetUser {
+                            print taskId
+                            exit
+                        }
+                    ')
+                    if [ -n "${'$'}TASK_ID" ]; then
+                        am task resize "${'$'}TASK_ID" "${'$'}LEFT,0,${'$'}WIDTH,${'$'}HEIGHT"
+                    else
+                        echo "MAIN_TASK_NOT_FOUND"
+                        exit 2
+                    fi
+                """.trimIndent()
+                val process = Shizuku.newProcess(arrayOf("sh", "-c", command), null, null)
+                val output = process.inputStream.bufferedReader().use { it.readText() }
+                val exitCode = process.waitFor()
+
+                Log.i(TAG, "Shizuku Freeform command exit=$exitCode output=$output")
+                runOnUiThread {
+                    if (exitCode == 0) {
+                        showToast("Запуск AdReverse в Freeform выполнен")
+                    } else {
+                        showToast("Не удалось запустить Freeform: $output")
+                    }
+                }
+            } catch (e: Exception) {
+                Log.e(TAG, "Ошибка запуска Freeform через Shizuku", e)
+                runOnUiThread {
+                    showToast("Ошибка Shizuku: ${e.message ?: "неизвестная ошибка"}")
+                }
+            }
+        }.start()
+    }
+
+}targetUserId --windowingMode 5 --activity-reorder-to-front --ez freeform_relaunch true -n com.pavloffmedev.dcn/com.adcoin.client.MainActivity
+                    sleep 1
+                    SIZE=${'$'}(wm size | tail -n 1 | sed 's/.*: //')
+                    WIDTH=${'$'}{SIZE%x*}
+                    HEIGHT=${'$'}{SIZE#*x}
+                    LEFT=${'$'}((WIDTH / 2))
+                    TASK_ID=${'$'}(dumpsys activity activities | awk '
+                        /Task(Record)?[{]/ {
+                            taskId = ""
+                            if (match(${'$'}0, /#[0-9]+/)) {
+                                taskId = substr(${'$'}0, RSTART + 1, RLENGTH - 1)
+                            }
+                        }
+                        /([/.])MainActivity([[:space:]}]|$)/ && taskId != "" {
+                            print taskId
+                            exit
+                        }
+                    ')
+                    if [ -n "${'$'}TASK_ID" ]; then
+                        am task resize "${'$'}TASK_ID" "${'$'}LEFT,0,${'$'}WIDTH,${'$'}HEIGHT"
+                    else
+                        echo "MAIN_TASK_NOT_FOUND"
+                        exit 2
+                    fi
+                """.trimIndent()
+                val process = Shizuku.newProcess(arrayOf("sh", "-c", command), null, null)
+                val output = process.inputStream.bufferedReader().use { it.readText() }
+                val exitCode = process.waitFor()
+
+                Log.i(TAG, "Shizuku Freeform command exit=$exitCode output=$output")
+                runOnUiThread {
+                    if (exitCode == 0) {
+                        showToast("Запуск AdReverse в Freeform выполнен")
+                    } else {
+                        showToast("Не удалось запустить Freeform: $output")
+                    }
+                }
+            } catch (e: Exception) {
+                Log.e(TAG, "Ошибка запуска Freeform через Shizuku", e)
+                runOnUiThread {
+                    showToast("Ошибка Shizuku: ${e.message ?: "неизвестная ошибка"}")
+                }
+            }
+        }.start()
+    }
+
+}0, RSTART + 1, RLENGTH - 1)
+                            }
+                            if (match(${'                        }
+                        /([/.])MainActivity([[:space:]}]|$)/ && taskId != "" {
+                            print taskId
+                            exit
+                        }
+                    ')
+                    if [ -n "${'$'}TASK_ID" ]; then
+                        am task resize "${'$'}TASK_ID" "${'$'}LEFT,0,${'$'}WIDTH,${'$'}HEIGHT"
+                    else
+                        echo "MAIN_TASK_NOT_FOUND"
+                        exit 2
+                    fi
+                """.trimIndent()
+                val process = Shizuku.newProcess(arrayOf("sh", "-c", command), null, null)
+                val output = process.inputStream.bufferedReader().use { it.readText() }
+                val exitCode = process.waitFor()
+
+                Log.i(TAG, "Shizuku Freeform command exit=$exitCode output=$output")
+                runOnUiThread {
+                    if (exitCode == 0) {
+                        showToast("Запуск AdReverse в Freeform выполнен")
+                    } else {
+                        showToast("Не удалось запустить Freeform: $output")
+                    }
+                }
+            } catch (e: Exception) {
+                Log.e(TAG, "Ошибка запуска Freeform через Shizuku", e)
+                runOnUiThread {
+                    showToast("Ошибка Shizuku: ${e.message ?: "неизвестная ошибка"}")
+                }
+            }
+        }.start()
+    }
+
+}targetUserId --windowingMode 5 --activity-reorder-to-front --ez freeform_relaunch true -n com.pavloffmedev.dcn/com.adcoin.client.MainActivity
+                    sleep 1
+                    SIZE=${'$'}(wm size | tail -n 1 | sed 's/.*: //')
+                    WIDTH=${'$'}{SIZE%x*}
+                    HEIGHT=${'$'}{SIZE#*x}
+                    LEFT=${'$'}((WIDTH / 2))
+                    TASK_ID=${'$'}(dumpsys activity activities | awk '
+                        /Task(Record)?[{]/ {
+                            taskId = ""
+                            if (match(${'$'}0, /#[0-9]+/)) {
+                                taskId = substr(${'$'}0, RSTART + 1, RLENGTH - 1)
+                            }
+                        }
+                        /([/.])MainActivity([[:space:]}]|$)/ && taskId != "" {
+                            print taskId
+                            exit
+                        }
+                    ')
+                    if [ -n "${'$'}TASK_ID" ]; then
+                        am task resize "${'$'}TASK_ID" "${'$'}LEFT,0,${'$'}WIDTH,${'$'}HEIGHT"
+                    else
+                        echo "MAIN_TASK_NOT_FOUND"
+                        exit 2
+                    fi
+                """.trimIndent()
+                val process = Shizuku.newProcess(arrayOf("sh", "-c", command), null, null)
+                val output = process.inputStream.bufferedReader().use { it.readText() }
+                val exitCode = process.waitFor()
+
+                Log.i(TAG, "Shizuku Freeform command exit=$exitCode output=$output")
+                runOnUiThread {
+                    if (exitCode == 0) {
+                        showToast("Запуск AdReverse в Freeform выполнен")
+                    } else {
+                        showToast("Не удалось запустить Freeform: $output")
+                    }
+                }
+            } catch (e: Exception) {
+                Log.e(TAG, "Ошибка запуска Freeform через Shizuku", e)
+                runOnUiThread {
+                    showToast("Ошибка Shizuku: ${e.message ?: "неизвестная ошибка"}")
+                }
+            }
+        }.start()
+    }
+
+}0, /U=[0-9]+/)) {
+                                taskUser = substr(${'                        }
+                        /([/.])MainActivity([[:space:]}]|$)/ && taskId != "" {
+                            print taskId
+                            exit
+                        }
+                    ')
+                    if [ -n "${'$'}TASK_ID" ]; then
+                        am task resize "${'$'}TASK_ID" "${'$'}LEFT,0,${'$'}WIDTH,${'$'}HEIGHT"
+                    else
+                        echo "MAIN_TASK_NOT_FOUND"
+                        exit 2
+                    fi
+                """.trimIndent()
+                val process = Shizuku.newProcess(arrayOf("sh", "-c", command), null, null)
+                val output = process.inputStream.bufferedReader().use { it.readText() }
+                val exitCode = process.waitFor()
+
+                Log.i(TAG, "Shizuku Freeform command exit=$exitCode output=$output")
+                runOnUiThread {
+                    if (exitCode == 0) {
+                        showToast("Запуск AdReverse в Freeform выполнен")
+                    } else {
+                        showToast("Не удалось запустить Freeform: $output")
+                    }
+                }
+            } catch (e: Exception) {
+                Log.e(TAG, "Ошибка запуска Freeform через Shizuku", e)
+                runOnUiThread {
+                    showToast("Ошибка Shizuku: ${e.message ?: "неизвестная ошибка"}")
+                }
+            }
+        }.start()
+    }
+
+}targetUserId --windowingMode 5 --activity-reorder-to-front --ez freeform_relaunch true -n com.pavloffmedev.dcn/com.adcoin.client.MainActivity
+                    sleep 1
+                    SIZE=${'$'}(wm size | tail -n 1 | sed 's/.*: //')
+                    WIDTH=${'$'}{SIZE%x*}
+                    HEIGHT=${'$'}{SIZE#*x}
+                    LEFT=${'$'}((WIDTH / 2))
+                    TASK_ID=${'$'}(dumpsys activity activities | awk '
+                        /Task(Record)?[{]/ {
+                            taskId = ""
+                            if (match(${'$'}0, /#[0-9]+/)) {
+                                taskId = substr(${'$'}0, RSTART + 1, RLENGTH - 1)
+                            }
+                        }
+                        /([/.])MainActivity([[:space:]}]|$)/ && taskId != "" {
+                            print taskId
+                            exit
+                        }
+                    ')
+                    if [ -n "${'$'}TASK_ID" ]; then
+                        am task resize "${'$'}TASK_ID" "${'$'}LEFT,0,${'$'}WIDTH,${'$'}HEIGHT"
+                    else
+                        echo "MAIN_TASK_NOT_FOUND"
+                        exit 2
+                    fi
+                """.trimIndent()
+                val process = Shizuku.newProcess(arrayOf("sh", "-c", command), null, null)
+                val output = process.inputStream.bufferedReader().use { it.readText() }
+                val exitCode = process.waitFor()
+
+                Log.i(TAG, "Shizuku Freeform command exit=$exitCode output=$output")
+                runOnUiThread {
+                    if (exitCode == 0) {
+                        showToast("Запуск AdReverse в Freeform выполнен")
+                    } else {
+                        showToast("Не удалось запустить Freeform: $output")
+                    }
+                }
+            } catch (e: Exception) {
+                Log.e(TAG, "Ошибка запуска Freeform через Shizuku", e)
+                runOnUiThread {
+                    showToast("Ошибка Shizuku: ${e.message ?: "неизвестная ошибка"}")
+                }
+            }
+        }.start()
+    }
+
+}0, RSTART + 2, RLENGTH - 2)
+                            }
+                        }
+                        /([/.])MainActivity([[:space:]}]|$)/ && taskId != "" {
+                            print taskId
+                            exit
+                        }
+                    ')
+                    if [ -n "${'$'}TASK_ID" ]; then
+                        am task resize "${'$'}TASK_ID" "${'$'}LEFT,0,${'$'}WIDTH,${'$'}HEIGHT"
+                    else
+                        echo "MAIN_TASK_NOT_FOUND"
+                        exit 2
+                    fi
+                """.trimIndent()
+                val process = Shizuku.newProcess(arrayOf("sh", "-c", command), null, null)
+                val output = process.inputStream.bufferedReader().use { it.readText() }
+                val exitCode = process.waitFor()
+
+                Log.i(TAG, "Shizuku Freeform command exit=$exitCode output=$output")
+                runOnUiThread {
+                    if (exitCode == 0) {
+                        showToast("Запуск AdReverse в Freeform выполнен")
+                    } else {
+                        showToast("Не удалось запустить Freeform: $output")
+                    }
+                }
+            } catch (e: Exception) {
+                Log.e(TAG, "Ошибка запуска Freeform через Shizuku", e)
+                runOnUiThread {
+                    showToast("Ошибка Shizuku: ${e.message ?: "неизвестная ошибка"}")
+                }
+            }
+        }.start()
+    }
+
+}targetUserId --windowingMode 5 --activity-reorder-to-front --ez freeform_relaunch true -n com.pavloffmedev.dcn/com.adcoin.client.MainActivity
+                    sleep 1
+                    SIZE=${'$'}(wm size | tail -n 1 | sed 's/.*: //')
+                    WIDTH=${'$'}{SIZE%x*}
+                    HEIGHT=${'$'}{SIZE#*x}
+                    LEFT=${'$'}((WIDTH / 2))
+                    TASK_ID=${'$'}(dumpsys activity activities | awk '
+                        /Task(Record)?[{]/ {
+                            taskId = ""
+                            if (match(${'$'}0, /#[0-9]+/)) {
+                                taskId = substr(${'$'}0, RSTART + 1, RLENGTH - 1)
+                            }
+                        }
+                        /([/.])MainActivity([[:space:]}]|$)/ && taskId != "" {
+                            print taskId
+                            exit
+                        }
+                    ')
+                    if [ -n "${'$'}TASK_ID" ]; then
+                        am task resize "${'$'}TASK_ID" "${'$'}LEFT,0,${'$'}WIDTH,${'$'}HEIGHT"
+                    else
+                        echo "MAIN_TASK_NOT_FOUND"
+                        exit 2
+                    fi
+                """.trimIndent()
+                val process = Shizuku.newProcess(arrayOf("sh", "-c", command), null, null)
+                val output = process.inputStream.bufferedReader().use { it.readText() }
+                val exitCode = process.waitFor()
+
+                Log.i(TAG, "Shizuku Freeform command exit=$exitCode output=$output")
+                runOnUiThread {
+                    if (exitCode == 0) {
+                        showToast("Запуск AdReverse в Freeform выполнен")
+                    } else {
+                        showToast("Не удалось запустить Freeform: $output")
+                    }
+                }
+            } catch (e: Exception) {
+                Log.e(TAG, "Ошибка запуска Freeform через Shizuku", e)
+                runOnUiThread {
+                    showToast("Ошибка Shizuku: ${e.message ?: "неизвестная ошибка"}")
+                }
+            }
+        }.start()
+    }
+
+targetUserId}" '
+                        /Task(Record)?[{]/ {
+                            taskId = ""
+                            taskUser = ""
+                            if (match(${'$'}0, /#[0-9]+/)) {
+                                taskId = substr(${'                        }
+                        /([/.])MainActivity([[:space:]}]|$)/ && taskId != "" && taskUser == targetUser {
+                            print taskId
+                            exit
+                        }
+                    ')
+                    if [ -n "${'$'}TASK_ID" ]; then
+                        am task resize "${'$'}TASK_ID" "${'$'}LEFT,0,${'$'}WIDTH,${'$'}HEIGHT"
+                    else
+                        echo "MAIN_TASK_NOT_FOUND"
+                        exit 2
+                    fi
+                """.trimIndent()
+                val process = Shizuku.newProcess(arrayOf("sh", "-c", command), null, null)
+                val output = process.inputStream.bufferedReader().use { it.readText() }
+                val exitCode = process.waitFor()
+
+                Log.i(TAG, "Shizuku Freeform command exit=$exitCode output=$output")
+                runOnUiThread {
+                    if (exitCode == 0) {
+                        showToast("Запуск AdReverse в Freeform выполнен")
+                    } else {
+                        showToast("Не удалось запустить Freeform: $output")
+                    }
+                }
+            } catch (e: Exception) {
+                Log.e(TAG, "Ошибка запуска Freeform через Shizuku", e)
+                runOnUiThread {
+                    showToast("Ошибка Shizuku: ${e.message ?: "неизвестная ошибка"}")
+                }
+            }
+        }.start()
+    }
+
+}targetUserId --windowingMode 5 --activity-reorder-to-front --ez freeform_relaunch true -n com.pavloffmedev.dcn/com.adcoin.client.MainActivity
+                    sleep 1
+                    SIZE=${'$'}(wm size | tail -n 1 | sed 's/.*: //')
+                    WIDTH=${'$'}{SIZE%x*}
+                    HEIGHT=${'$'}{SIZE#*x}
+                    LEFT=${'$'}((WIDTH / 2))
+                    TASK_ID=${'$'}(dumpsys activity activities | awk '
+                        /Task(Record)?[{]/ {
+                            taskId = ""
+                            if (match(${'$'}0, /#[0-9]+/)) {
+                                taskId = substr(${'$'}0, RSTART + 1, RLENGTH - 1)
+                            }
+                        }
+                        /([/.])MainActivity([[:space:]}]|$)/ && taskId != "" {
+                            print taskId
+                            exit
+                        }
+                    ')
+                    if [ -n "${'$'}TASK_ID" ]; then
+                        am task resize "${'$'}TASK_ID" "${'$'}LEFT,0,${'$'}WIDTH,${'$'}HEIGHT"
+                    else
+                        echo "MAIN_TASK_NOT_FOUND"
+                        exit 2
+                    fi
+                """.trimIndent()
+                val process = Shizuku.newProcess(arrayOf("sh", "-c", command), null, null)
+                val output = process.inputStream.bufferedReader().use { it.readText() }
+                val exitCode = process.waitFor()
+
+                Log.i(TAG, "Shizuku Freeform command exit=$exitCode output=$output")
+                runOnUiThread {
+                    if (exitCode == 0) {
+                        showToast("Запуск AdReverse в Freeform выполнен")
+                    } else {
+                        showToast("Не удалось запустить Freeform: $output")
+                    }
+                }
+            } catch (e: Exception) {
+                Log.e(TAG, "Ошибка запуска Freeform через Shizuku", e)
+                runOnUiThread {
+                    showToast("Ошибка Shizuku: ${e.message ?: "неизвестная ошибка"}")
+                }
+            }
+        }.start()
+    }
+
+}0, RSTART + 1, RLENGTH - 1)
+                            }
+                            if (match(${'                        }
+                        /([/.])MainActivity([[:space:]}]|$)/ && taskId != "" {
+                            print taskId
+                            exit
+                        }
+                    ')
+                    if [ -n "${'$'}TASK_ID" ]; then
+                        am task resize "${'$'}TASK_ID" "${'$'}LEFT,0,${'$'}WIDTH,${'$'}HEIGHT"
+                    else
+                        echo "MAIN_TASK_NOT_FOUND"
+                        exit 2
+                    fi
+                """.trimIndent()
+                val process = Shizuku.newProcess(arrayOf("sh", "-c", command), null, null)
+                val output = process.inputStream.bufferedReader().use { it.readText() }
+                val exitCode = process.waitFor()
+
+                Log.i(TAG, "Shizuku Freeform command exit=$exitCode output=$output")
+                runOnUiThread {
+                    if (exitCode == 0) {
+                        showToast("Запуск AdReverse в Freeform выполнен")
+                    } else {
+                        showToast("Не удалось запустить Freeform: $output")
+                    }
+                }
+            } catch (e: Exception) {
+                Log.e(TAG, "Ошибка запуска Freeform через Shizuku", e)
+                runOnUiThread {
+                    showToast("Ошибка Shizuku: ${e.message ?: "неизвестная ошибка"}")
+                }
+            }
+        }.start()
+    }
+
+}targetUserId --windowingMode 5 --activity-reorder-to-front --ez freeform_relaunch true -n com.pavloffmedev.dcn/com.adcoin.client.MainActivity
+                    sleep 1
+                    SIZE=${'$'}(wm size | tail -n 1 | sed 's/.*: //')
+                    WIDTH=${'$'}{SIZE%x*}
+                    HEIGHT=${'$'}{SIZE#*x}
+                    LEFT=${'$'}((WIDTH / 2))
+                    TASK_ID=${'$'}(dumpsys activity activities | awk '
+                        /Task(Record)?[{]/ {
+                            taskId = ""
+                            if (match(${'$'}0, /#[0-9]+/)) {
+                                taskId = substr(${'$'}0, RSTART + 1, RLENGTH - 1)
+                            }
+                        }
+                        /([/.])MainActivity([[:space:]}]|$)/ && taskId != "" {
+                            print taskId
+                            exit
+                        }
+                    ')
+                    if [ -n "${'$'}TASK_ID" ]; then
+                        am task resize "${'$'}TASK_ID" "${'$'}LEFT,0,${'$'}WIDTH,${'$'}HEIGHT"
+                    else
+                        echo "MAIN_TASK_NOT_FOUND"
+                        exit 2
+                    fi
+                """.trimIndent()
+                val process = Shizuku.newProcess(arrayOf("sh", "-c", command), null, null)
+                val output = process.inputStream.bufferedReader().use { it.readText() }
+                val exitCode = process.waitFor()
+
+                Log.i(TAG, "Shizuku Freeform command exit=$exitCode output=$output")
+                runOnUiThread {
+                    if (exitCode == 0) {
+                        showToast("Запуск AdReverse в Freeform выполнен")
+                    } else {
+                        showToast("Не удалось запустить Freeform: $output")
+                    }
+                }
+            } catch (e: Exception) {
+                Log.e(TAG, "Ошибка запуска Freeform через Shizuku", e)
+                runOnUiThread {
+                    showToast("Ошибка Shizuku: ${e.message ?: "неизвестная ошибка"}")
+                }
+            }
+        }.start()
+    }
+
+}0, /U=[0-9]+/)) {
+                                taskUser = substr(${'                        }
+                        /([/.])MainActivity([[:space:]}]|$)/ && taskId != "" {
+                            print taskId
+                            exit
+                        }
+                    ')
+                    if [ -n "${'$'}TASK_ID" ]; then
+                        am task resize "${'$'}TASK_ID" "${'$'}LEFT,0,${'$'}WIDTH,${'$'}HEIGHT"
+                    else
+                        echo "MAIN_TASK_NOT_FOUND"
+                        exit 2
+                    fi
+                """.trimIndent()
+                val process = Shizuku.newProcess(arrayOf("sh", "-c", command), null, null)
+                val output = process.inputStream.bufferedReader().use { it.readText() }
+                val exitCode = process.waitFor()
+
+                Log.i(TAG, "Shizuku Freeform command exit=$exitCode output=$output")
+                runOnUiThread {
+                    if (exitCode == 0) {
+                        showToast("Запуск AdReverse в Freeform выполнен")
+                    } else {
+                        showToast("Не удалось запустить Freeform: $output")
+                    }
+                }
+            } catch (e: Exception) {
+                Log.e(TAG, "Ошибка запуска Freeform через Shizuku", e)
+                runOnUiThread {
+                    showToast("Ошибка Shizuku: ${e.message ?: "неизвестная ошибка"}")
+                }
+            }
+        }.start()
+    }
+
+}targetUserId --windowingMode 5 --activity-reorder-to-front --ez freeform_relaunch true -n com.pavloffmedev.dcn/com.adcoin.client.MainActivity
+                    sleep 1
+                    SIZE=${'$'}(wm size | tail -n 1 | sed 's/.*: //')
+                    WIDTH=${'$'}{SIZE%x*}
+                    HEIGHT=${'$'}{SIZE#*x}
+                    LEFT=${'$'}((WIDTH / 2))
+                    TASK_ID=${'$'}(dumpsys activity activities | awk '
+                        /Task(Record)?[{]/ {
+                            taskId = ""
+                            if (match(${'$'}0, /#[0-9]+/)) {
+                                taskId = substr(${'$'}0, RSTART + 1, RLENGTH - 1)
+                            }
+                        }
+                        /([/.])MainActivity([[:space:]}]|$)/ && taskId != "" {
+                            print taskId
+                            exit
+                        }
+                    ')
+                    if [ -n "${'$'}TASK_ID" ]; then
+                        am task resize "${'$'}TASK_ID" "${'$'}LEFT,0,${'$'}WIDTH,${'$'}HEIGHT"
+                    else
+                        echo "MAIN_TASK_NOT_FOUND"
+                        exit 2
+                    fi
+                """.trimIndent()
+                val process = Shizuku.newProcess(arrayOf("sh", "-c", command), null, null)
+                val output = process.inputStream.bufferedReader().use { it.readText() }
+                val exitCode = process.waitFor()
+
+                Log.i(TAG, "Shizuku Freeform command exit=$exitCode output=$output")
+                runOnUiThread {
+                    if (exitCode == 0) {
+                        showToast("Запуск AdReverse в Freeform выполнен")
+                    } else {
+                        showToast("Не удалось запустить Freeform: $output")
+                    }
+                }
+            } catch (e: Exception) {
+                Log.e(TAG, "Ошибка запуска Freeform через Shizuku", e)
+                runOnUiThread {
+                    showToast("Ошибка Shizuku: ${e.message ?: "неизвестная ошибка"}")
+                }
+            }
+        }.start()
+    }
+
+}0, RSTART + 2, RLENGTH - 2)
+                            }
+                        }
+                        /([/.])MainActivity([[:space:]}]|$)/ && taskId != "" {
+                            print taskId
+                            exit
+                        }
+                    ')
+                    if [ -n "${'$'}TASK_ID" ]; then
+                        am task resize "${'$'}TASK_ID" "${'$'}LEFT,0,${'$'}WIDTH,${'$'}HEIGHT"
+                    else
+                        echo "MAIN_TASK_NOT_FOUND"
+                        exit 2
+                    fi
+                """.trimIndent()
+                val process = Shizuku.newProcess(arrayOf("sh", "-c", command), null, null)
+                val output = process.inputStream.bufferedReader().use { it.readText() }
+                val exitCode = process.waitFor()
+
+                Log.i(TAG, "Shizuku Freeform command exit=$exitCode output=$output")
+                runOnUiThread {
+                    if (exitCode == 0) {
+                        showToast("Запуск AdReverse в Freeform выполнен")
+                    } else {
+                        showToast("Не удалось запустить Freeform: $output")
+                    }
+                }
+            } catch (e: Exception) {
+                Log.e(TAG, "Ошибка запуска Freeform через Shizuku", e)
+                runOnUiThread {
+                    showToast("Ошибка Shizuku: ${e.message ?: "неизвестная ошибка"}")
+                }
+            }
+        }.start()
+    }
+
+}targetUserId --windowingMode 5 --activity-reorder-to-front --ez freeform_relaunch true -n com.pavloffmedev.dcn/com.adcoin.client.MainActivity
                     sleep 1
                     SIZE=${'$'}(wm size | tail -n 1 | sed 's/.*: //')
                     WIDTH=${'$'}{SIZE%x*}
