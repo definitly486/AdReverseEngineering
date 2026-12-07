@@ -177,7 +177,7 @@ internal class MaxBlackContentDetector(
             if (state.blackSince != 0L || state.reported) Log.i(TAG, "BLACK_MAX_CLEARED ratio=$ratio window=$stateRect")
             state.blackSince = 0L
             state.reported = false
-            service.getSharedPreferences(AdAutoCloser.PREFS, 0).edit().putBoolean(KEY_DETECTED, false).putFloat(KEY_RATIO, ratio).apply()
+            service.getSharedPreferences(AdAutoCloser.PREFS, 0).edit().putBoolean(KEY_DETECTED, windowStates.values.any { it.reported }).putFloat(KEY_RATIO, ratio).apply()
         }
     }
 
