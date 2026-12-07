@@ -22,7 +22,12 @@ internal class MaxBlackContentDetector(
     private val endScreenshot: (Long) -> Unit,
     private val onBlackContent: (String, Rect) -> Unit
 ) {
-    data class WindowCaptureTarget(val accessibilityWindowId: Int, val bounds: Rect)
+    data class WindowCaptureTarget(
+        val accessibilityWindowId: Int,
+        val bounds: Rect,
+        val taskId: Int,
+        val userId: Int
+    )
 
     private data class WindowState(var blackSince: Long = 0L, var reported: Boolean = false)
     // The state key intentionally remains bounds-only (no Android userId).
@@ -82,7 +87,7 @@ internal class MaxBlackContentDetector(
                                                         bitmap,
                                                         Rect(0, 0, bitmap.width, bitmap.height),
                                                         expectedPackage,
-                                                        target.bounds
+                                                        target
                                                     )
                                                 } finally {
                                                     bitmap.recycle()
@@ -119,7 +124,16 @@ internal class MaxBlackContentDetector(
         handler.post { captureNext(0) }
     }
 
-    private fun analyzeBitmap(bitmap: Bitmap, windowRect: Rect, expectedPackage: String, stateRect: Rect) {
+    private fun analyzeBitmap(
+        bitmap: Bitmap,
+        windowRect: Rect,
+        expectedPackage: String,
+        target: WindowCaptureTarget
+    ) {
+        // Keep detector state keyed by screen bounds only. Task identity is
+        // carried separately so a close request can still target the exact
+        // profile task that owned the screenshot.
+        val stateRect = target.bounds
         val bounds = Rect(windowRect.left.coerceAtLeast(0), windowRect.top.coerceAtLeast(0),
             windowRect.right.coerceAtMost(bitmap.width), windowRect.bottom.coerceAtMost(bitmap.height))
         if (bounds.width() < MIN_WINDOW_SIZE || bounds.height() < MIN_WINDOW_SIZE) {
@@ -170,8 +184,21 @@ internal class MaxBlackContentDetector(
                 .putFloat(KEY_RATIO, ratio)
                 .putLong(KEY_DETECTED_AT, now)
                 .apply()
-            Log.w(TAG, "BLACK_MAX_CONTENT package=$expectedPackage ratio=${String.format(Locale.US, "%.3f", ratio)} durationMs=${now - state.blackSince} window=$bounds")
-            onBlackContent(expectedPackage, Rect(stateRect))
+            Log.w(
+                TAG,
+                "BLACK_MAX_CONTENT package=$expectedPackage taskId=${target.taskId} userId=${target.userId} " +
+                    "windowId=${target.accessibilityWindowId} ratio=${String.format(Locale.US, "%.3f", ratio)} " +
+                    "durationMs=${now - state.blackSince} window=$bounds"
+            )
+            onBlackContent(
+                expectedPackage,
+                WindowCaptureTarget(
+                    target.accessibilityWindowId,
+                    Rect(target.bounds),
+                    target.taskId,
+                    target.userId
+                )
+            )
         } else if (cleared) {
             Log.i(TAG, "BLACK_MAX_CLEARED ratio=$ratio window=$stateRect")
             service.getSharedPreferences(AdAutoCloser.PREFS, 0).edit()
