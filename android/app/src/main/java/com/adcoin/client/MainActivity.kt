@@ -265,7 +265,7 @@ class MainActivity : ComponentActivity() {
                 val target = ComponentName(this, AdCloseAccessibilityService::class.java).flattenToString()
                 // Preserve every other accessibility service already enabled by the user.
                 val command = """
-                    USER_ID=${'$'}{currentProfileId}
+                    USER_ID=${currentProfileId}
                     TARGET='$target'
                     CURRENT=${'$'}(settings --user "${'$'}USER_ID" get secure enabled_accessibility_services)
                     case ":${'$'}CURRENT:" in
@@ -383,7 +383,7 @@ class MainActivity : ComponentActivity() {
                 val command = """
                     settings put global enable_freeform_support 1
                     settings put global force_resizable_activities 1
-                    USER_ID=${'$'}{currentProfileId}
+                    USER_ID=${currentProfileId}
                     SIZE=$(wm size | tail -n 1 | sed 's/.*: //')
                     WIDTH=${'$'}{SIZE%x*}
                     RIGHT=${'$'}((WIDTH / 2))
@@ -458,7 +458,7 @@ class MainActivity : ComponentActivity() {
                 val command = """
                     settings put global enable_freeform_support 1
                     settings put global force_resizable_activities 1
-                    USER_ID=${'$'}{currentProfileId}
+                    USER_ID=${currentProfileId}
                     am start --user "${'$'}USER_ID" --windowingMode 5 -f 0x10000000 -n com.pavloffmedev.dcn/com.adcoin.client.LogcatActivity
                 """.trimIndent()
                 val process = Shizuku.newProcess(arrayOf("sh", "-c", command), null, null)
@@ -490,7 +490,7 @@ class MainActivity : ComponentActivity() {
                 val command = """
                     settings put global enable_freeform_support 1
                     settings put global force_resizable_activities 1
-                    USER_ID=${'$'}{currentProfileId}
+                    USER_ID=${currentProfileId}
                     SIZE=${'$'}(wm size | tail -n 1 | sed 's/.*: //')
                     WIDTH=${'$'}{SIZE%x*}
                     LEFT=${'$'}((WIDTH - 400))
