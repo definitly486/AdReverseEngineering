@@ -23,8 +23,8 @@ import java.util.concurrent.Executor
 internal class MaxBlackContentDetector(
     private val service: AccessibilityService,
     private val handler: Handler,
-    private val beginScreenshot: () -> Boolean,
-    private val endScreenshot: () -> Unit,
+    private val beginScreenshot: () -> Long?,
+    private val endScreenshot: (Long) -> Unit,
     private val onBlackContent: (String, Rect) -> Unit
 ) {
     private data class WindowState(var blackSince: Long = 0L, var reported: Boolean = false)
@@ -53,7 +53,7 @@ internal class MaxBlackContentDetector(
             return
         }
 
-        if (!beginScreenshot()) return
+        val screenshotRequestId = beginScreenshot() ?: return
 
         runCatching {
             service.takeScreenshot(
@@ -63,7 +63,7 @@ internal class MaxBlackContentDetector(
                     override fun onSuccess(result: AccessibilityService.ScreenshotResult) {
                         // Capture is complete; do not hold the shared capture gate while
                         // sampling each window bitmap.
-                        endScreenshot()
+                        endScreenshot(screenshotRequestId)
                         val buffer = result.hardwareBuffer
                         try {
                             val hardwareBitmap = Bitmap.wrapHardwareBuffer(buffer, result.colorSpace)
@@ -100,13 +100,13 @@ internal class MaxBlackContentDetector(
                     }
 
                     override fun onFailure(errorCode: Int) {
-                        endScreenshot()
+                        endScreenshot(screenshotRequestId)
                         Log.w(TAG, "MAX black-content screenshot unavailable: code=$errorCode")
                     }
                 }
             )
         }.onFailure {
-            endScreenshot()
+            endScreenshot(screenshotRequestId)
             Log.w(TAG, "MAX black-content scan could not start", it)
         }
     }
@@ -120,7 +120,7 @@ internal class MaxBlackContentDetector(
             Log.w(TAG, "Android 10 black-content scan unavailable: Shizuku permission missing")
             return
         }
-        if (!beginScreenshot()) return
+        val screenshotRequestId = beginScreenshot() ?: return
         Thread({
             var transferred = false
             try {
@@ -138,13 +138,13 @@ internal class MaxBlackContentDetector(
                 }
                 handler.post {
                     try { windowRects.forEach { windowRect -> analyzeBitmap(bitmap, windowRect, expectedPackage, windowRect) } }
-                    finally { bitmap.recycle(); endScreenshot() }
+                    finally { bitmap.recycle(); endScreenshot(screenshotRequestId) }
                 }
                 transferred = true
             } catch (error: Throwable) {
                 Log.w(TAG, "Android 10 Shizuku screenshot failed", error)
             } finally {
-                if (!transferred) endScreenshot()
+                if (!transferred) endScreenshot(screenshotRequestId)
             }
         }, "max-black-screenshot").start()
     }
