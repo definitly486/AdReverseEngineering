@@ -89,6 +89,14 @@ class AdCloseAccessibilityService : AccessibilityService() {
                         targetTask.bounds
                     )
 
+                if (closed) {
+                    // MAX can immediately create a replacement task with the same
+                    // screen bounds. Clear the old per-bounds "already reported"
+                    // state so the replacement window is checked and can be closed.
+                    blackContentDetector.resetWindowAfterClose(targetBounds)
+                    Log.i(TAG, "MAX_BLACK_STATE_RESET_AFTER_CLOSE package=$expectedPackage bounds=$targetBounds")
+                }
+
                 val now = SystemClock.elapsedRealtime()
                 getSharedPreferences(AdAutoCloser.PREFS, MODE_PRIVATE).edit()
                     .putLong(AdAutoCloser.KEY_LAST_CLICK, now)
