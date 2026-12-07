@@ -16,6 +16,7 @@ import android.os.SystemClock
 import java.util.concurrent.Executor
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.ConcurrentHashMap
 import android.util.Log
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
@@ -46,53 +47,67 @@ class AdCloseAccessibilityService : AccessibilityService() {
     private var screenshotTimeout: Runnable? = null
     private data class MaxTaskWindow(val taskId: Int, val userId: Int, val bounds: Rect, val packageName: String)
     @Volatile private var visibleMaxTaskWindows: List<MaxTaskWindow> = emptyList()
+    private val blackWindowCloseInFlight = ConcurrentHashMap.newKeySet<String>()
     // Screenshot callbacks and full-frame bitmap conversion must never run on the UI thread.
     private val screenshotThread = HandlerThread("adcoin-screenshot").apply { start() }
     private val screenshotHandler = Handler(screenshotThread.looper)
     private val blackContentDetector by lazy {
         MaxBlackContentDetector(this, screenshotHandler, { beginSharedScreenshot("black-content") }, { requestId -> endSharedScreenshot(requestId) }) { expectedPackage, detectedWindow ->
-        val prefs = getSharedPreferences(AdAutoCloser.PREFS, MODE_PRIVATE)
         if (!ProfileAdWatchState.isActive(this)) {
             Log.w(TAG, "MAX_CLOSE_ABORT reason=watch_inactive package=$expectedPackage")
             return@MaxBlackContentDetector
         }
 
-        // Do not apply CLICK_COOLDOWN_MS here. A normal X click may have just
-        // updated KEY_LAST_CLICK, but black-content task removal is independent
-        // and must still run. The old guard discarded this callback and the
-        // detector's reported latch prevented another attempt.
-        Log.i(TAG, "MAX_CLOSE_REQUEST package=$expectedPackage detectedWindow=$detectedWindow")
-        mainHandler.post {
-            if (!ProfileAdWatchState.isActive(this)) {
-                Log.w(TAG, "MAX_CLOSE_ABORT reason=watch_inactive_before_system_close package=$expectedPackage")
-                return@post
-            }
-            val systemCloseClicked = clickSystemWindowCloseButton(expectedPackage, detectedWindow)
-            if (systemCloseClicked) {
+        // Close each detected MAX task on its own worker. Do not route these
+        // requests through the main-thread caption-click path: a gesture for
+        // one freeform window can delay the close request for the other.
+        val targetBounds = Rect(detectedWindow)
+        val closeKey = targetBounds.flattenToString()
+        if (!blackWindowCloseInFlight.add(closeKey)) {
+            Log.d(TAG, "MAX_CLOSE_SKIP reason=already_in_flight package=$expectedPackage bounds=$targetBounds")
+            return@MaxBlackContentDetector
+        }
+        Log.i(TAG, "MAX_CLOSE_REQUEST package=$expectedPackage detectedWindow=$targetBounds")
+        Thread({
+            try {
+                if (!ProfileAdWatchState.isActive(this)) {
+                    Log.w(TAG, "MAX_CLOSE_ABORT reason=watch_inactive_before_task_remove package=$expectedPackage bounds=$targetBounds")
+                    return@Thread
+                }
+
+                // Query fresh task identities independently for each window.
+                // userId is retained only for validating/removing the exact task;
+                // it is deliberately not part of the detector/in-flight key.
+                val targetTask = queryVisibleMaxTaskWindows(expectedPackage)
+                    .firstOrNull { it.packageName == expectedPackage && it.bounds == targetBounds }
+                val closed = targetTask != null &&
+                    ProfileAdWatchState.isActive(this) &&
+                    closeMaxFreeformTask(
+                        expectedPackage,
+                        targetTask.taskId,
+                        targetTask.userId,
+                        targetTask.bounds
+                    )
+
                 val now = SystemClock.elapsedRealtime()
-                prefs.edit()
+                getSharedPreferences(AdAutoCloser.PREFS, MODE_PRIVATE).edit()
                     .putLong(AdAutoCloser.KEY_LAST_CLICK, now)
                     .putBoolean(MaxBlackContentDetector.KEY_DETECTED, true)
                     .putLong(MaxBlackContentDetector.KEY_DETECTED_AT, now)
-                    .putString(AdAutoCloser.KEY_LAST_RESULT, "type=BLACK_MAX_CONTENT package=$expectedPackage window=$detectedWindow systemWindowClose=true")
+                    .putString(
+                        AdAutoCloser.KEY_LAST_RESULT,
+                        "type=BLACK_MAX_CONTENT package=$expectedPackage window=$targetBounds taskClosed=$closed"
+                    )
                     .apply()
-                Log.w(TAG, "MAX black content dismissed with system window close button package=$expectedPackage")
-            } else {
-                Log.w(TAG, "SYSTEM_WINDOW_CLOSE_NOT_FOUND package=$expectedPackage; trying task-removal fallback")
-                Thread({
-                    val targetTask = visibleMaxTaskWindows.firstOrNull { it.packageName == expectedPackage && it.bounds == detectedWindow }
-                    val closed = if (ProfileAdWatchState.isActive(this) && targetTask != null) closeMaxFreeformTask(expectedPackage, targetTask.taskId, targetTask.userId, targetTask.bounds) else false
-                    val now = SystemClock.elapsedRealtime()
-                    prefs.edit()
-                        .putLong(AdAutoCloser.KEY_LAST_CLICK, now)
-                        .putBoolean(MaxBlackContentDetector.KEY_DETECTED, true)
-                        .putLong(MaxBlackContentDetector.KEY_DETECTED_AT, now)
-                        .putString(AdAutoCloser.KEY_LAST_RESULT, "type=BLACK_MAX_CONTENT package=$expectedPackage window=$detectedWindow taskClosed=$closed")
-                        .apply()
-                    Log.w(TAG, "MAX black content task-removal fallback package=$expectedPackage success=$closed")
-                }, "max-task-close-fallback").start()
+                Log.w(
+                    TAG,
+                    "MAX black content task removal package=$expectedPackage bounds=$targetBounds " +
+                        "taskId=${targetTask?.taskId} userId=${targetTask?.userId} success=$closed"
+                )
+            } finally {
+                blackWindowCloseInFlight.remove(closeKey)
             }
-        }
+        }, "max-black-close-${targetBounds.left}-${targetBounds.top}").start()
     } }
     private val mainHandler = Handler(Looper.getMainLooper())
     @Volatile private var blackWatchdogScheduled = false
