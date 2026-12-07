@@ -216,10 +216,11 @@ class MainActivity : ComponentActivity() {
             this,
             AdCloseAccessibilityService::class.java
         )
-        val enabledServices = Settings.Secure.getStringForUser(
+        // Settings.Secure reads the calling app user's settings through this resolver.
+        // Because MainActivity runs inside the owning profile, this check is profile-scoped.
+        val enabledServices = Settings.Secure.getString(
             contentResolver,
-            Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES,
-            currentProfileId
+            Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES
         ) ?: return false
 
         return enabledServices.split(':').any { flattenedComponent ->
