@@ -91,7 +91,7 @@ jobs:
       - name: Upload APK as workflow artifact
         uses: actions/upload-artifact@v4
         with:
-          name: AdCoin-${{ github.ref_name }}-${{ github.sha }}
+          name: AdCoin-${{ github.sha }}
           path: android/app/build/outputs/apk/release/AdCoin-*.apk
           if-no-files-found: error
           retention-days: 30
