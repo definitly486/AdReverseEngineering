@@ -119,7 +119,7 @@ class AdCloseAccessibilityService : AccessibilityService() {
                     .putString(
                         AdAutoCloser.KEY_LAST_RESULT,
                         "type=BLACK_MAX_CONTENT package=$expectedPackage taskId=${detectedTarget.taskId} " +
-                            "userId=${detectedTarget.userId} window=$targetBounds taskClosed=$closed",
+                            "userId=${detectedTarget.userId} window=$targetBounds taskClosed=$closed"
                     )
                     .apply()
                 Log.w(
