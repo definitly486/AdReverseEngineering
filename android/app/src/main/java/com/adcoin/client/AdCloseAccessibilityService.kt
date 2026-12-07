@@ -128,52 +128,57 @@ class AdCloseAccessibilityService : AccessibilityService() {
 
             val expectedPackage = ProfileAdWatchState.adPackage(this@AdCloseAccessibilityService) ?: observedAdPackage
             if (!expectedPackage.isNullOrBlank()) {
-                // Snapshot AccessibilityWindowInfo on the service thread. Its id is
-                // the handle required by takeScreenshotOfWindow(); task bounds alone
-                // are never used as a substitute for a real window capture.
-                val accessibilityWindows = runCatching {
-                    val allWindows = windows
-                    val snapshots = allWindows.mapNotNull { window ->
-                        val bounds = Rect().also(window::getBoundsInScreen)
-                        val root = runCatching { window.root }.getOrNull()
-                        val packageName = root?.packageName?.toString()
-                        Log.i(
-                            TAG,
-                            "MAX_ACCESSIBILITY_WINDOW windowId=${window.id} type=${window.type} " +
-                                "active=${window.isActive} focused=${window.isFocused} " +
-                                "package=${packageName ?: "null"} rootAvailable=${root != null} bounds=$bounds"
-                        )
-                        if (packageName != expectedPackage || bounds.isEmpty) {
-                            null
-                        } else {
-                            MaxAccessibilityWindow(window.id, bounds, packageName)
-                        }
-                    }
-                    Log.i(
-                        TAG,
-                        "MAX_ACCESSIBILITY_WINDOWS_SNAPSHOT expectedPackage=$expectedPackage " +
-                            "total=${allWindows.size} matching=${snapshots.size}"
-                    )
-                    snapshots
-                }.onFailure { Log.w(TAG, "BLACK_WATCHDOG_WINDOWS_FAILED package=$expectedPackage", it) }
-                    .getOrDefault(emptyList())
-
+                // Query privileged task state first, then snapshot AccessibilityWindowInfo
+                // on the service thread. Taking the accessibility snapshot before the
+                // task query made the two lists describe different moments; during
+                // window transitions this intermittently left one profile unmapped.
                 Thread({
                     val tasks = queryVisibleMaxTaskWindows(expectedPackage)
                     visibleMaxTaskWindows = tasks
-                    if (tasks.isNotEmpty()) {
-                        Log.i(TAG, "MAX_TASK_WINDOWS_REFRESHED count=${tasks.size} tasks=${tasks.joinToString { "taskId=${it.taskId}/user=${it.userId}/bounds=${it.bounds}" }}")
-                        val targets = resolveMaxWindowCaptureTargets(tasks, accessibilityWindows)
-                        if (targets.isNotEmpty()) {
-                            blackContentDetector.scanWindows(
-                                targets.map { MaxBlackContentDetector.WindowCaptureTarget(it.first, Rect(it.second)) },
-                                expectedPackage
-                            )
-                        } else {
-                            Log.w(TAG, "MAX_WINDOW_CAPTURE_SKIP reason=no_matching_accessibility_window tasks=${tasks.size} accessibilityWindows=${accessibilityWindows.size}")
+                    mainHandler.post {
+                        if (!blackWatchdogScheduled || !ProfileAdWatchState.isActive(this@AdCloseAccessibilityService)) {
+                            Log.d(TAG, "MAX_WINDOW_CAPTURE_SKIP reason=watchdog_inactive_after_task_query")
+                            return@post
                         }
-                    } else {
-                        Log.d(TAG, "BLACK_WATCHDOG_WAIT package=$expectedPackage reason=no_visible_max_task")
+
+                        val accessibilityWindows = runCatching {
+                            val allWindows = windows
+                            val snapshots = allWindows.mapNotNull { window ->
+                                val bounds = Rect().also(window::getBoundsInScreen)
+                                val root = runCatching { window.root }.getOrNull()
+                                val packageName = root?.packageName?.toString()
+                                Log.i(
+                                    TAG,
+                                    "MAX_ACCESSIBILITY_WINDOW windowId=${window.id} type=${window.type} " +
+                                        "active=${window.isActive} focused=${window.isFocused} " +
+                                        "package=${packageName ?: "null"} rootAvailable=${root != null} bounds=$bounds"
+                                )
+                                if (packageName != expectedPackage || bounds.isEmpty) null
+                                else MaxAccessibilityWindow(window.id, bounds, packageName)
+                            }
+                            Log.i(
+                                TAG,
+                                "MAX_ACCESSIBILITY_WINDOWS_SNAPSHOT expectedPackage=$expectedPackage " +
+                                    "total=${allWindows.size} matching=${snapshots.size}"
+                            )
+                            snapshots
+                        }.onFailure { Log.w(TAG, "BLACK_WATCHDOG_WINDOWS_FAILED package=$expectedPackage", it) }
+                            .getOrDefault(emptyList())
+
+                        if (tasks.isNotEmpty()) {
+                            Log.i(TAG, "MAX_TASK_WINDOWS_REFRESHED count=${tasks.size} tasks=${tasks.joinToString { "taskId=${it.taskId}/user=${it.userId}/bounds=${it.bounds}" }}")
+                            val targets = resolveMaxWindowCaptureTargets(tasks, accessibilityWindows)
+                            if (targets.isNotEmpty()) {
+                                blackContentDetector.scanWindows(
+                                    targets.map { MaxBlackContentDetector.WindowCaptureTarget(it.first, Rect(it.second)) },
+                                    expectedPackage
+                                )
+                            } else {
+                                Log.w(TAG, "MAX_WINDOW_CAPTURE_SKIP reason=no_matching_accessibility_window tasks=${tasks.size} accessibilityWindows=${accessibilityWindows.size}")
+                            }
+                        } else {
+                            Log.d(TAG, "BLACK_WATCHDOG_WAIT package=$expectedPackage reason=no_visible_max_task")
+                        }
                     }
                 }, "max-task-window-scan").start()
             }
