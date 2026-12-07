@@ -23,8 +23,8 @@ import java.util.concurrent.Executor
 internal class MaxBlackContentDetector(
     private val service: AccessibilityService,
     private val handler: Handler,
-    private val beginScreenshot: () -> Boolean,
-    private val endScreenshot: () -> Unit,
+    private val beginScreenshot: () -> Long?,
+    private val endScreenshot: (Long) -> Unit,
     private val onBlackContent: (String) -> Unit
 ) {
     // scan() completes on the screenshot handler, while reset() can be called
@@ -50,7 +50,7 @@ internal class MaxBlackContentDetector(
             return
         }
 
-        if (!beginScreenshot()) return
+        val screenshotGeneration = beginScreenshot() ?: return
 
         runCatching {
             service.takeScreenshot(
@@ -95,18 +95,18 @@ internal class MaxBlackContentDetector(
                             }
                         } finally {
                             buffer.close()
-                            endScreenshot()
+                            endScreenshot(screenshotGeneration)
                         }
                     }
 
                     override fun onFailure(errorCode: Int) {
-                        endScreenshot()
+                        endScreenshot(screenshotGeneration)
                         Log.w(TAG, "MAX black-content screenshot unavailable: code=$errorCode")
                     }
                 }
             )
         }.onFailure {
-            endScreenshot()
+            endScreenshot(screenshotGeneration)
             Log.w(TAG, "MAX black-content scan could not start", it)
         }
     }
@@ -138,13 +138,13 @@ internal class MaxBlackContentDetector(
                 }
                 handler.post {
                     try { analyzeBitmap(bitmap, windowRect, expectedPackage) }
-                    finally { bitmap.recycle(); endScreenshot() }
+                    finally { bitmap.recycle(); endScreenshot(screenshotGeneration) }
                 }
                 transferred = true
             } catch (error: Throwable) {
                 Log.w(TAG, "Android 10 Shizuku screenshot failed", error)
             } finally {
-                if (!transferred) endScreenshot()
+                if (!transferred) endScreenshot(screenshotGeneration)
             }
         }, "max-black-screenshot").start()
     }
