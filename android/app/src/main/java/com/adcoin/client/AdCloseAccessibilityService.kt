@@ -36,7 +36,7 @@ class AdCloseAccessibilityService : AccessibilityService() {
 
     // Android creates the service in the profile where it is enabled; do not hardcode a user ID.
     private val serviceUserId: Int
-        get() = UserHandle.getUserId(Process.myUid())
+        get() = UserHandle.myUserId()
 
     private var lastTreeDumpAt = 0L
     private var armedAt = 0L
