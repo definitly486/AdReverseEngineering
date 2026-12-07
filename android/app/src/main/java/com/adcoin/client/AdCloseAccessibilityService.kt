@@ -41,7 +41,7 @@ class AdCloseAccessibilityService : AccessibilityService() {
     private var lastScreenshotRequestAt = 0L
     @Volatile private var screenshotInFlight = false
     // AccessibilityWindowInfo.id captured only from AppLovinFullscreenActivity events.
-    @Volatile private var maxActivityWindowId: Int = AccessibilityWindowInfo.UNDEFINED_WINDOW_ID
+    @Volatile private var maxActivityWindowId: Int = UNKNOWN_ACCESSIBILITY_WINDOW_ID
     // Screenshot callbacks and full-frame bitmap conversion must never run on the UI thread.
     private val screenshotThread = HandlerThread("adcoin-screenshot").apply { start() }
     private val screenshotHandler = Handler(screenshotThread.looper)
@@ -123,7 +123,7 @@ class AdCloseAccessibilityService : AccessibilityService() {
                 val targetWindowId = maxActivityWindowId
                 val targetWindow = findMaxActivityWindow(expectedPackage)
                 val root = targetWindow?.root
-                if (targetWindowId != AccessibilityWindowInfo.UNDEFINED_WINDOW_ID && root != null) {
+                if (targetWindowId != UNKNOWN_ACCESSIBILITY_WINDOW_ID && root != null) {
                     Log.d(TAG, "BLACK_WATCHDOG_SCAN package=$expectedPackage windowId=$targetWindowId layer=${targetWindow.layer}")
                     blackContentDetector.scan(listOf(root), expectedPackage)
                 } else {
@@ -165,7 +165,7 @@ class AdCloseAccessibilityService : AccessibilityService() {
 
     private fun findMaxActivityWindow(expectedPackage: String): AccessibilityWindowInfo? {
         val targetId = maxActivityWindowId
-        if (targetId == AccessibilityWindowInfo.UNDEFINED_WINDOW_ID) return null
+        if (targetId == UNKNOWN_ACCESSIBILITY_WINDOW_ID) return null
         return runCatching {
             windows.firstOrNull { window ->
                 window.id == targetId && window.root?.packageName?.toString() == expectedPackage
@@ -177,7 +177,7 @@ class AdCloseAccessibilityService : AccessibilityService() {
 
     private fun isMaxAccessibilityWindowVisible(expectedPackage: String): Boolean {
         val targetId = maxActivityWindowId
-        if (targetId == AccessibilityWindowInfo.UNDEFINED_WINDOW_ID) {
+        if (targetId == UNKNOWN_ACCESSIBILITY_WINDOW_ID) {
             Log.w(TAG, "SYSTEM_WINDOW_CLOSE_VERIFY_BLOCKED reason=max_window_id_unknown package=$expectedPackage")
             // Unknown is not proof that MAX disappeared. Keep the retry flow
             // unverified rather than falsely reporting a successful close.
@@ -198,7 +198,7 @@ class AdCloseAccessibilityService : AccessibilityService() {
         // Bind the search to the exact MAX accessibility window. System caption
         // controls belonging to other app windows (including MainActivity) are excluded.
         val targetWindowId = maxActivityWindowId
-        if (targetWindowId == AccessibilityWindowInfo.UNDEFINED_WINDOW_ID) {
+        if (targetWindowId == UNKNOWN_ACCESSIBILITY_WINDOW_ID) {
             Log.w(TAG, "SYSTEM_WINDOW_CLOSE_BLOCKED reason=max_window_id_unknown package=$expectedPackage")
             return false
         }
@@ -361,7 +361,7 @@ class AdCloseAccessibilityService : AccessibilityService() {
         val prefs = getSharedPreferences(AdAutoCloser.PREFS, MODE_PRIVATE)
         if (!prefs.getBoolean(AdAutoCloser.KEY_ACTIVE, false)) {
             armedAt = 0L
-            maxActivityWindowId = AccessibilityWindowInfo.UNDEFINED_WINDOW_ID
+            maxActivityWindowId = UNKNOWN_ACCESSIBILITY_WINDOW_ID
             blackContentDetector.reset("ad_watch_stopped")
             return
         }
@@ -379,7 +379,7 @@ class AdCloseAccessibilityService : AccessibilityService() {
         val eventPackage = event.packageName?.toString()
         if (eventPackage == "com.pavloffmedev.dcn" &&
             eventClass == MAX_ACTIVITY_CLASS &&
-            event.windowId != AccessibilityWindowInfo.UNDEFINED_WINDOW_ID
+            event.windowId != UNKNOWN_ACCESSIBILITY_WINDOW_ID
         ) {
             maxActivityWindowId = event.windowId
             Log.i(TAG, "MAX_ACCESSIBILITY_WINDOW_TRACKED windowId=${event.windowId} eventType=${event.eventType}")
@@ -1130,6 +1130,7 @@ class AdCloseAccessibilityService : AccessibilityService() {
     companion object {
         private const val TAG = "AdCoin.AccessClose"
         private const val MAX_ACTIVITY_CLASS = "com.applovin.adview.AppLovinFullscreenActivity"
+        private const val UNKNOWN_ACCESSIBILITY_WINDOW_ID = -1
         private const val CLICK_COOLDOWN_MS = 800L
         private const val TREE_DUMP_INTERVAL_MS = 2000L
         private const val VISUAL_SCAN_INTERVAL_MS = 1200L
