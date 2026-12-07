@@ -48,7 +48,7 @@ class AdCloseAccessibilityService : AccessibilityService() {
     // Screenshot callbacks and full-frame bitmap conversion must never run on the UI thread.
     private val screenshotThread = HandlerThread("adcoin-screenshot").apply { start() }
     private val screenshotHandler = Handler(screenshotThread.looper)
-    private val blackContentDetector by lazy {
+    private val blackContentDetector: MaxBlackContentDetector by lazy {
         MaxBlackContentDetector(this, screenshotHandler, { beginSharedScreenshot("black-content") }, { requestId -> endSharedScreenshot(requestId) }) { expectedPackage, detectedWindow ->
         if (!ProfileAdWatchState.isActive(this)) {
             Log.w(TAG, "MAX_CLOSE_ABORT reason=watch_inactive package=$expectedPackage")
