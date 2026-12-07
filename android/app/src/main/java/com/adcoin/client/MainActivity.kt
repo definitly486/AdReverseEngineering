@@ -1,6 +1,7 @@
 
 package com.adcoin.client
 
+import android.accessibilityservice.AccessibilityServiceInfo
 import android.content.ComponentName
 import android.content.Intent
 import android.provider.Settings
@@ -8,6 +9,7 @@ import android.os.Bundle
 import android.content.pm.PackageManager
 import android.widget.Toast
 import android.util.Log
+import android.view.accessibility.AccessibilityManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.*
@@ -216,15 +218,14 @@ class MainActivity : ComponentActivity() {
             this,
             AdCloseAccessibilityService::class.java
         )
-        // Settings.Secure reads the calling app user's settings through this resolver.
-        // Because MainActivity runs inside the owning profile, this check is profile-scoped.
-        val enabledServices = Settings.Secure.getString(
-            contentResolver,
-            Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES
-        ) ?: return false
-
-        return enabledServices.split(':').any { flattenedComponent ->
-            ComponentName.unflattenFromString(flattenedComponent) == expectedComponent
+        // Managed profiles share the parent's Accessibility state. The framework
+        // resolves this query to the parent user and returns services actually bound.
+        val manager = getSystemService(AccessibilityManager::class.java) ?: return false
+        return manager.getEnabledAccessibilityServiceList(
+            AccessibilityServiceInfo.FEEDBACK_ALL_MASK
+        ).any { serviceInfo ->
+            val resolved = serviceInfo.resolveInfo?.serviceInfo ?: return@any false
+            ComponentName(resolved.packageName, resolved.name) == expectedComponent
         }
     }
 
@@ -265,7 +266,7 @@ class MainActivity : ComponentActivity() {
                 val target = ComponentName(this, AdCloseAccessibilityService::class.java).flattenToString()
                 // Preserve every other accessibility service already enabled by the user.
                 val command = """
-                    USER_ID=${currentProfileId}
+                    USER_ID=0
                     TARGET='$target'
                     CURRENT=${'$'}(settings --user "${'$'}USER_ID" get secure enabled_accessibility_services)
                     case ":${'$'}CURRENT:" in
@@ -292,7 +293,7 @@ class MainActivity : ComponentActivity() {
                 val process = Shizuku.newProcess(arrayOf("sh", "-c", command), null, null)
                 val output = process.inputStream.bufferedReader().use { it.readText() }
                 val exitCode = process.waitFor()
-                Log.i(TAG, "Shizuku Accessibility enable user=${currentProfileId} exit=$exitCode output=$output")
+                Log.i(TAG, "Shizuku Accessibility enable parentUser=0 exit=$exitCode output=$output")
                 runOnUiThread {
                     if (exitCode == 0) {
                         window.decorView.postDelayed({
