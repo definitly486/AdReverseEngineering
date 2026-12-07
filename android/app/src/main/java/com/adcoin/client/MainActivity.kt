@@ -7,6 +7,7 @@ import android.view.accessibility.AccessibilityManager
 import android.content.Intent
 import android.provider.Settings
 import android.os.Bundle
+import android.os.UserManager
 import android.content.pm.PackageManager
 import android.widget.Toast
 import android.util.Log
@@ -246,15 +247,11 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun isAdCloseAccessibilityServiceEnabled(): Boolean {
-        val expectedComponent = ComponentName(
-            this,
-            AdCloseAccessibilityService::class.java
-        )
         val manager = getSystemService(AccessibilityManager::class.java) ?: return false
         val expectedClassName = AdCloseAccessibilityService::class.java.name
 
-        // The secure setting can contain a stale component string even when
-        // PackageManager does not expose the service to this Android user.
+        // Accessibility state is shared by a managed profile and its parent.
+        // AccessibilityManager resolves profile callers to the parent user.
         val installed = manager.installedAccessibilityServiceList.any { info ->
             val service = info.resolveInfo.serviceInfo
             service.packageName == packageName && service.name == expectedClassName
@@ -265,20 +262,35 @@ class MainActivity : ComponentActivity() {
             val service = info.resolveInfo.serviceInfo
             service.packageName == packageName && service.name == expectedClassName
         }
-        val enabledInSettings = Settings.Secure.getString(
-            contentResolver,
-            Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES
-        )?.split(':')?.any { flattenedComponent ->
-            ComponentName.unflattenFromString(flattenedComponent) == expectedComponent
-        } == true
 
+        val processUserId = android.os.Process.myUid() / 100000
         Log.i(
             TAG,
-            "ACCESSIBILITY_STATE userId=${(android.os.Process.myUid() / 100000)} " +
-                "installed=$installed enabledByManager=$enabledByManager " +
-                "enabledInSettings=$enabledInSettings"
+            "ACCESSIBILITY_STATE processUserId=$processUserId " +
+                "installed=$installed enabledByManager=$enabledByManager"
         )
-        return installed && enabledByManager && enabledInSettings
+        return installed && enabledByManager
+    }
+
+    /**
+     * Android registers Accessibility services for the profile-group parent,
+     * not separately for a managed profile. getUserProfiles() exposes the
+     * associated parent to an app running inside that profile.
+     */
+    private fun getAccessibilityOwnerUserId(): Int {
+        val processUserId = android.os.Process.myUid() / 100000
+        val userManager = getSystemService(UserManager::class.java)
+        if (userManager?.isManagedProfile != true) return processUserId
+
+        val parentUserId = userManager.userProfiles
+            .firstOrNull { it.identifier != processUserId }
+            ?.identifier
+
+        if (parentUserId == null) {
+            Log.w(TAG, "ACCESSIBILITY_PARENT_NOT_FOUND processUserId=$processUserId")
+            return processUserId
+        }
+        return parentUserId
     }
 
     private fun requestEnableAccessibilityViaShizuku() {
@@ -317,13 +329,18 @@ class MainActivity : ComponentActivity() {
                 }
 
                 val target = ComponentName(this, AdCloseAccessibilityService::class.java).flattenToString()
-                val androidUserId = (android.os.Process.myUid() / 100000)
-                Log.i(TAG, "ACCESSIBILITY_ENABLE_REQUEST userId=$androidUserId component=$target")
-                // Shizuku's shell identity is not the app's profile identity.
-                // Always scope secure settings to the user that owns this Activity.
-                // Preserve every other accessibility service enabled for that user.
+                val processUserId = android.os.Process.myUid() / 100000
+                val accessibilityUserId = getAccessibilityOwnerUserId()
+                Log.i(
+                    TAG,
+                    "ACCESSIBILITY_ENABLE_REQUEST processUserId=$processUserId " +
+                        "accessibilityUserId=$accessibilityUserId component=$target"
+                )
+                // Preserve every other enabled service in the profile group's
+                // parent Accessibility state; writing to the managed-profile ID
+                // does not register an Accessibility service on Android.
                 val command = """
-                    USER_ID=$androidUserId
+                    USER_ID=$accessibilityUserId
                     TARGET='$target'
                     CURRENT=${'$'}(settings --user "${'$'}USER_ID" get secure enabled_accessibility_services)
                     case ":${'$'}CURRENT:" in
@@ -350,7 +367,7 @@ class MainActivity : ComponentActivity() {
                 val process = Shizuku.newProcess(arrayOf("sh", "-c", command), null, null)
                 val output = process.inputStream.bufferedReader().use { it.readText() }
                 val exitCode = process.waitFor()
-                Log.i(TAG, "Shizuku Accessibility enable userId=$androidUserId exit=$exitCode output=$output")
+                Log.i(TAG, "Shizuku Accessibility enable accessibilityUserId=$accessibilityUserId exit=$exitCode output=$output")
                 runOnUiThread {
                     if (exitCode == 0) {
                         window.decorView.postDelayed({
