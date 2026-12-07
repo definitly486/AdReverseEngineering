@@ -43,13 +43,19 @@ class AdCloseAccessibilityService : AccessibilityService() {
     private var screenshotTimeout: Runnable? = null
     private data class MaxTaskWindow(val taskId: Int, val userId: Int, val bounds: Rect, val packageName: String)
     private data class MaxAccessibilityWindow(val id: Int, val bounds: Rect, val packageName: String?, val type: Int, val rootUnavailable: Boolean)
+    private data class MaxWindowCaptureTarget(
+        val taskId: Int,
+        val userId: Int,
+        val accessibilityWindowId: Int,
+        val bounds: Rect
+    )
     @Volatile private var visibleMaxTaskWindows: List<MaxTaskWindow> = emptyList()
     private val blackWindowCloseInFlight = ConcurrentHashMap.newKeySet<String>()
     // Screenshot callbacks and full-frame bitmap conversion must never run on the UI thread.
     private val screenshotThread = HandlerThread("adcoin-screenshot").apply { start() }
     private val screenshotHandler = Handler(screenshotThread.looper)
     private val blackContentDetector: MaxBlackContentDetector by lazy {
-        MaxBlackContentDetector(this, screenshotHandler, { beginSharedScreenshot("black-content") }, { requestId -> endSharedScreenshot(requestId) }) { expectedPackage, detectedWindow ->
+        MaxBlackContentDetector(this, screenshotHandler, { beginSharedScreenshot("black-content") }, { requestId -> endSharedScreenshot(requestId) }) { expectedPackage, detectedTarget ->
         if (!ProfileAdWatchState.isActive(this)) {
             Log.w(TAG, "MAX_CLOSE_ABORT reason=watch_inactive package=$expectedPackage")
             return@MaxBlackContentDetector
@@ -58,13 +64,17 @@ class AdCloseAccessibilityService : AccessibilityService() {
         // Close each detected MAX task on its own worker. Do not route these
         // requests through the main-thread caption-click path: a gesture for
         // one freeform window can delay the close request for the other.
-        val targetBounds = Rect(detectedWindow)
+        val targetBounds = Rect(detectedTarget.bounds)
         val closeKey = targetBounds.flattenToString()
         if (!blackWindowCloseInFlight.add(closeKey)) {
             Log.d(TAG, "MAX_CLOSE_SKIP reason=already_in_flight package=$expectedPackage bounds=$targetBounds")
             return@MaxBlackContentDetector
         }
-        Log.i(TAG, "MAX_CLOSE_REQUEST package=$expectedPackage detectedWindow=$targetBounds")
+        Log.i(
+            TAG,
+            "MAX_CLOSE_REQUEST package=$expectedPackage taskId=${detectedTarget.taskId} " +
+                "userId=${detectedTarget.userId} windowId=${detectedTarget.accessibilityWindowId} bounds=$targetBounds"
+        )
         Thread({
             try {
                 if (!ProfileAdWatchState.isActive(this)) {
@@ -72,18 +82,25 @@ class AdCloseAccessibilityService : AccessibilityService() {
                     return@Thread
                 }
 
-                // Query fresh task identities independently for each window.
-                // userId is retained only for validating/removing the exact task;
-                // it is deliberately not part of the detector/in-flight key.
+                // Preserve the task identity selected when this exact window
+                // was mapped. Bounds alone are not a stable identity: Android
+                // can move the two profile ads between freeform rectangles.
+                // userId remains metadata for exact task validation/removal,
+                // never part of the detector or in-flight state key.
                 val targetTask = queryVisibleMaxTaskWindows(expectedPackage)
-                    .firstOrNull { it.packageName == expectedPackage && it.bounds == targetBounds }
+                    .firstOrNull {
+                        it.taskId == detectedTarget.taskId &&
+                            it.userId == detectedTarget.userId &&
+                            it.packageName == expectedPackage &&
+                            it.bounds == targetBounds
+                    }
                 val closed = targetTask != null &&
                     ProfileAdWatchState.isActive(this) &&
                     closeMaxFreeformTask(
                         expectedPackage,
-                        targetTask.taskId,
-                        targetTask.userId,
-                        targetTask.bounds
+                        detectedTarget.taskId,
+                        detectedTarget.userId,
+                        targetBounds
                     )
 
                 if (closed) {
@@ -101,13 +118,15 @@ class AdCloseAccessibilityService : AccessibilityService() {
                     .putLong(MaxBlackContentDetector.KEY_DETECTED_AT, now)
                     .putString(
                         AdAutoCloser.KEY_LAST_RESULT,
-                        "type=BLACK_MAX_CONTENT package=$expectedPackage window=$targetBounds taskClosed=$closed"
+                        "type=BLACK_MAX_CONTENT package=$expectedPackage taskId=${detectedTarget.taskId} " +
+                            "userId=${detectedTarget.userId} window=$targetBounds taskClosed=$closed",
                     )
                     .apply()
                 Log.w(
                     TAG,
                     "MAX black content task removal package=$expectedPackage bounds=$targetBounds " +
-                        "taskId=${targetTask?.taskId} userId=${targetTask?.userId} success=$closed"
+                        "taskId=${detectedTarget.taskId} userId=${detectedTarget.userId} " +
+                        "taskFound=${targetTask != null} success=$closed"
                 )
             } finally {
                 blackWindowCloseInFlight.remove(closeKey)
@@ -202,8 +221,7 @@ class AdCloseAccessibilityService : AccessibilityService() {
         // window, rather than discarding the first profile when the next snapshot
         // contains only the other one.
         accessibilityWindows.forEach { candidate ->
-            val key = "${candidate.id}:${candidate.bounds.flattenToString()}"
-            accumulatedWindows[key] = candidate
+            accumulatedWindows[candidate.id.toString()] = candidate
         }
 
         val targets = resolveMaxWindowCaptureTargets(tasks, accumulatedWindows.values.toList())
@@ -256,7 +274,14 @@ class AdCloseAccessibilityService : AccessibilityService() {
                     "mapped=${targets.size} snapshots=${attempt + 1}"
             )
             blackContentDetector.scanWindows(
-                targets.map { MaxBlackContentDetector.WindowCaptureTarget(it.first, Rect(it.second)) },
+                targets.map {
+                    MaxBlackContentDetector.WindowCaptureTarget(
+                        it.accessibilityWindowId,
+                        Rect(it.bounds),
+                        it.taskId,
+                        it.userId
+                    )
+                },
                 expectedPackage
             )
         } else {
@@ -271,7 +296,7 @@ class AdCloseAccessibilityService : AccessibilityService() {
     private fun resolveMaxWindowCaptureTargets(
         tasks: List<MaxTaskWindow>,
         accessibilityWindows: List<MaxAccessibilityWindow>
-    ): List<Pair<Int, Rect>> {
+    ): List<MaxWindowCaptureTarget> {
         val usedWindowIds = HashSet<Int>()
         return tasks.mapNotNull { task ->
             val taskArea = task.bounds.width().toLong() * task.bounds.height().toLong()
@@ -301,7 +326,12 @@ class AdCloseAccessibilityService : AccessibilityService() {
                 Log.i(TAG, "MAX_WINDOW_CAPTURE_MAPPED taskId=${task.taskId} userId=${task.userId} windowId=${match.first.id} " +
                     "package=${match.first.packageName ?: "unknown"} rootUnavailable=${match.first.rootUnavailable} " +
                     "taskBounds=${task.bounds} windowBounds=${match.first.bounds}")
-                match.first.id to Rect(match.first.bounds)
+                MaxWindowCaptureTarget(
+                    task.taskId,
+                    task.userId,
+                    match.first.id,
+                    Rect(match.first.bounds)
+                )
             }
         }
     }
