@@ -490,6 +490,9 @@ class AdCloseAccessibilityService : AccessibilityService() {
                 Executor { command -> screenshotHandler.post(command) },
                 object : TakeScreenshotCallback {
                     override fun onSuccess(result: ScreenshotResult) {
+                        // The screenshot API has completed. Release the capture gate now;
+                        // pixel analysis below can be expensive and must not block other scans.
+                        endSharedScreenshot()
                         val buffer = result.hardwareBuffer
                         try {
                             val hardwareBitmap = Bitmap.wrapHardwareBuffer(buffer, result.colorSpace)
@@ -544,7 +547,6 @@ class AdCloseAccessibilityService : AccessibilityService() {
                             }
                         } finally {
                             buffer.close()
-                            endSharedScreenshot()
                         }
                     }
 
