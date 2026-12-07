@@ -43,14 +43,17 @@ internal object ProfileAdWatchState {
      * that the managed profile has a fixed user ID.
      */
     fun activeStates(context: Context): List<WatchState> {
-        val userIds = runCatching {
-            context.getSystemService(UserManager::class.java)
-                ?.userProfiles
-                ?.map { it.identifier }
-                ?.toMutableSet()
-                ?.apply { add(Process.myUid() / 100000) }
-                ?: mutableSetOf(Process.myUid() / 100000)
-        }.getOrElse { mutableSetOf(Process.myUid() / 100000) }
+        val currentUserId = Process.myUid() / 100000
+        val userIds: MutableSet<Int> = runCatching {
+            val userManager = context.getSystemService(UserManager::class.java)
+            val profiles: List<android.os.UserHandle> = userManager?.userProfiles ?: emptyList()
+            profiles.mapNotNull { profile: android.os.UserHandle ->
+                runCatching {
+                    val method = android.os.UserHandle::class.java.getMethod("getIdentifier")
+                    method.invoke(profile) as? Int
+                }.getOrNull()
+            }.toMutableSet().apply { add(currentUserId) }
+        }.getOrElse { mutableSetOf(currentUserId) }
 
         val now = SystemClock.elapsedRealtime()
         return userIds.mapNotNull { userId ->
