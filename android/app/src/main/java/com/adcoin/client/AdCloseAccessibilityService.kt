@@ -91,14 +91,14 @@ class AdCloseAccessibilityService : AccessibilityService() {
     private val blackWatchdog = object : Runnable {
         override fun run() {
             val prefs = getSharedPreferences(AdAutoCloser.PREFS, MODE_PRIVATE)
-            if (!ProfileAdWatchState.isActive(this)) {
+            if (!ProfileAdWatchState.isActive(this@AdCloseAccessibilityService)) {
                 blackWatchdogScheduled = false
                 blackContentDetector.reset("watchdog_inactive")
                 Log.i(TAG, "BLACK_WATCHDOG_STOP reason=watch_inactive")
                 return
             }
 
-            val expectedPackage = ProfileAdWatchState.adPackage(this)
+            val expectedPackage = ProfileAdWatchState.adPackage(this@AdCloseAccessibilityService)
             if (!expectedPackage.isNullOrBlank()) {
                 val roots = ArrayList<AccessibilityNodeInfo>()
                 runCatching {
