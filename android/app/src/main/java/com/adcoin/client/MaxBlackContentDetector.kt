@@ -25,25 +25,25 @@ internal class MaxBlackContentDetector(
     private val handler: Handler,
     private val beginScreenshot: () -> Boolean,
     private val endScreenshot: () -> Unit,
-    private val onBlackContent: (String) -> Unit
+    private val onBlackContent: (String, Rect) -> Unit
 ) {
-    private var blackSince = 0L
-    private var reported = false
+    private data class WindowState(var blackSince: Long = 0L, var reported: Boolean = false)
+    private val windowStates = LinkedHashMap<String, WindowState>()
 
     fun scan(roots: List<AccessibilityNodeInfo>, expectedPackage: String) {
-        val root = roots.firstOrNull { it.packageName?.toString() == expectedPackage }
-            ?: run {
-                Log.d(TAG, "SCREENSHOT_SKIP source=black-content reason=no_matching_root package=" + expectedPackage + " roots=" + roots.size)
-                return
-            }
-        val windowRect = Rect().also(root::getBoundsInScreen)
-        if (windowRect.isEmpty) {
-            Log.d(TAG, "SCREENSHOT_SKIP source=black-content reason=empty_window package=" + expectedPackage)
+        val windowRects = roots.asSequence()
+            .filter { it.packageName?.toString() == expectedPackage }
+            .map { Rect().also(it::getBoundsInScreen) }
+            .filterNot { it.isEmpty }
+            .distinctBy { it.flattenToString() }
+            .toList()
+        if (windowRects.isEmpty()) {
+            Log.d(TAG, "SCREENSHOT_SKIP source=black-content reason=no_matching_root package=" + expectedPackage + " roots=" + roots.size)
             return
         }
 
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
-            scanWithShizukuScreenshot(windowRect, expectedPackage)
+            scanWithShizukuScreenshot(windowRects, expectedPackage)
             return
         }
 
@@ -59,37 +59,32 @@ internal class MaxBlackContentDetector(
                         try {
                             val hardwareBitmap = Bitmap.wrapHardwareBuffer(buffer, result.colorSpace)
                                 ?: run { reset("bitmap_unavailable"); return }
-                            val bounds = Rect(
-                                windowRect.left.coerceAtLeast(0),
-                                windowRect.top.coerceAtLeast(0),
-                                windowRect.right.coerceAtMost(hardwareBitmap.width),
-                                windowRect.bottom.coerceAtMost(hardwareBitmap.height)
-                            )
-                            if (bounds.width() < MIN_WINDOW_SIZE || bounds.height() < MIN_WINDOW_SIZE) {
-                                hardwareBitmap.recycle()
-                                reset("window_out_of_screenshot")
-                                return
-                            }
-
-                            // Crop while the screenshot is still hardware-backed. Only the
-                            // ad-window pixels are copied into an ARGB_8888 software bitmap.
-                            val hardwareCrop = Bitmap.createBitmap(
-                                hardwareBitmap, bounds.left, bounds.top, bounds.width(), bounds.height()
-                            )
-                            val bitmap = hardwareCrop.copy(Bitmap.Config.ARGB_8888, false)
-                                ?: run {
-                                    if (hardwareCrop !== hardwareBitmap) hardwareCrop.recycle()
-                                    hardwareBitmap.recycle()
-                                    reset("software_bitmap_unavailable")
-                                    return
+                            for (windowRect in windowRects) {
+                                val bounds = Rect(
+                                    windowRect.left.coerceAtLeast(0),
+                                    windowRect.top.coerceAtLeast(0),
+                                    windowRect.right.coerceAtMost(hardwareBitmap.width),
+                                    windowRect.bottom.coerceAtMost(hardwareBitmap.height)
+                                )
+                                if (bounds.width() < MIN_WINDOW_SIZE || bounds.height() < MIN_WINDOW_SIZE) {
+                                    resetWindow(windowRect, "window_out_of_screenshot")
+                                    continue
                                 }
-                            try {
-                                analyzeBitmap(bitmap, Rect(0, 0, bitmap.width, bitmap.height), expectedPackage)
-                            } finally {
-                                bitmap.recycle()
-                                if (hardwareCrop !== hardwareBitmap) hardwareCrop.recycle()
-                                hardwareBitmap.recycle()
+                                val hardwareCrop = Bitmap.createBitmap(hardwareBitmap, bounds.left, bounds.top, bounds.width(), bounds.height())
+                                val bitmap = hardwareCrop.copy(Bitmap.Config.ARGB_8888, false)
+                                if (bitmap == null) {
+                                    if (hardwareCrop !== hardwareBitmap) hardwareCrop.recycle()
+                                    resetWindow(windowRect, "software_bitmap_unavailable")
+                                    continue
+                                }
+                                try {
+                                    analyzeBitmap(bitmap, Rect(0, 0, bitmap.width, bitmap.height), expectedPackage, windowRect)
+                                } finally {
+                                    bitmap.recycle()
+                                    if (hardwareCrop !== hardwareBitmap) hardwareCrop.recycle()
+                                }
                             }
+                            hardwareBitmap.recycle()
                         } finally {
                             buffer.close()
                             endScreenshot()
@@ -112,7 +107,7 @@ internal class MaxBlackContentDetector(
      * Android 10 compatibility path: takeScreenshot() was added in API 30.
      * Reuse the already-authorized Shizuku shell; no MediaProjection prompt is needed.
      */
-    private fun scanWithShizukuScreenshot(windowRect: Rect, expectedPackage: String) {
+    private fun scanWithShizukuScreenshot(windowRects: List<Rect>, expectedPackage: String) {
         if (!Shizuku.pingBinder() || Shizuku.checkSelfPermission() != PackageManager.PERMISSION_GRANTED) {
             Log.w(TAG, "Android 10 black-content scan unavailable: Shizuku permission missing")
             return
@@ -134,7 +129,7 @@ internal class MaxBlackContentDetector(
                     return@Thread
                 }
                 handler.post {
-                    try { analyzeBitmap(bitmap, windowRect, expectedPackage) }
+                    try { windowRects.forEach { windowRect -> analyzeBitmap(bitmap, windowRect, expectedPackage, windowRect) } }
                     finally { bitmap.recycle(); endScreenshot() }
                 }
                 transferred = true
@@ -146,11 +141,11 @@ internal class MaxBlackContentDetector(
         }, "max-black-screenshot").start()
     }
 
-    private fun analyzeBitmap(bitmap: Bitmap, windowRect: Rect, expectedPackage: String) {
+    private fun analyzeBitmap(bitmap: Bitmap, windowRect: Rect, expectedPackage: String, stateRect: Rect) {
         val bounds = Rect(windowRect.left.coerceAtLeast(0), windowRect.top.coerceAtLeast(0),
             windowRect.right.coerceAtMost(bitmap.width), windowRect.bottom.coerceAtMost(bitmap.height))
         if (bounds.width() < MIN_WINDOW_SIZE || bounds.height() < MIN_WINDOW_SIZE) {
-            reset("window_out_of_screenshot")
+            resetWindow(stateRect, "window_out_of_screenshot")
             return
         }
         val columns = minOf(SAMPLE_SIZE, bounds.width()).coerceAtLeast(1)
@@ -168,31 +163,39 @@ internal class MaxBlackContentDetector(
         val ratio = blackPixels.toFloat() / total
         Log.d(TAG, "SCREENSHOT_OK source=black-content-android10 bitmap=${bitmap.width}x${bitmap.height} window=$bounds sampled=${columns}x${rows} blackRatio=${String.format(Locale.US, "%.3f", ratio)}")
         val now = SystemClock.elapsedRealtime()
+        val state = windowStates.getOrPut(stateRect.flattenToString()) { WindowState() }
         if (ratio >= BLACK_RATIO_THRESHOLD) {
-            if (blackSince == 0L) blackSince = now
-            val duration = now - blackSince
-            if (!reported && duration >= CONFIRMATION_MS) {
-                reported = true
-                service.getSharedPreferences(AdAutoCloser.PREFS, 0).edit().putBoolean(KEY_DETECTED, true).putFloat(KEY_RATIO, ratio).putLong(KEY_DETECTED_AT, now).apply()
+            if (state.blackSince == 0L) state.blackSince = now
+            val duration = now - state.blackSince
+            if (!state.reported && duration >= CONFIRMATION_MS) {
+                state.reported = true
+                service.getSharedPreferences(AdAutoCloser.PREFS, 0).edit().putBoolean(KEY_DETECTED, windowStates.values.any { it.reported }).putFloat(KEY_RATIO, ratio).putLong(KEY_DETECTED_AT, now).apply()
                 Log.w(TAG, "BLACK_MAX_CONTENT package=$expectedPackage ratio=${String.format(Locale.US, "%.3f", ratio)} durationMs=$duration window=$bounds")
-                onBlackContent(expectedPackage)
-            } else if (!reported) Log.d(TAG, "BLACK_MAX_CANDIDATE ratio=$ratio durationMs=$duration/$CONFIRMATION_MS")
+                onBlackContent(expectedPackage, Rect(stateRect))
+            } else if (!state.reported) Log.d(TAG, "BLACK_MAX_CANDIDATE ratio=$ratio durationMs=$duration/$CONFIRMATION_MS window=$stateRect")
         } else {
-            if (blackSince != 0L || reported) Log.i(TAG, "BLACK_MAX_CLEARED ratio=$ratio")
-            blackSince = 0L
-            reported = false
+            if (state.blackSince != 0L || state.reported) Log.i(TAG, "BLACK_MAX_CLEARED ratio=$ratio window=$stateRect")
+            state.blackSince = 0L
+            state.reported = false
             service.getSharedPreferences(AdAutoCloser.PREFS, 0).edit().putBoolean(KEY_DETECTED, false).putFloat(KEY_RATIO, ratio).apply()
         }
     }
 
+    private fun resetWindow(rect: Rect, reason: String) {
+        windowStates.remove(rect.flattenToString()) ?: return
+        service.getSharedPreferences(AdAutoCloser.PREFS, 0).edit()
+            .putBoolean(KEY_DETECTED, windowStates.values.any { it.reported })
+            .apply()
+        Log.d(TAG, "MAX black-content window reset: reason=$reason window=$rect")
+    }
+
     fun reset(reason: String) {
-        if (blackSince == 0L && !reported) return
-        blackSince = 0L
-        reported = false
+        if (windowStates.isEmpty()) return
+        windowStates.clear()
         service.getSharedPreferences(AdAutoCloser.PREFS, 0).edit()
             .putBoolean(KEY_DETECTED, false)
             .apply()
-        Log.d(TAG, "MAX black-content candidate reset: $reason")
+        Log.d(TAG, "MAX black-content candidates reset: $reason")
     }
 
     companion object {
