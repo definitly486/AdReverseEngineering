@@ -39,6 +39,7 @@ class AdCloseAccessibilityService : AccessibilityService() {
     private var lastChooserDismissAt = 0L
     private var lastBlackScanAt = 0L
     private var lastScreenshotRequestAt = 0L
+    private var lastAccessibilityWindowDiagAt = 0L
     @Volatile private var screenshotInFlight = false
     // AccessibilityWindowInfo.id captured only from AppLovinFullscreenActivity events.
     @Volatile private var maxActivityWindowId: Int = UNKNOWN_ACCESSIBILITY_WINDOW_ID
@@ -128,6 +129,7 @@ class AdCloseAccessibilityService : AccessibilityService() {
                     blackContentDetector.scan(listOf(root), expectedPackage)
                 } else {
                     Log.d(TAG, "BLACK_WATCHDOG_WAIT package=$expectedPackage reason=max_window_not_identified windowId=$targetWindowId")
+                    logAccessibilityWindows("watchdog_wait", targetWindowId)
                 }
             }
             mainHandler.postDelayed(this, BLACK_WATCHDOG_INTERVAL_MS)
@@ -173,6 +175,31 @@ class AdCloseAccessibilityService : AccessibilityService() {
         }.onFailure {
             Log.w(TAG, "MAX_WINDOW_LOOKUP_FAILED package=$expectedPackage windowId=$targetId", it)
         }.getOrNull()
+    }
+
+    private fun logAccessibilityWindows(reason: String, targetWindowId: Int) {
+        val now = SystemClock.elapsedRealtime()
+        if (now - lastAccessibilityWindowDiagAt < ACCESSIBILITY_WINDOW_DIAG_INTERVAL_MS) return
+        lastAccessibilityWindowDiagAt = now
+
+        runCatching {
+            val currentWindows = windows
+            Log.w(TAG, "ACCESSIBILITY_WINDOWS_BEGIN reason=$reason targetWindowId=$targetWindowId count=${currentWindows.size}")
+            currentWindows.forEach { window ->
+                val root = runCatching { window.root }.getOrNull()
+                val bounds = Rect()
+                if (root != null) runCatching { root.getBoundsInScreen(bounds) }
+                Log.w(
+                    TAG,
+                    "ACCESSIBILITY_WINDOW reason=$reason id=${window.id} target=${window.id == targetWindowId} " +
+                        "type=${window.type} layer=${window.layer} active=${window.isActive} focused=${window.isFocused} " +
+                        "package=${root?.packageName} class=${root?.className} bounds=$bounds"
+                )
+            }
+            Log.w(TAG, "ACCESSIBILITY_WINDOWS_END reason=$reason targetWindowId=$targetWindowId")
+        }.onFailure {
+            Log.w(TAG, "ACCESSIBILITY_WINDOWS_FAILED reason=$reason targetWindowId=$targetWindowId", it)
+        }
     }
 
     private fun isMaxAccessibilityWindowVisible(expectedPackage: String): Boolean {
@@ -382,7 +409,8 @@ class AdCloseAccessibilityService : AccessibilityService() {
             event.windowId != UNKNOWN_ACCESSIBILITY_WINDOW_ID
         ) {
             maxActivityWindowId = event.windowId
-            Log.i(TAG, "MAX_ACCESSIBILITY_WINDOW_TRACKED windowId=${event.windowId} eventType=${event.eventType}")
+            Log.i(TAG, "MAX_ACCESSIBILITY_WINDOW_TRACKED windowId=${event.windowId} eventType=${event.eventType} package=$eventPackage class=$eventClass")
+            logAccessibilityWindows("max_event", event.windowId)
         }
 
         val now = SystemClock.elapsedRealtime()
@@ -1136,6 +1164,7 @@ class AdCloseAccessibilityService : AccessibilityService() {
         private const val VISUAL_SCAN_INTERVAL_MS = 1200L
         private const val BLACK_SCAN_INTERVAL_MS = 5_000L
         private const val BLACK_WATCHDOG_INTERVAL_MS = 5_000L
+        private const val ACCESSIBILITY_WINDOW_DIAG_INTERVAL_MS = 2_000L
         private const val SCREENSHOT_MIN_INTERVAL_MS = 5_000L
         private const val SYSTEM_WINDOW_CLOSE_MAX_ATTEMPTS = 3
         private const val SYSTEM_WINDOW_CLOSE_RETRY_DELAY_MS = 900L
