@@ -44,7 +44,8 @@ class AdCloseAccessibilityService : AccessibilityService() {
     private var lastChooserDismissAt = 0L
     private var lastBlackScanAt = 0L
     private var lastScreenshotRequestAt = 0L
-    @Volatile private var screenshotInFlightSince = 0L
+    @Volatile private var screenshotInFlightToken = 0L
+    private var screenshotInFlightStartedAt = 0L
     private var screenshotGeneration = 0L
     // Screenshot callbacks and full-frame bitmap conversion must never run on the UI thread.
     private val screenshotThread = HandlerThread("adcoin-screenshot").apply { start() }
@@ -144,15 +145,16 @@ class AdCloseAccessibilityService : AccessibilityService() {
     @Synchronized
     private fun beginSharedScreenshot(source: String): Long? {
         val now = SystemClock.elapsedRealtime()
-        val inFlightSince = screenshotInFlightSince
-        if (inFlightSince != 0L) {
-            val inFlightFor = now - inFlightSince
+        val inFlightToken = screenshotInFlightToken
+        if (inFlightToken != 0L) {
+            val inFlightFor = now - screenshotInFlightStartedAt
             if (inFlightFor < SCREENSHOT_IN_FLIGHT_TIMEOUT_MS) {
                 Log.d(TAG, "SCREENSHOT_SKIP source=$source reason=in_flight elapsedMs=$inFlightFor")
                 return null
             }
             Log.e(TAG, "SCREENSHOT_TIMEOUT source=$source elapsedMs=$inFlightFor; releasing stale request")
-            screenshotInFlightSince = 0L
+            screenshotInFlightToken = 0L
+            screenshotInFlightStartedAt = 0L
         }
         val elapsed = now - lastScreenshotRequestAt
         if (elapsed < SCREENSHOT_MIN_INTERVAL_MS) {
@@ -160,7 +162,8 @@ class AdCloseAccessibilityService : AccessibilityService() {
             return null
         }
         val token = ++screenshotGeneration
-        screenshotInFlightSince = token
+        screenshotInFlightToken = token
+        screenshotInFlightStartedAt = now
         lastScreenshotRequestAt = now
         Log.d(TAG, "SCREENSHOT_REQUEST source=$source token=$token")
         return token
@@ -168,11 +171,12 @@ class AdCloseAccessibilityService : AccessibilityService() {
 
     @Synchronized
     private fun endSharedScreenshot(token: Long) {
-        if (screenshotInFlightSince == token) {
-            screenshotInFlightSince = 0L
+        if (screenshotInFlightToken == token) {
+            screenshotInFlightToken = 0L
+            screenshotInFlightStartedAt = 0L
             Log.d(TAG, "SCREENSHOT_RELEASE token=$token")
         } else {
-            Log.d(TAG, "SCREENSHOT_RELEASE_STALE token=$token activeToken=$screenshotInFlightSince")
+            Log.d(TAG, "SCREENSHOT_RELEASE_STALE token=$token activeToken=$screenshotInFlightToken")
         }
     }
 
