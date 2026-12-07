@@ -44,7 +44,7 @@ class AdCloseAccessibilityService : AccessibilityService() {
     private val screenshotThread = HandlerThread("adcoin-screenshot").apply { start() }
     private val screenshotHandler = Handler(screenshotThread.looper)
     private val blackContentDetector by lazy {
-        MaxBlackContentDetector(this, screenshotHandler, { beginSharedScreenshot("black-content") }, ::endSharedScreenshot) { expectedPackage ->
+        MaxBlackContentDetector(this, screenshotHandler, { beginSharedScreenshot("black-content") }, ::endSharedScreenshot) { expectedPackage, detectedWindow ->
         val prefs = getSharedPreferences(AdAutoCloser.PREFS, MODE_PRIVATE)
         if (!ProfileAdWatchState.isActive(this)) {
             Log.w(TAG, "MAX_CLOSE_ABORT reason=watch_inactive package=$expectedPackage")
@@ -55,7 +55,7 @@ class AdCloseAccessibilityService : AccessibilityService() {
         // updated KEY_LAST_CLICK, but black-content task removal is independent
         // and must still run. The old guard discarded this callback and the
         // detector's reported latch prevented another attempt.
-        Log.i(TAG, "MAX_CLOSE_REQUEST package=$expectedPackage")
+        Log.i(TAG, "MAX_CLOSE_REQUEST package=$expectedPackage detectedWindow=$detectedWindow")
         mainHandler.post {
             if (!ProfileAdWatchState.isActive(this)) {
                 Log.w(TAG, "MAX_CLOSE_ABORT reason=watch_inactive_before_system_close package=$expectedPackage")
@@ -68,7 +68,7 @@ class AdCloseAccessibilityService : AccessibilityService() {
                     .putLong(AdAutoCloser.KEY_LAST_CLICK, now)
                     .putBoolean(MaxBlackContentDetector.KEY_DETECTED, true)
                     .putLong(MaxBlackContentDetector.KEY_DETECTED_AT, now)
-                    .putString(AdAutoCloser.KEY_LAST_RESULT, "type=BLACK_MAX_CONTENT package=$expectedPackage systemWindowClose=true")
+                    .putString(AdAutoCloser.KEY_LAST_RESULT, "type=BLACK_MAX_CONTENT package=$expectedPackage window=$detectedWindow systemWindowClose=true")
                     .apply()
                 Log.w(TAG, "MAX black content dismissed with system window close button package=$expectedPackage")
             } else {
@@ -80,7 +80,7 @@ class AdCloseAccessibilityService : AccessibilityService() {
                         .putLong(AdAutoCloser.KEY_LAST_CLICK, now)
                         .putBoolean(MaxBlackContentDetector.KEY_DETECTED, true)
                         .putLong(MaxBlackContentDetector.KEY_DETECTED_AT, now)
-                        .putString(AdAutoCloser.KEY_LAST_RESULT, "type=BLACK_MAX_CONTENT package=$expectedPackage taskClosed=$closed")
+                        .putString(AdAutoCloser.KEY_LAST_RESULT, "type=BLACK_MAX_CONTENT package=$expectedPackage window=$detectedWindow taskClosed=$closed")
                         .apply()
                     Log.w(TAG, "MAX black content task-removal fallback package=$expectedPackage success=$closed")
                 }, "max-task-close-fallback").start()
