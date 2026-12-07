@@ -611,10 +611,10 @@ class MainActivity : ComponentActivity() {
                 Log.i(TAG, "Shizuku Freeform command exit=${'$'}exitCode output=${'$'}output")
                 runOnUiThread {
                     if (exitCode == 0) {
-                        showToast("Окно профиля ${'$'}androidUserId размещено отдельно")
+                        showToast("Окно профиля ${'$'}androidUserId открыто в Freeform")
                     } else {
                         autoFreeformLaunchAttempted = false
-                        showToast("Не удалось запустить Freeform: ${'
+                        showToast("Не удалось запустить Freeform: ${'$'}output")
                     }
                 }
             } catch (e: Exception) {
