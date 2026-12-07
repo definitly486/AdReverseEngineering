@@ -56,7 +56,7 @@ class AdCloseAccessibilityService : AccessibilityService() {
         // detector's reported latch prevented another attempt.
         Log.i(TAG, "MAX_CLOSE_REQUEST package=$expectedPackage")
         mainHandler.post {
-            if (!prefs.getBoolean(AdAutoCloser.KEY_ACTIVE, false)) {
+            if (!ProfileAdWatchState.isActive(this)) {
                 Log.w(TAG, "MAX_CLOSE_ABORT reason=watch_inactive_before_system_close package=$expectedPackage")
                 return@post
             }
@@ -91,7 +91,7 @@ class AdCloseAccessibilityService : AccessibilityService() {
     private val blackWatchdog = object : Runnable {
         override fun run() {
             val prefs = getSharedPreferences(AdAutoCloser.PREFS, MODE_PRIVATE)
-            if (!prefs.getBoolean(AdAutoCloser.KEY_ACTIVE, false)) {
+            if (!ProfileAdWatchState.isActive(this)) {
                 blackWatchdogScheduled = false
                 blackContentDetector.reset("watchdog_inactive")
                 Log.i(TAG, "BLACK_WATCHDOG_STOP reason=watch_inactive")
@@ -346,7 +346,7 @@ class AdCloseAccessibilityService : AccessibilityService() {
         if (event == null) return
 
         val prefs = getSharedPreferences(AdAutoCloser.PREFS, MODE_PRIVATE)
-        if (!prefs.getBoolean(AdAutoCloser.KEY_ACTIVE, false)) {
+        if (!ProfileAdWatchState.isActive(this)) {
             armedAt = 0L
             blackContentDetector.reset("ad_watch_stopped")
             return
@@ -357,7 +357,6 @@ class AdCloseAccessibilityService : AccessibilityService() {
             armedAt = ProfileAdWatchState.armedAt(this)
             if (armedAt == 0L) {
                 armedAt = SystemClock.elapsedRealtime()
-                prefs.edit().putLong(KEY_ARMED_AT, armedAt).apply()
             }
         }
 
