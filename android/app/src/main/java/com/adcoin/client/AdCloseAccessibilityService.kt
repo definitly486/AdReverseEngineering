@@ -59,65 +59,18 @@ class AdCloseAccessibilityService : AccessibilityService() {
     @Volatile private var chooserScanGeneration = 0L
     private val blackContentDetector by lazy {
         MaxBlackContentDetector(this, screenshotHandler, { beginSharedScreenshot("black-content") }, ::endSharedScreenshot) { expectedPackage ->
-        val prefs = getSharedPreferences(AdAutoCloser.PREFS, MODE_PRIVATE)
-        if (!prefs.getBoolean(AdAutoCloser.KEY_ACTIVE, false)) {
-            Log.w(TAG, "MAX_CLOSE_ABORT reason=watch_inactive package=$expectedPackage")
-            return@MaxBlackContentDetector
-        }
-
-        // Do not apply CLICK_COOLDOWN_MS here. A normal ad-X click may have just
-        // updated KEY_LAST_CLICK, but the system-caption close action is separate.
-        Log.i(TAG, "MAX_CLOSE_REQUEST package=$expectedPackage")
-        mainHandler.post {
+            val prefs = getSharedPreferences(AdAutoCloser.PREFS, MODE_PRIVATE)
             if (!prefs.getBoolean(AdAutoCloser.KEY_ACTIVE, false)) {
-                Log.w(TAG, "MAX_CLOSE_ABORT reason=watch_inactive_before_system_close package=$expectedPackage")
-                return@post
+                Log.w(TAG, "MAX_CLOSE_ABORT reason=watch_inactive package=$expectedPackage")
+            } else {
+                // AdAutoCloser owns the Activity lifecycle and performs the single
+                // authoritative close via Activity.finish(). Do not race it with
+                // a second SystemUI caption-close gesture.
+                Log.i(TAG, "MAX_CLOSE_REQUEST package=$expectedPackage")
+                Log.i(TAG, "MAX_CLOSE_DELEGATED owner=AdAutoCloser method=finish")
             }
-            // Close the MAX freeform window only through Android's own caption
-            // close control. Never remove an Activity task/stack as a fallback.
-            var attempt = 0
-            var acceptedAny = false
-            val finishCloseAttempt = {
-                val now = SystemClock.elapsedRealtime()
-                prefs.edit()
-                    .putLong(AdAutoCloser.KEY_LAST_CLICK, now)
-                    .putBoolean(MaxBlackContentDetector.KEY_DETECTED, true)
-                    .putLong(MaxBlackContentDetector.KEY_DETECTED_AT, now)
-                    .putString(
-                        AdAutoCloser.KEY_LAST_RESULT,
-                        "type=BLACK_MAX_CONTENT package=$expectedPackage systemWindowCloseAccepted=$acceptedAny attempts=$attempt"
-                    )
-                    .apply()
-                Log.w(TAG, "MAX black content system-window close finished package=$expectedPackage accepted=$acceptedAny attempts=$attempt")
-            }
-            val retryClose = object : Runnable {
-                override fun run() {
-                    if (!prefs.getBoolean(AdAutoCloser.KEY_ACTIVE, false)) {
-                        Log.w(TAG, "SYSTEM_WINDOW_CLOSE_ABORT reason=watch_inactive package=$expectedPackage")
-                        finishCloseAttempt()
-                        return
-                    }
-                    val stillVisible = isMaxAccessibilityWindowVisible(expectedPackage)
-                    if (!stillVisible) {
-                        Log.i(TAG, "SYSTEM_WINDOW_CLOSE_VERIFIED package=$expectedPackage attempts=$attempt")
-                        finishCloseAttempt()
-                        return
-                    }
-                    if (attempt >= SYSTEM_WINDOW_CLOSE_MAX_ATTEMPTS) {
-                        Log.w(TAG, "SYSTEM_WINDOW_CLOSE_UNVERIFIED package=$expectedPackage accepted=$acceptedAny attempts=$attempt")
-                        finishCloseAttempt()
-                        return
-                    }
-                    attempt++
-                    val accepted = clickSystemWindowCloseButton(expectedPackage)
-                    acceptedAny = acceptedAny || accepted
-                    Log.i(TAG, "SYSTEM_WINDOW_CLOSE_ATTEMPT package=$expectedPackage attempt=$attempt accepted=$accepted stillVisible=$stillVisible")
-                    mainHandler.postDelayed(this, SYSTEM_WINDOW_CLOSE_RETRY_DELAY_MS)
-                }
-            }
-            retryClose.run()
         }
-    } }
+    }
     private val mainHandler = Handler(Looper.getMainLooper())
     @Volatile private var blackWatchdogScheduled = false
     private val blackWatchdog = object : Runnable {
@@ -217,18 +170,16 @@ class AdCloseAccessibilityService : AccessibilityService() {
                 window.isActive && window.isFocused && !bounds.isEmpty
             }
             // Freeform can recycle/reorder window IDs during transitions.
-            // A stale tracked ID must not outrank the sole currently focused app window.
-            val preferFocused = focusedMatches.size == 1 &&
-                (exact == null || !exact.first.isActive || !exact.first.isFocused)
+            // An AppLovinFullscreenActivity event gives us the authoritative
+            // window ID. Keep that exact window even if focus temporarily moves
+            // to MainActivity or SystemUI during freeform transitions.
             val selectionReason = when {
-                preferFocused -> "unique_active_focused"
                 exact != null -> "tracked_id"
                 titleMatches.size == 1 -> "title_match"
                 focusedMatches.size == 1 -> "unique_active_focused"
                 else -> "unresolved"
             }
             val selected = when {
-                preferFocused -> focusedMatches.single()
                 exact != null -> exact
                 titleMatches.size == 1 -> titleMatches.single()
                 focusedMatches.size == 1 -> focusedMatches.single()
