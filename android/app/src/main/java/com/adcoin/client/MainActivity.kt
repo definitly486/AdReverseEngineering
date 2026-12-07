@@ -556,8 +556,8 @@ class MainActivity : ComponentActivity() {
                         /Task(Record)?[{]/ {
                             taskId = ""
                             taskUser = ""
-                            if (match(${', /#[0-9]+/)) taskId = substr(${ '$' }0, RSTART + 1, RLENGTH - 1)
-                            if (match(${ '$' }0, /U=[0-9]+/)) taskUser = substr(${ '$' }0, RSTART + 2, RLENGTH - 2)
+                            if (match(${'$'}0, /#[0-9]+/)) taskId = substr(${'$'}0, RSTART + 1, RLENGTH - 1)
+                            if (match(${'$'}0, /U=[0-9]+/)) taskUser = substr(${'$'}0, RSTART + 2, RLENGTH - 2)
                         }
                         /MainActivity/ && taskId != "" && taskUser == wantedUser { print taskId; exit }
                     ')
