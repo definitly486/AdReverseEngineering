@@ -544,15 +544,13 @@ class MainActivity : ComponentActivity() {
                     HEIGHT=${'$'}{SIZE#*x}
                     LEFT=${'$'}((WIDTH / 2))
                     TASK_ID=${'$'}(dumpsys activity activities | awk -v targetUser="${'$'}targetUserId" '
-                        /Task(Record)?[{]/ {
-                            taskId = ""
-                            if (match(${'$'}0, /#[0-9]+/)) {
-                                taskId = substr(${'$'}0, RSTART + 1, RLENGTH - 1)
+                        /topResumedActivity=ActivityRecord/ &&
+                        index(${'$'}0, "u" targetUser " ") > 0 &&
+                        index(${'$'}0, "com.adcoin.client.MainActivity") > 0 {
+                            if (match(${'$'}0, /t[0-9]+/)) {
+                                print substr(${'$'}0, RSTART + 1, RLENGTH - 1)
+                                exit
                             }
-                        }
-                        /([/.])MainActivity([[:space:]}]|$)/ && taskId != "" && index(${'$'}0, "u" targetUser " ") > 0 {
-                            print taskId
-                            exit
                         }
                     ')
                     if [ -n "${'$'}TASK_ID" ]; then
