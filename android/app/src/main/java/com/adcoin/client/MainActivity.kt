@@ -530,33 +530,40 @@ class MainActivity : ComponentActivity() {
                     return@Thread
                 }
 
+                // Shizuku runs as shell (user 0 by default). Explicitly target
+                // the Android profile that owns this MainActivity process.
+                val androidUserId = android.os.Process.myUid() / 100000
                 val command = """
                     settings put global enable_freeform_support 1
                     settings put global force_resizable_activities 1
-                    am start --windowingMode 5 --activity-reorder-to-front --ez freeform_relaunch true -n com.pavloffmedev.dcn/com.adcoin.client.MainActivity
+                    USER_ID=${'$'}{androidUserId}
+                    am start --user "${'$'}USER_ID" --windowingMode 5 --activity-reorder-to-front --ez freeform_relaunch true -n ${packageName}/com.adcoin.client.MainActivity
+                    START_EXIT=${'$'}?
                     sleep 1
                     SIZE=${'$'}(wm size | tail -n 1 | sed 's/.*: //')
                     WIDTH=${'$'}{SIZE%x*}
                     HEIGHT=${'$'}{SIZE#*x}
                     LEFT=${'$'}((WIDTH / 2))
-                    TASK_ID=${'$'}(dumpsys activity activities | awk '
+                    TASK_ID=${'$'}(dumpsys activity activities | awk -v wantedUser="${'$'}USER_ID" '
                         /Task(Record)?[{]/ {
                             taskId = ""
-                            if (match(${'$'}0, /#[0-9]+/)) {
-                                taskId = substr(${'$'}0, RSTART + 1, RLENGTH - 1)
-                            }
+                            taskUser = ""
+                            if (match(${'$'}0, /#[0-9]+/)) taskId = substr(${'$'}0, RSTART + 1, RLENGTH - 1)
+                            if (match(${'$'}0, /U=[0-9]+/)) taskUser = substr(${'$'}0, RSTART + 2, RLENGTH - 2)
                         }
-                        /([/.])MainActivity([[:space:]}]|$)/ && taskId != "" {
+                        /([/.])MainActivity([[:space:]}]|$)/ && taskId != "" && taskUser == wantedUser {
                             print taskId
                             exit
                         }
                     ')
-                    if [ -n "${'$'}TASK_ID" ]; then
-                        am task resize "${'$'}TASK_ID" "${'$'}LEFT,0,${'$'}WIDTH,${'$'}HEIGHT"
-                    else
-                        echo "MAIN_TASK_NOT_FOUND"
+                    if [ -z "${'$'}TASK_ID" ]; then
+                        echo "MAIN_TASK_NOT_FOUND user=${'$'}USER_ID startExit=${'$'}START_EXIT"
                         exit 2
                     fi
+                    am task resize "${'$'}TASK_ID" "${'$'}LEFT,0,${'$'}WIDTH,${'$'}HEIGHT"
+                    RESIZE_EXIT=${'$'}?
+                    echo "MAIN_TASK_FREEFORM user=${'$'}USER_ID task=${'$'}TASK_ID bounds=${'$'}LEFT,0,${'$'}WIDTH,${'$'}HEIGHT startExit=${'$'}START_EXIT resizeExit=${'$'}RESIZE_EXIT"
+                    [ "${'$'}START_EXIT" -eq 0 ] && [ "${'$'}RESIZE_EXIT" -eq 0 ]
                 """.trimIndent()
                 val process = Shizuku.newProcess(arrayOf("sh", "-c", command), null, null)
                 val output = process.inputStream.bufferedReader().use { it.readText() }
@@ -565,7 +572,7 @@ class MainActivity : ComponentActivity() {
                 Log.i(TAG, "Shizuku Freeform command exit=$exitCode output=$output")
                 runOnUiThread {
                     if (exitCode == 0) {
-                        showToast("Запуск AdReverse в Freeform выполнен")
+                        showToast("Окно профиля $androidUserId открыто в Freeform")
                     } else {
                         showToast("Не удалось запустить Freeform: $output")
                     }
