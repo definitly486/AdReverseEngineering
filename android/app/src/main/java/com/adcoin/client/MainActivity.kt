@@ -274,7 +274,7 @@ class MainActivity : ComponentActivity() {
 
         Log.i(
             TAG,
-            "ACCESSIBILITY_STATE userId=${android.os.UserHandle.myUserId()} " +
+            "ACCESSIBILITY_STATE userId=${(android.os.Process.myUid() / 100000)} " +
                 "installed=$installed enabledByManager=$enabledByManager " +
                 "enabledInSettings=$enabledInSettings"
         )
@@ -317,7 +317,7 @@ class MainActivity : ComponentActivity() {
                 }
 
                 val target = ComponentName(this, AdCloseAccessibilityService::class.java).flattenToString()
-                val androidUserId = android.os.UserHandle.myUserId()
+                val androidUserId = (android.os.Process.myUid() / 100000)
                 Log.i(TAG, "ACCESSIBILITY_ENABLE_REQUEST userId=$androidUserId component=$target")
                 // Shizuku's shell identity is not the app's profile identity.
                 // Always scope secure settings to the user that owns this Activity.
