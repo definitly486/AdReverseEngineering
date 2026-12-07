@@ -354,6 +354,7 @@ class MainActivity : ComponentActivity() {
 
     private fun requestFreeformLaunch() {
         if (!Shizuku.pingBinder()) {
+            autoFreeformLaunchAttempted = false
             showToast("Shizuku не запущен. Запустите сервер Shizuku и повторите попытку.")
             return
         }
@@ -364,6 +365,7 @@ class MainActivity : ComponentActivity() {
                 else -> Shizuku.requestPermission(SHIZUKU_REQUEST_CODE)
             }
         } catch (e: Exception) {
+            autoFreeformLaunchAttempted = false
             Log.e(TAG, "Не удалось запросить разрешение Shizuku", e)
             showToast("Ошибка доступа Shizuku: ${e.message ?: "неизвестная ошибка"}")
         }
@@ -562,7 +564,10 @@ class MainActivity : ComponentActivity() {
                 if (!Shizuku.pingBinder() ||
                     Shizuku.checkSelfPermission() != PackageManager.PERMISSION_GRANTED
                 ) {
-                    runOnUiThread { showToast("Shizuku отключён или разрешение отозвано") }
+                    runOnUiThread {
+                        autoFreeformLaunchAttempted = false
+                        showToast("Shizuku отключён или разрешение отозвано")
+                    }
                     return@Thread
                 }
 
@@ -618,6 +623,7 @@ class MainActivity : ComponentActivity() {
                     }
                 }
             } catch (e: Exception) {
+                autoFreeformLaunchAttempted = false
                 Log.e(TAG, "Ошибка запуска Freeform через Shizuku", e)
                 val errorMessage = e.message ?: "unknown error"
                 runOnUiThread {
