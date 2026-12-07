@@ -51,7 +51,11 @@ internal object ProfileAdWatchState {
                 runCatching {
                     val method = android.os.UserHandle::class.java.getMethod("getIdentifier")
                     method.invoke(profile) as? Int
-                }.getOrNull()
+                }.getOrNull() ?: Regex("UserHandle\\{(\\d+)\\}")
+                    .find(profile.toString())
+                    ?.groupValues
+                    ?.get(1)
+                    ?.toIntOrNull()
             }.toMutableSet().apply { add(currentUserId) }
         }.getOrElse { mutableSetOf(currentUserId) }
 
