@@ -163,7 +163,8 @@ class AdCloseAccessibilityService : AccessibilityService() {
     private fun captureMaxAccessibilityWindows(
         tasks: List<MaxTaskWindow>,
         expectedPackage: String,
-        attempt: Int
+        attempt: Int,
+        accumulatedWindows: MutableMap<String, MaxAccessibilityWindow> = LinkedHashMap()
     ) {
         val accessibilityWindows = runCatching {
             val allWindows = windows
@@ -196,23 +197,64 @@ class AdCloseAccessibilityService : AccessibilityService() {
             Log.w(TAG, "BLACK_WATCHDOG_WINDOWS_FAILED package=$expectedPackage attempt=${attempt + 1}", it)
         }.getOrDefault(emptyList())
 
-        val targets = resolveMaxWindowCaptureTargets(tasks, accessibilityWindows)
-        val mappedCount = targets.size
-        val missingCount = tasks.size - mappedCount
+        // Android may expose the two profile windows in alternating snapshots.
+        // Keep every strictly identified candidate seen during this short retry
+        // window, rather than discarding the first profile when the next snapshot
+        // contains only the other one.
+        accessibilityWindows.forEach { candidate ->
+            val key = "${candidate.id}:${candidate.bounds.flattenToString()}"
+            accumulatedWindows[key] = candidate
+        }
+
+        val targets = resolveMaxWindowCaptureTargets(tasks, accumulatedWindows.values.toList())
+        val missingCount = tasks.size - targets.size
         if (missingCount > 0 && attempt < MAX_ACCESSIBILITY_WINDOW_RETRIES) {
             Log.w(
                 TAG,
                 "MAX_WINDOW_CAPTURE_RETRY package=$expectedPackage attempt=${attempt + 1} " +
-                    "mapped=$mappedCount missing=$missingCount delayMs=$ACCESSIBILITY_WINDOW_RETRY_DELAY_MS"
+                    "mapped=${targets.size} missing=$missingCount delayMs=$ACCESSIBILITY_WINDOW_RETRY_DELAY_MS"
             )
-            mainHandler.postDelayed(
-                { captureMaxAccessibilityWindows(tasks, expectedPackage, attempt + 1) },
-                ACCESSIBILITY_WINDOW_RETRY_DELAY_MS
-            )
+            // Refresh privileged task identities too. The two MAX tasks can
+            // change taskId/profile ownership or freeform bounds while Android
+            // is publishing AccessibilityWindowInfo updates.
+            mainHandler.postDelayed({
+                if (!blackWatchdogScheduled || !ProfileAdWatchState.isActive(this)) {
+                    Log.d(TAG, "MAX_WINDOW_CAPTURE_RETRY_CANCELLED reason=watchdog_inactive")
+                    return@postDelayed
+                }
+                Thread({
+                    val refreshedTasks = queryVisibleMaxTaskWindows(expectedPackage)
+                    mainHandler.post {
+                        if (!blackWatchdogScheduled || !ProfileAdWatchState.isActive(this)) {
+                            Log.d(TAG, "MAX_WINDOW_CAPTURE_RETRY_CANCELLED reason=watchdog_inactive_after_task_query")
+                        } else if (refreshedTasks.isEmpty()) {
+                            Log.w(TAG, "MAX_WINDOW_CAPTURE_RETRY_STOP reason=no_visible_max_task attempt=${attempt + 2}")
+                        } else {
+                            visibleMaxTaskWindows = refreshedTasks
+                            Log.i(
+                                TAG,
+                                "MAX_TASK_WINDOWS_REFRESHED_RETRY attempt=${attempt + 2} count=${refreshedTasks.size} " +
+                                    "tasks=${refreshedTasks.joinToString { "taskId=${it.taskId}/user=${it.userId}/bounds=${it.bounds}" }}"
+                            )
+                            captureMaxAccessibilityWindows(
+                                refreshedTasks,
+                                expectedPackage,
+                                attempt + 1,
+                                accumulatedWindows
+                            )
+                        }
+                    }
+                }, "max-task-window-retry").start()
+            }, ACCESSIBILITY_WINDOW_RETRY_DELAY_MS)
             return
         }
 
         if (targets.isNotEmpty()) {
+            Log.i(
+                TAG,
+                "MAX_WINDOW_CAPTURE_BATCH package=$expectedPackage tasks=${tasks.size} " +
+                    "mapped=${targets.size} snapshots=${attempt + 1}"
+            )
             blackContentDetector.scanWindows(
                 targets.map { MaxBlackContentDetector.WindowCaptureTarget(it.first, Rect(it.second)) },
                 expectedPackage
@@ -221,7 +263,7 @@ class AdCloseAccessibilityService : AccessibilityService() {
             Log.w(
                 TAG,
                 "MAX_WINDOW_CAPTURE_SKIP reason=no_matching_accessibility_window tasks=${tasks.size} " +
-                    "accessibilityWindows=${accessibilityWindows.size} attempts=${attempt + 1}"
+                    "accessibilityWindows=${accumulatedWindows.size} attempts=${attempt + 1}"
             )
         }
     }
