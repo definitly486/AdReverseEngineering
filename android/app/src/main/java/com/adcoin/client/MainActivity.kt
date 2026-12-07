@@ -291,7 +291,7 @@ class MainActivity : ComponentActivity() {
                 val process = Shizuku.newProcess(arrayOf("sh", "-c", command), null, null)
                 val output = process.inputStream.bufferedReader().use { it.readText() }
                 val exitCode = process.waitFor()
-                Log.i(TAG, "Shizuku Accessibility enable exit=$exitCode output=$output")
+                Log.i(TAG, "Shizuku Accessibility enable user=${currentProfileId} exit=$exitCode output=$output")
                 runOnUiThread {
                     if (exitCode == 0) {
                         window.decorView.postDelayed({
@@ -392,12 +392,12 @@ class MainActivity : ComponentActivity() {
                     TASK_ID=${'$'}(dumpsys activity activities | awk -v wantedUser="${'$'}USER_ID" '
                         /Task(Record)?[{]/ {
                             taskId = ""; taskUser = ""; recordUser = ""
-                            if (match($${'$'}0, /#[0-9]+/)) taskId = substr($${'$'}0, RSTART + 1, RLENGTH - 1)
-                            if (match($${'$'}0, /U=[0-9]+/)) taskUser = substr($${'$'}0, RSTART + 2, RLENGTH - 2)
+                            if (match(${'$'}0, /#[0-9]+/)) taskId = substr(${'$'}0, RSTART + 1, RLENGTH - 1)
+                            if (match(${'$'}0, /U=[0-9]+/)) taskUser = substr(${'$'}0, RSTART + 2, RLENGTH - 2)
                         }
                         /ActivityRecord[{]/ {
                             recordUser = ""
-                            if (match($${'$'}0, /u[0-9]+/)) recordUser = substr($${'$'}0, RSTART + 1, RLENGTH - 1)
+                            if (match(${'$'}0, /u[0-9]+/)) recordUser = substr(${'$'}0, RSTART + 1, RLENGTH - 1)
                         }
                         /([/.])TimerActivity([[:space:]}]|$)/ && taskId != "" {
                             owner = taskUser
@@ -501,12 +501,12 @@ class MainActivity : ComponentActivity() {
                     TASK_ID=$(dumpsys activity activities | awk -v wantedUser="${'$'}USER_ID" '
                         /Task(Record)?[{]/ {
                             taskId = ""; taskUser = ""; recordUser = ""
-                            if (match($${'$'}0, /#[0-9]+/)) taskId = substr($${'$'}0, RSTART + 1, RLENGTH - 1)
-                            if (match($${'$'}0, /U=[0-9]+/)) taskUser = substr($${'$'}0, RSTART + 2, RLENGTH - 2)
+                            if (match(${'$'}0, /#[0-9]+/)) taskId = substr(${'$'}0, RSTART + 1, RLENGTH - 1)
+                            if (match(${'$'}0, /U=[0-9]+/)) taskUser = substr(${'$'}0, RSTART + 2, RLENGTH - 2)
                         }
                         /ActivityRecord[{]/ {
                             recordUser = ""
-                            if (match($${'$'}0, /u[0-9]+/)) recordUser = substr($${'$'}0, RSTART + 1, RLENGTH - 1)
+                            if (match(${'$'}0, /u[0-9]+/)) recordUser = substr(${'$'}0, RSTART + 1, RLENGTH - 1)
                         }
                         /([/.])StatsActivity([[:space:]}]|$)/ && taskId != "" {
                             owner = taskUser
@@ -552,7 +552,6 @@ class MainActivity : ComponentActivity() {
                 val command = """
                     settings put global enable_freeform_support 1
                     settings put global force_resizable_activities 1
-                    USER_ID=${'$'}{currentProfileId}
                     USER_ID=${androidUserId}
                     am start --user "${'$'}USER_ID" --windowingMode 5 --activity-reorder-to-front --ez freeform_relaunch true -n ${packageName}/com.adcoin.client.MainActivity
                     START_EXIT=${'$'}?
@@ -564,12 +563,12 @@ class MainActivity : ComponentActivity() {
                     TASK_ID=${'$'}(dumpsys activity activities | awk -v wantedUser="${'$'}USER_ID" '
                         /Task(Record)?[{]/ {
                             taskId = ""; taskUser = ""; recordUser = ""
-                            if (match($${'$'}0, /#[0-9]+/)) taskId = substr($${'$'}0, RSTART + 1, RLENGTH - 1)
-                            if (match($${'$'}0, /U=[0-9]+/)) taskUser = substr($${'$'}0, RSTART + 2, RLENGTH - 2)
+                            if (match(${'$'}0, /#[0-9]+/)) taskId = substr(${'$'}0, RSTART + 1, RLENGTH - 1)
+                            if (match(${'$'}0, /U=[0-9]+/)) taskUser = substr(${'$'}0, RSTART + 2, RLENGTH - 2)
                         }
                         /ActivityRecord[{]/ {
                             recordUser = ""
-                            if (match($${'$'}0, /u[0-9]+/)) recordUser = substr($${'$'}0, RSTART + 1, RLENGTH - 1)
+                            if (match(${'$'}0, /u[0-9]+/)) recordUser = substr(${'$'}0, RSTART + 1, RLENGTH - 1)
                         }
                         /([/.])MainActivity([[:space:]}]|$)/ && taskId != "" {
                             owner = taskUser
