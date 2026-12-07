@@ -19,6 +19,7 @@ import java.util.concurrent.TimeUnit
 import android.util.Log
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
+import android.view.accessibility.AccessibilityWindowInfo
 import rikka.shizuku.Shizuku
 
 /**
@@ -39,6 +40,8 @@ class AdCloseAccessibilityService : AccessibilityService() {
     private var lastBlackScanAt = 0L
     private var lastScreenshotRequestAt = 0L
     @Volatile private var screenshotInFlight = false
+    // AccessibilityWindowInfo.id captured only from AppLovinFullscreenActivity events.
+    @Volatile private var maxActivityWindowId: Int = AccessibilityWindowInfo.UNDEFINED_WINDOW_ID
     // Screenshot callbacks and full-frame bitmap conversion must never run on the UI thread.
     private val screenshotThread = HandlerThread("adcoin-screenshot").apply { start() }
     private val screenshotHandler = Handler(screenshotThread.looper)
@@ -117,24 +120,14 @@ class AdCloseAccessibilityService : AccessibilityService() {
 
             val expectedPackage = prefs.getString(AdAutoCloser.KEY_AD_PACKAGE, null)
             if (!expectedPackage.isNullOrBlank()) {
-                val roots = ArrayList<AccessibilityNodeInfo>()
-                runCatching {
-                    rootInActiveWindow?.let { root ->
-                        if (root.packageName?.toString() == expectedPackage) roots.add(root)
-                    }
-                    windows.forEach { window ->
-                        val candidate = window.root
-                        if (candidate != null && candidate.packageName?.toString() == expectedPackage) {
-                            roots.add(candidate)
-                        }
-                    }
-                }.onFailure { Log.w(TAG, "BLACK_WATCHDOG_WINDOWS_FAILED package=$expectedPackage", it) }
-
-                if (roots.isNotEmpty()) {
-                    Log.d(TAG, "BLACK_WATCHDOG_SCAN package=$expectedPackage roots=${roots.size}")
-                    blackContentDetector.scan(roots, expectedPackage)
+                val targetWindowId = maxActivityWindowId
+                val targetWindow = findMaxActivityWindow(expectedPackage)
+                val root = targetWindow?.root
+                if (targetWindowId != AccessibilityWindowInfo.UNDEFINED_WINDOW_ID && root != null) {
+                    Log.d(TAG, "BLACK_WATCHDOG_SCAN package=$expectedPackage windowId=$targetWindowId layer=${targetWindow.layer}")
+                    blackContentDetector.scan(listOf(root), expectedPackage)
                 } else {
-                    Log.d(TAG, "BLACK_WATCHDOG_WAIT package=$expectedPackage reason=no_visible_root")
+                    Log.d(TAG, "BLACK_WATCHDOG_WAIT package=$expectedPackage reason=max_window_not_identified windowId=$targetWindowId")
                 }
             }
             mainHandler.postDelayed(this, BLACK_WATCHDOG_INTERVAL_MS)
@@ -170,15 +163,28 @@ class AdCloseAccessibilityService : AccessibilityService() {
         screenshotInFlight = false
     }
 
-    private fun isMaxAccessibilityWindowVisible(expectedPackage: String): Boolean {
+    private fun findMaxActivityWindow(expectedPackage: String): AccessibilityWindowInfo? {
+        val targetId = maxActivityWindowId
+        if (targetId == AccessibilityWindowInfo.UNDEFINED_WINDOW_ID) return null
         return runCatching {
-            windows.any { window ->
-                val root = window.root
-                root != null && root.packageName?.toString() == expectedPackage
-            } || rootInActiveWindow?.packageName?.toString() == expectedPackage
+            windows.firstOrNull { window ->
+                window.id == targetId && window.root?.packageName?.toString() == expectedPackage
+            }
         }.onFailure {
-            Log.w(TAG, "SYSTEM_WINDOW_CLOSE_VERIFY_FAILED package=$expectedPackage", it)
-        }.getOrDefault(true)
+            Log.w(TAG, "MAX_WINDOW_LOOKUP_FAILED package=$expectedPackage windowId=$targetId", it)
+        }.getOrNull()
+    }
+
+    private fun isMaxAccessibilityWindowVisible(expectedPackage: String): Boolean {
+        val targetId = maxActivityWindowId
+        if (targetId == AccessibilityWindowInfo.UNDEFINED_WINDOW_ID) {
+            Log.w(TAG, "SYSTEM_WINDOW_CLOSE_VERIFY_BLOCKED reason=max_window_id_unknown package=$expectedPackage")
+            return false
+        }
+        return runCatching { findMaxActivityWindow(expectedPackage) != null }
+            .onFailure {
+                Log.w(TAG, "SYSTEM_WINDOW_CLOSE_VERIFY_FAILED package=$expectedPackage windowId=$targetId", it)
+            }.getOrDefault(true)
     }
 
     /**
@@ -189,13 +195,16 @@ class AdCloseAccessibilityService : AccessibilityService() {
     private fun clickSystemWindowCloseButton(expectedPackage: String): Boolean {
         // Bind the search to the exact MAX accessibility window. System caption
         // controls belonging to other app windows (including MainActivity) are excluded.
-        val maxWindow = runCatching {
-            windows.filter { window ->
-                window.root?.packageName?.toString() == expectedPackage
-            }.maxByOrNull { it.layer }
-        }.onFailure {
-            Log.w(TAG, "SYSTEM_WINDOW_CLOSE_SCAN_FAILED reason=max_window_lookup package=$expectedPackage", it)
-        }.getOrNull() ?: return false
+        val targetWindowId = maxActivityWindowId
+        if (targetWindowId == AccessibilityWindowInfo.UNDEFINED_WINDOW_ID) {
+            Log.w(TAG, "SYSTEM_WINDOW_CLOSE_BLOCKED reason=max_window_id_unknown package=$expectedPackage")
+            return false
+        }
+        val maxWindow = findMaxActivityWindow(expectedPackage)
+        if (maxWindow == null) {
+            Log.w(TAG, "SYSTEM_WINDOW_CLOSE_BLOCKED reason=tracked_max_window_missing package=$expectedPackage windowId=$targetWindowId")
+            return false
+        }
         val maxRoot = maxWindow.root ?: return false
         val maxBounds = Rect().also(maxRoot::getBoundsInScreen)
         if (maxBounds.isEmpty) return false
@@ -350,6 +359,7 @@ class AdCloseAccessibilityService : AccessibilityService() {
         val prefs = getSharedPreferences(AdAutoCloser.PREFS, MODE_PRIVATE)
         if (!prefs.getBoolean(AdAutoCloser.KEY_ACTIVE, false)) {
             armedAt = 0L
+            maxActivityWindowId = AccessibilityWindowInfo.UNDEFINED_WINDOW_ID
             blackContentDetector.reset("ad_watch_stopped")
             return
         }
@@ -361,6 +371,16 @@ class AdCloseAccessibilityService : AccessibilityService() {
                 armedAt = SystemClock.elapsedRealtime()
                 prefs.edit().putLong(KEY_ARMED_AT, armedAt).apply()
             }
+        }
+
+        val eventClass = event.className?.toString().orEmpty()
+        val eventPackage = event.packageName?.toString()
+        if (eventPackage == "com.pavloffmedev.dcn" &&
+            eventClass == MAX_ACTIVITY_CLASS &&
+            event.windowId != AccessibilityWindowInfo.UNDEFINED_WINDOW_ID
+        ) {
+            maxActivityWindowId = event.windowId
+            Log.i(TAG, "MAX_ACCESSIBILITY_WINDOW_TRACKED windowId=${event.windowId} eventType=${event.eventType}")
         }
 
         val now = SystemClock.elapsedRealtime()
@@ -381,32 +401,21 @@ class AdCloseAccessibilityService : AccessibilityService() {
         }
 
         val roots = ArrayList<AccessibilityNodeInfo>()
-        rootInActiveWindow?.let { root ->
-            if (expectedPackage != null && root.packageName?.toString() == expectedPackage) {
-                roots.add(root)
+        if (expectedPackage != null) {
+            val targetWindowId = maxActivityWindowId
+            val targetWindow = findMaxActivityWindow(expectedPackage)
+            targetWindow?.root?.let(roots::add)
+            if (roots.isEmpty()) {
+                Log.d(TAG, "AD_WINDOW_WAIT package=$expectedPackage reason=max_activity_window_not_identified windowId=$targetWindowId eventClass=$eventClass")
             }
         }
-        runCatching {
-            windows.forEach { window ->
-                val candidate = window.root
-                if (candidate != null &&
-                    expectedPackage != null &&
-                    candidate.packageName?.toString() == expectedPackage
-                ) {
-                    roots.add(candidate)
-                }
-            }
-        }.onFailure { Log.w(TAG, "cannot enumerate windows", it) }
 
         if (expectedPackage == null) {
             Log.v(TAG, "armed; waiting to identify ad package")
             return
         }
 
-        val eventClass = event.className?.toString().orEmpty()
-        if (eventClass.contains("AppLovinFullscreen", ignoreCase = true) ||
-            roots.isNotEmpty()
-        ) {
+        if (eventClass == MAX_ACTIVITY_CLASS || roots.isNotEmpty()) {
             startBlackWatchdog()
         }
 
@@ -1118,6 +1127,7 @@ class AdCloseAccessibilityService : AccessibilityService() {
 
     companion object {
         private const val TAG = "AdCoin.AccessClose"
+        private const val MAX_ACTIVITY_CLASS = "com.applovin.adview.AppLovinFullscreenActivity"
         private const val CLICK_COOLDOWN_MS = 800L
         private const val TREE_DUMP_INTERVAL_MS = 2000L
         private const val VISUAL_SCAN_INTERVAL_MS = 1200L
