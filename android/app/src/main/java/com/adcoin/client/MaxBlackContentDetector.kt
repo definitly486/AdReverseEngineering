@@ -44,7 +44,7 @@ internal class MaxBlackContentDetector(
         val distinctRects = windowRects.filterNot { it.isEmpty }
             .distinctBy { it.flattenToString() }
         if (distinctRects.isEmpty()) {
-            Log.d(TAG, "SCREENSHOT_SKIP source=black-content reason=no_matching_root package=" + expectedPackage + " roots=" + roots.size)
+            Log.d(TAG, "SCREENSHOT_SKIP source=black-content reason=no_matching_window_bounds package=" + expectedPackage + " windows=" + distinctRects.size)
             return
         }
 
