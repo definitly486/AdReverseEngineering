@@ -124,7 +124,7 @@ internal class MaxBlackContentDetector(
                                     Log.w(TAG, "MAX window analysis could not be queued window=$windowRect", error)
                                 }
                             }
-                            completed.await(10, TimeUnit.SECONDS)
+                            completed.await()
                             hardwareBitmap.recycle()
                         } finally {
                             buffer.close()
@@ -185,7 +185,7 @@ internal class MaxBlackContentDetector(
                         Log.w(TAG, "MAX window analysis could not be queued window=$windowRect", error)
                     }
                 }
-                completed.await(10, TimeUnit.SECONDS)
+                completed.await()
                 bitmap.recycle()
                 endScreenshot(screenshotRequestId)
                 transferred = true
