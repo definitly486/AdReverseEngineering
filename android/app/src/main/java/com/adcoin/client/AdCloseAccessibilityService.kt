@@ -9,7 +9,6 @@ import android.graphics.Rect
 import android.graphics.Path
 import android.os.Build
 import android.os.Process
-import android.os.UserHandle
 import android.accessibilityservice.GestureDescription
 import android.os.Handler
 import android.os.HandlerThread
@@ -36,7 +35,7 @@ class AdCloseAccessibilityService : AccessibilityService() {
 
     // Android creates the service in the profile where it is enabled; do not hardcode a user ID.
     private val serviceUserId: Int
-        get() = UserHandle.myUserId()
+        get() = Process.myUid() / 100_000
 
     private var lastTreeDumpAt = 0L
     private var armedAt = 0L
