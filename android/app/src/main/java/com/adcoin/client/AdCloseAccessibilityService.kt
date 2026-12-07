@@ -132,13 +132,29 @@ class AdCloseAccessibilityService : AccessibilityService() {
                 // the handle required by takeScreenshotOfWindow(); task bounds alone
                 // are never used as a substitute for a real window capture.
                 val accessibilityWindows = runCatching {
-                    windows.mapNotNull { window ->
-                        val root = window.root ?: return@mapNotNull null
-                        val packageName = root.packageName?.toString() ?: return@mapNotNull null
-                        if (packageName != expectedPackage) return@mapNotNull null
+                    val allWindows = windows
+                    val snapshots = allWindows.mapNotNull { window ->
                         val bounds = Rect().also(window::getBoundsInScreen)
-                        if (bounds.isEmpty) null else MaxAccessibilityWindow(window.id, bounds, packageName)
+                        val root = runCatching { window.root }.getOrNull()
+                        val packageName = root?.packageName?.toString()
+                        Log.i(
+                            TAG,
+                            "MAX_ACCESSIBILITY_WINDOW windowId=${window.id} type=${window.type} " +
+                                "active=${window.isActive} focused=${window.isFocused} " +
+                                "package=${packageName ?: "null"} rootAvailable=${root != null} bounds=$bounds"
+                        )
+                        if (packageName != expectedPackage || bounds.isEmpty) {
+                            null
+                        } else {
+                            MaxAccessibilityWindow(window.id, bounds, packageName)
+                        }
                     }
+                    Log.i(
+                        TAG,
+                        "MAX_ACCESSIBILITY_WINDOWS_SNAPSHOT expectedPackage=$expectedPackage " +
+                            "total=${allWindows.size} matching=${snapshots.size}"
+                    )
+                    snapshots
                 }.onFailure { Log.w(TAG, "BLACK_WATCHDOG_WINDOWS_FAILED package=$expectedPackage", it) }
                     .getOrDefault(emptyList())
 
