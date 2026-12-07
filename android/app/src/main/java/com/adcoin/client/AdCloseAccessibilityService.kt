@@ -584,6 +584,13 @@ class AdCloseAccessibilityService : AccessibilityService() {
                             } finally {
                                 hardwareBitmap.recycle()
                             }
+                        } catch (error: Throwable) {
+                            softwareWindows.forEach { (bitmap, _) ->
+                                if (!bitmap.isRecycled) bitmap.recycle()
+                            }
+                            softwareWindows.clear()
+                            Log.w(TAG, "SCREENSHOT_COPY_FAILED source=visual-x", error)
+                            return
                         } finally {
                             buffer.close()
                             // The capture and buffer copy are complete. Release the shared
