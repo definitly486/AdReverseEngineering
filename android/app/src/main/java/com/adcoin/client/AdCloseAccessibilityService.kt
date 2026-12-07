@@ -61,7 +61,7 @@ class AdCloseAccessibilityService : AccessibilityService() {
                 Log.w(TAG, "MAX_CLOSE_ABORT reason=watch_inactive_before_system_close package=$expectedPackage")
                 return@post
             }
-            val systemCloseClicked = clickSystemWindowCloseButton(expectedPackage)
+            val systemCloseClicked = clickSystemWindowCloseButton(expectedPackage, detectedWindow)
             if (systemCloseClicked) {
                 val now = SystemClock.elapsedRealtime()
                 prefs.edit()
@@ -159,10 +159,13 @@ class AdCloseAccessibilityService : AccessibilityService() {
      * own creative close icon. The system caption belongs to another
      * accessibility window and sits immediately above the MAX content bounds.
      */
-    private fun clickSystemWindowCloseButton(expectedPackage: String): Boolean {
+    private fun clickSystemWindowCloseButton(expectedPackage: String, targetBounds: Rect): Boolean {
         val maxRoot = runCatching {
             windows.asSequence().mapNotNull { it.root }
-                .firstOrNull { it.packageName?.toString() == expectedPackage }
+                .firstOrNull {
+                    if (it.packageName?.toString() != expectedPackage) return@firstOrNull false
+                    Rect().also(it::getBoundsInScreen) == targetBounds
+                }
         }.onFailure { Log.w(TAG, "SYSTEM_WINDOW_CLOSE_SCAN_FAILED reason=max_window_lookup package=$expectedPackage", it) }
             .getOrNull() ?: return false
         val maxBounds = Rect().also(maxRoot::getBoundsInScreen)
