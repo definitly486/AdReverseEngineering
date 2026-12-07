@@ -20,7 +20,7 @@ internal class MaxBlackContentDetector(
     private val handler: Handler,
     private val beginScreenshot: () -> Long?,
     private val endScreenshot: (Long) -> Unit,
-    private val onBlackContent: (String, Rect) -> Unit
+    private val onBlackContent: (String, WindowCaptureTarget) -> Unit
 ) {
     data class WindowCaptureTarget(
         val accessibilityWindowId: Int,
