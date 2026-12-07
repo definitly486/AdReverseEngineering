@@ -466,7 +466,10 @@ class AdCloseAccessibilityService : AccessibilityService() {
         }
 
         // Check the actual MAX window independently from close-button detection.
-        if (now - lastBlackScanAt >= BLACK_SCAN_INTERVAL_MS) {
+        // While the task watchdog is active it is the single owner of black-window
+        // screenshots. This prevents accessibility events from competing with the
+        // multi-window scan for the shared screenshot lease.
+        if (!blackWatchdogScheduled && now - lastBlackScanAt >= BLACK_SCAN_INTERVAL_MS) {
             lastBlackScanAt = now
             blackContentDetector.scan(roots, expectedPackage)
         }
