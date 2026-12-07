@@ -118,7 +118,7 @@ class AdCloseAccessibilityService : AccessibilityService() {
                     val tasks = queryVisibleMaxTaskWindows(expectedPackage)
                     visibleMaxTaskWindows = tasks
                     if (tasks.isNotEmpty()) {
-                        Log.i(TAG, "MAX_TASK_WINDOWS_REFRESHED count=${tasks.size}")
+                        Log.i(TAG, "MAX_TASK_WINDOWS_REFRESHED count=${tasks.size} tasks=${tasks.joinToString { "taskId=${it.taskId}/user=${it.userId}/bounds=${it.bounds}" }}")
                         // Scan every visible MAX task, including tasks without an Accessibility root.
                         blackContentDetector.scanWindowRects(tasks.map { Rect(it.bounds) }, expectedPackage)
                     } else if (roots.isNotEmpty()) {
@@ -265,9 +265,9 @@ class AdCloseAccessibilityService : AccessibilityService() {
             val output = process.inputStream.bufferedReader().use { it.readText() }
             val exitCode = process.waitFor()
             if (exitCode != 0) return@runCatching emptyList()
-            val blocks = Regex("(?=\\s*\\*?\\s*Task\\{)").split(output)
+            val blocks = Regex("(?=\\s*\\*?\\s*(?:Task|TaskRecord)\\{)").split(output)
             blocks.mapNotNull { block ->
-                if (!block.contains(expectedPackage) || !Regex("AppLovinFullscreen(Activity|ImmersiveActivity)").containsMatchIn(block)) return@mapNotNull null
+                if (!block.contains(expectedPackage) || !block.contains("visible=true") || !Regex("AppLovinFullscreen(Activity|ImmersiveActivity)").containsMatchIn(block)) return@mapNotNull null
                 val taskId = Regex("#(\\d+)").find(block)?.groupValues?.get(1)?.toIntOrNull() ?: return@mapNotNull null
                 val userId = Regex("\\bU=(\\d+)").find(block)?.groupValues?.get(1)?.toIntOrNull() ?: return@mapNotNull null
                 val b = Regex("bounds=\\[(\\d+),(\\d+)\\]\\[(\\d+),(\\d+)\\]").find(block) ?: return@mapNotNull null
