@@ -120,7 +120,7 @@ internal class MaxBlackContentDetector(
             Log.w(TAG, "Android 10 black-content scan unavailable: Shizuku permission missing")
             return
         }
-        if (!beginScreenshot()) return
+        val screenshotGeneration = beginScreenshot() ?: return
         Thread({
             var transferred = false
             try {
