@@ -77,6 +77,23 @@ class AdAutoCloser(
         val watcher = object : Runnable {
             override fun run() {
                 if (!prefs.getBoolean(KEY_ACTIVE, false)) return
+
+                // Black-content detection is the immediate close trigger. The
+                // accessibility service sets this flag only after the MAX
+                // window has remained black for the detector confirmation period.
+                if (prefs.getBoolean(MaxBlackContentDetector.KEY_DETECTED, false)) {
+                    Log.w(TAG, "Black MAX content detected; closing tracked ad Activity immediately")
+                    onLog("Обнаружен чёрный экран MAX; закрываем рекламное окно.")
+                    val current = adActivity
+                    if (current != null) {
+                        closeAdActivity(current, "black content detected")
+                    } else {
+                        Log.w(TAG, "Black MAX content detected but tracked Activity reference is missing")
+                        stop()
+                    }
+                    return
+                }
+
                 if (SystemClock.elapsedRealtime() - startedAt >= timeoutMs) {
                     onLog("MAX Activity не появилась до таймаута; наблюдение остановлено.")
                     stop()
