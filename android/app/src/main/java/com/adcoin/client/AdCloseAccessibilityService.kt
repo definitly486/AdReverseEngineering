@@ -40,6 +40,8 @@ class AdCloseAccessibilityService : AccessibilityService() {
     private var lastBlackScanAt = 0L
     private var lastScreenshotRequestAt = 0L
     @Volatile private var screenshotInFlight = false
+    private data class MaxTaskWindow(val taskId: Int, val userId: Int, val bounds: Rect, val packageName: String)
+    @Volatile private var visibleMaxTaskWindows: List<MaxTaskWindow> = emptyList()
     // Screenshot callbacks and full-frame bitmap conversion must never run on the UI thread.
     private val screenshotThread = HandlerThread("adcoin-screenshot").apply { start() }
     private val screenshotHandler = Handler(screenshotThread.looper)
@@ -74,7 +76,8 @@ class AdCloseAccessibilityService : AccessibilityService() {
             } else {
                 Log.w(TAG, "SYSTEM_WINDOW_CLOSE_NOT_FOUND package=$expectedPackage; trying task-removal fallback")
                 Thread({
-                    val closed = if (ProfileAdWatchState.isActive(this)) closeMaxFreeformTask(expectedPackage) else false
+                    val targetTask = visibleMaxTaskWindows.firstOrNull { it.packageName == expectedPackage && it.bounds == detectedWindow }
+                    val closed = if (ProfileAdWatchState.isActive(this) && targetTask != null) closeMaxFreeformTask(expectedPackage, targetTask.taskId, targetTask.userId) else false
                     val now = SystemClock.elapsedRealtime()
                     prefs.edit()
                         .putLong(AdAutoCloser.KEY_LAST_CLICK, now)
@@ -101,6 +104,14 @@ class AdCloseAccessibilityService : AccessibilityService() {
 
             val expectedPackage = ProfileAdWatchState.adPackage(this@AdCloseAccessibilityService) ?: observedAdPackage
             if (!expectedPackage.isNullOrBlank()) {
+                Thread({
+                    val tasks = queryVisibleMaxTaskWindows(expectedPackage)
+                    visibleMaxTaskWindows = tasks
+                    if (tasks.isNotEmpty()) {
+                        Log.i(TAG, "MAX_TASK_WINDOWS_REFRESHED count=${tasks.size}")
+                        blackContentDetector.scanWindowRects(tasks.map { Rect(it.bounds) }, expectedPackage)
+                    }
+                }, "max-task-window-scan").start()
                 val roots = ArrayList<AccessibilityNodeInfo>()
                 runCatching {
                     rootInActiveWindow?.let { root ->
@@ -248,99 +259,42 @@ class AdCloseAccessibilityService : AccessibilityService() {
      * while MAX's fullscreen Activity is hosted in the target application.
      * Use the already-authorized Shizuku shell and remove only the MAX task.
      */
-    private fun closeMaxFreeformTask(expectedPackage: String): Boolean {
-        if (!expectedPackage.matches(Regex("[A-Za-z0-9_.]+"))) {
-            Log.w(TAG, "Refusing MAX task close: invalid package name")
-            return false
-        }
-        if (!Shizuku.pingBinder()) {
-            Log.w(TAG, "Cannot close MAX task: Shizuku binder unavailable")
-            return false
-        }
-        if (Shizuku.checkSelfPermission() != PackageManager.PERMISSION_GRANTED) {
-            Log.w(TAG, "Cannot close MAX task: Shizuku permission missing")
-            return false
-        }
-
-        // Merge stderr into stdout so shell, dumpsys and am errors are visible in logcat.
-        // Match the ActivityRecord line while retaining the task ID from its Task{... #ID} or TaskRecord{... #ID} header.
-        val command = """
-            exec 2>&1
-            echo MAX_CLOSE_DIAG_BEGIN
-            id
-            EXPECTED_PACKAGE='${expectedPackage}'
-            DUMP_OUTPUT=${'$'}(dumpsys activity activities 2>&1)
-            DUMP_STATUS=${'$'}?
-            if [ "${'$'}{DUMP_STATUS}" -ne 0 ]; then
-                echo "DUMPSYS_FAILED exit=${'$'}{DUMP_STATUS}"
-                echo "${'$'}{DUMP_OUTPUT}"
-                exit 20
-            fi
-            TASK_ID=${'$'}(printf '%s\n' "${'$'}{DUMP_OUTPUT}" | awk -v pkg="${'$'}{EXPECTED_PACKAGE}" '
-                /Task(Record)?[{]/ {
-                    taskId = ""
-                    if (match(${'$'}0, /#[0-9]+/)) {
-                        taskId = substr(${'$'}0, RSTART + 1, RLENGTH - 1)
-                    }
-                }
-                taskId != "" && index(${'$'}0, pkg) && /AppLovinFullscreen(Activity|ImmersiveActivity)/ {
-                    print taskId
-                    exit
-                }
-            ')
-            if [ -z "${'$'}{TASK_ID}" ]; then
-                echo "MAX_TASK_NOT_FOUND package=${'$'}{EXPECTED_PACKAGE}"
-                printf '%s\n' "${'$'}{DUMP_OUTPUT}" | grep -E -C 3 "Task\\{| ${'$'}{EXPECTED_PACKAGE}|AppLovinFullscreen" | head -n 100
-                exit 3
-            fi
-            echo "MAX_TASK_MATCHED taskId=${'$'}{TASK_ID} package=${'$'}{EXPECTED_PACKAGE}"
-            # Remove only the task whose ActivityRecord matched this package and MAX fullscreen Activity.
-            am stack remove "${'$'}{TASK_ID}"
-            AM_STATUS=${'$'}?
-            echo "MAX_TASK_REMOVE_EXIT=${'$'}{AM_STATUS} taskId=${'$'}{TASK_ID}"
-            if [ "${'$'}{AM_STATUS}" -ne 0 ]; then
-                exit "${'$'}{AM_STATUS}"
-            fi
-            sleep 0.5
-            VERIFY_OUTPUT=${'$'}(dumpsys activity activities 2>&1)
-            VERIFY_STATUS=${'$'}?
-            if [ "${'$'}{VERIFY_STATUS}" -ne 0 ]; then
-                echo "MAX_VERIFY_FAILED exit=${'$'}{VERIFY_STATUS}"
-                exit 5
-            fi
-            STILL_PRESENT=${'$'}(printf '%s\\n' "${'$'}{VERIFY_OUTPUT}" | awk -v id="${'$'}{TASK_ID}" -v pkg="${'$'}{EXPECTED_PACKAGE}" '
-                /Task(Record)?[{]/ {
-                    taskId = ""
-                    if (match($0, /#[0-9]+/)) {
-                        taskId = substr($0, RSTART + 1, RLENGTH - 1)
-                    }
-                }
-                taskId == id && index($0, pkg) && /AppLovinFullscreen(Activity|ImmersiveActivity)/ { found = 1 }
-                END { if (found) print "yes" }
-            ')
-            if [ "${'$'}{STILL_PRESENT}" = "yes" ]; then
-                echo "MAX_TASK_STILL_PRESENT taskId=${'$'}{TASK_ID} package=${'$'}{EXPECTED_PACKAGE}"
-                exit 4
-            fi
-            echo "MAX_TASK_GONE taskId=${'$'}{TASK_ID} package=${'$'}{EXPECTED_PACKAGE}"
-            exit 0
-        """.trimIndent()
+    private fun queryVisibleMaxTaskWindows(expectedPackage: String): List<MaxTaskWindow> {
+        if (!expectedPackage.matches(Regex("[A-Za-z0-9_.]+")) || !Shizuku.pingBinder() ||
+            Shizuku.checkSelfPermission() != PackageManager.PERMISSION_GRANTED
+        ) return emptyList()
         return runCatching {
-            val process = Shizuku.newProcess(arrayOf("sh", "-c", command), null, null)
-            val output = process.inputStream.bufferedReader().use { it.readText() }.trim()
+            val process = Shizuku.newProcess(arrayOf("sh", "-c", "dumpsys activity activities"), null, null)
+            val output = process.inputStream.bufferedReader().use { it.readText() }
             val exitCode = process.waitFor()
-            Log.i(TAG, "MAX task removal exit=$exitCode taskOutput=$output package=$expectedPackage")
-            if (exitCode == 0) {
-                true
-            } else {
-                Log.w(TAG, "MAX_TASK_REMOVE_FAILED exit=$exitCode package=$expectedPackage output=$output")
-                false
-            }
-        }.onFailure {
-            Log.e(TAG, "Failed to remove MAX Freeform task package=$expectedPackage", it)
-        }.getOrDefault(false)
+            if (exitCode != 0) return@runCatching emptyList()
+            val blocks = Regex("(?=\\s*\\*?\\s*Task\\{)").split(output)
+            blocks.mapNotNull { block ->
+                if (!block.contains(expectedPackage) || !Regex("AppLovinFullscreen(Activity|ImmersiveActivity)").containsMatchIn(block)) return@mapNotNull null
+                val taskId = Regex("#(\\d+)").find(block)?.groupValues?.get(1)?.toIntOrNull() ?: return@mapNotNull null
+                val userId = Regex("\\bU=(\\d+)").find(block)?.groupValues?.get(1)?.toIntOrNull() ?: return@mapNotNull null
+                val b = Regex("bounds=\\[(\\d+),(\\d+)\\]\\[(\\d+),(\\d+)\\]").find(block) ?: return@mapNotNull null
+                val bounds = Rect(b.groupValues[1].toInt(), b.groupValues[2].toInt(), b.groupValues[3].toInt(), b.groupValues[4].toInt())
+                if (bounds.isEmpty) null else MaxTaskWindow(taskId, userId, bounds, expectedPackage)
+            }.distinctBy { it.taskId }
+        }.onFailure { Log.w(TAG, "MAX_TASK_WINDOWS_QUERY_FAILED package=$expectedPackage", it) }.getOrDefault(emptyList())
     }
 
+    private fun closeMaxFreeformTask(expectedPackage: String, targetTaskId: Int, targetUserId: Int): Boolean {
+        // Re-query immediately before removal to avoid closing another profile's task.
+        val current = queryVisibleMaxTaskWindows(expectedPackage).firstOrNull { it.taskId == targetTaskId && it.userId == targetUserId }
+        if (current == null) {
+            Log.w(TAG, "MAX_TASK_IDENTITY_MISMATCH taskId=$targetTaskId userId=$targetUserId package=$expectedPackage")
+            return false
+        }
+        return runCatching {
+            val process = Shizuku.newProcess(arrayOf("sh", "-c", "am stack remove $targetTaskId"), null, null)
+            val output = process.inputStream.bufferedReader().use { it.readText() }.trim()
+            val exitCode = process.waitFor()
+            Log.i(TAG, "MAX_TASK_REMOVE_EXIT=$exitCode taskId=$targetTaskId userId=$targetUserId output=$output")
+            exitCode == 0
+        }.onFailure { Log.e(TAG, "MAX_TASK_REMOVE_FAILED taskId=$targetTaskId userId=$targetUserId", it) }.getOrDefault(false)
+    }
     override fun onServiceConnected() {
         super.onServiceConnected()
         Log.i(TAG, "accessibility service connected userId=${(android.os.Process.myUid() / 100000)} uid=${android.os.Process.myUid()}")
