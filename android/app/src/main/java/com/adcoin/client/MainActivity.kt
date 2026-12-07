@@ -536,7 +536,7 @@ class MainActivity : ComponentActivity() {
                 val command = """
                     settings put global enable_freeform_support 1
                     settings put global force_resizable_activities 1
-                    USER_ID=${'$'}{androidUserId}
+                    USER_ID=${androidUserId}
                     am start --user "${'$'}USER_ID" --windowingMode 5 --activity-reorder-to-front --ez freeform_relaunch true -n ${packageName}/com.adcoin.client.MainActivity
                     START_EXIT=${'$'}?
                     sleep 1
