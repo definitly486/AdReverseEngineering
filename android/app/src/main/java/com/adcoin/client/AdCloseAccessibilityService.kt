@@ -104,14 +104,6 @@ class AdCloseAccessibilityService : AccessibilityService() {
 
             val expectedPackage = ProfileAdWatchState.adPackage(this@AdCloseAccessibilityService) ?: observedAdPackage
             if (!expectedPackage.isNullOrBlank()) {
-                Thread({
-                    val tasks = queryVisibleMaxTaskWindows(expectedPackage)
-                    visibleMaxTaskWindows = tasks
-                    if (tasks.isNotEmpty()) {
-                        Log.i(TAG, "MAX_TASK_WINDOWS_REFRESHED count=${tasks.size}")
-                        blackContentDetector.scanWindowRects(tasks.map { Rect(it.bounds) }, expectedPackage)
-                    }
-                }, "max-task-window-scan").start()
                 val roots = ArrayList<AccessibilityNodeInfo>()
                 runCatching {
                     rootInActiveWindow?.let { root ->
@@ -119,18 +111,23 @@ class AdCloseAccessibilityService : AccessibilityService() {
                     }
                     windows.forEach { window ->
                         val candidate = window.root
-                        if (candidate != null && candidate.packageName?.toString() == expectedPackage) {
-                            roots.add(candidate)
-                        }
+                        if (candidate != null && candidate.packageName?.toString() == expectedPackage) roots.add(candidate)
                     }
                 }.onFailure { Log.w(TAG, "BLACK_WATCHDOG_WINDOWS_FAILED package=$expectedPackage", it) }
-
-                if (roots.isNotEmpty()) {
-                    Log.d(TAG, "BLACK_WATCHDOG_SCAN package=$expectedPackage roots=${roots.size}")
-                    blackContentDetector.scan(roots, expectedPackage)
-                } else {
-                    Log.d(TAG, "BLACK_WATCHDOG_WAIT package=$expectedPackage reason=no_visible_root")
-                }
+                Thread({
+                    val tasks = queryVisibleMaxTaskWindows(expectedPackage)
+                    visibleMaxTaskWindows = tasks
+                    if (tasks.isNotEmpty()) {
+                        Log.i(TAG, "MAX_TASK_WINDOWS_REFRESHED count=${tasks.size}")
+                        // Scan every visible MAX task, including tasks without an Accessibility root.
+                        blackContentDetector.scanWindowRects(tasks.map { Rect(it.bounds) }, expectedPackage)
+                    } else if (roots.isNotEmpty()) {
+                        Log.w(TAG, "MAX_TASK_WINDOWS_EMPTY; falling back to Accessibility roots package=$expectedPackage")
+                        blackContentDetector.scan(roots, expectedPackage)
+                    } else {
+                        Log.d(TAG, "BLACK_WATCHDOG_WAIT package=$expectedPackage reason=no_task_or_accessibility_window")
+                    }
+                }, "max-task-window-scan").start()
             }
             mainHandler.postDelayed(this, BLACK_WATCHDOG_INTERVAL_MS)
         }
