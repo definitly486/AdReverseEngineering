@@ -42,7 +42,7 @@ class AdCloseAccessibilityService : AccessibilityService() {
     private var activeScreenshotRequestId: Long? = null
     private var screenshotTimeout: Runnable? = null
     private data class MaxTaskWindow(val taskId: Int, val userId: Int, val bounds: Rect, val packageName: String)
-    private data class MaxAccessibilityWindow(val id: Int, val bounds: Rect, val packageName: String)
+    private data class MaxAccessibilityWindow(val id: Int, val bounds: Rect, val packageName: String?, val type: Int, val rootUnavailable: Boolean)
     @Volatile private var visibleMaxTaskWindows: List<MaxTaskWindow> = emptyList()
     private val blackWindowCloseInFlight = ConcurrentHashMap.newKeySet<String>()
     // Screenshot callbacks and full-frame bitmap conversion must never run on the UI thread.
@@ -153,8 +153,14 @@ class AdCloseAccessibilityService : AccessibilityService() {
                                         "active=${window.isActive} focused=${window.isFocused} " +
                                         "package=${packageName ?: "null"} rootAvailable=${root != null} bounds=$bounds"
                                 )
-                                if (packageName != expectedPackage || bounds.isEmpty) null
-                                else MaxAccessibilityWindow(window.id, bounds, packageName)
+                                if (bounds.isEmpty || (packageName != expectedPackage && root != null)) null
+                                else MaxAccessibilityWindow(
+                                    window.id,
+                                    bounds,
+                                    packageName,
+                                    window.type,
+                                    rootUnavailable = root == null
+                                )
                             }
                             Log.i(
                                 TAG,
@@ -194,7 +200,11 @@ class AdCloseAccessibilityService : AccessibilityService() {
         return tasks.mapNotNull { task ->
             val taskArea = task.bounds.width().toLong() * task.bounds.height().toLong()
             val match = accessibilityWindows.asSequence()
-                .filter { it.packageName == task.packageName && it.id !in usedWindowIds }
+                .filter {
+                    it.id !in usedWindowIds &&
+                        (it.packageName == task.packageName ||
+                            (it.rootUnavailable && it.type == android.view.accessibility.AccessibilityWindowInfo.TYPE_APPLICATION))
+                }
                 .mapNotNull { candidate ->
                     val intersection = Rect(task.bounds)
                     if (!intersection.intersect(candidate.bounds)) return@mapNotNull null
@@ -212,7 +222,9 @@ class AdCloseAccessibilityService : AccessibilityService() {
                 null
             } else {
                 usedWindowIds.add(match.first.id)
-                Log.i(TAG, "MAX_WINDOW_CAPTURE_MAPPED taskId=${task.taskId} userId=${task.userId} windowId=${match.first.id} taskBounds=${task.bounds} windowBounds=${match.first.bounds}")
+                Log.i(TAG, "MAX_WINDOW_CAPTURE_MAPPED taskId=${task.taskId} userId=${task.userId} windowId=${match.first.id} " +
+                    "package=${match.first.packageName ?: "unknown"} rootUnavailable=${match.first.rootUnavailable} " +
+                    "taskBounds=${task.bounds} windowBounds=${match.first.bounds}")
                 match.first.id to Rect(match.first.bounds)
             }
         }
