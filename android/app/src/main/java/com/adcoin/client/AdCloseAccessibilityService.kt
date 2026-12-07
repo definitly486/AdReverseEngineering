@@ -340,7 +340,7 @@ class AdCloseAccessibilityService : AccessibilityService() {
 
     override fun onServiceConnected() {
         super.onServiceConnected()
-        Log.i(TAG, "accessibility service connected userId=${android.os.UserHandle.myUserId()} uid=${android.os.Process.myUid()}")
+        Log.i(TAG, "accessibility service connected userId=${(android.os.Process.myUid() / 100000)} uid=${android.os.Process.myUid()}")
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
@@ -362,7 +362,7 @@ class AdCloseAccessibilityService : AccessibilityService() {
             }
             Log.i(
                 TAG,
-                "PROFILE_BRIDGE_ARMED serviceUserId=${android.os.UserHandle.myUserId()} " +
+                "PROFILE_BRIDGE_ARMED serviceUserId=${(android.os.Process.myUid() / 100000)} " +
                     "armedAt=$armedAt adPackage=${ProfileAdWatchState.adPackage(this)}"
             )
         }
