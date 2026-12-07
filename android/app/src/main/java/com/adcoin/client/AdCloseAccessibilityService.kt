@@ -8,6 +8,8 @@ import android.graphics.Color
 import android.graphics.Rect
 import android.graphics.Path
 import android.os.Build
+import android.os.Process
+import android.os.UserHandle
 import android.accessibilityservice.GestureDescription
 import android.os.Handler
 import android.os.HandlerThread
@@ -245,6 +247,8 @@ class AdCloseAccessibilityService : AccessibilityService() {
      * Use the already-authorized Shizuku shell and remove only the MAX task.
      */
     private fun closeMaxFreeformTask(expectedPackage: String): Boolean {
+        // Scope MAX task lookup to the Android user that owns this app process.
+        val expectedUserId = UserHandle.getUserId(Process.myUid())
         if (!expectedPackage.matches(Regex("[A-Za-z0-9_.]+"))) {
             Log.w(TAG, "Refusing MAX task close: invalid package name")
             return false
@@ -265,6 +269,8 @@ class AdCloseAccessibilityService : AccessibilityService() {
             echo MAX_CLOSE_DIAG_BEGIN
             id
             EXPECTED_PACKAGE='${expectedPackage}'
+            EXPECTED_USER_ID='${expectedUserId}'
+            echo "MAX_CLOSE_SCOPE package=${'$'}{EXPECTED_PACKAGE} userId=${'$'}{EXPECTED_USER_ID}"
             DUMP_OUTPUT=${'$'}(dumpsys activity activities 2>&1)
             DUMP_STATUS=${'$'}?
             if [ "${'$'}{DUMP_STATUS}" -ne 0 ]; then
@@ -272,24 +278,28 @@ class AdCloseAccessibilityService : AccessibilityService() {
                 echo "${'$'}{DUMP_OUTPUT}"
                 exit 20
             fi
-            TASK_ID=${'$'}(printf '%s\n' "${'$'}{DUMP_OUTPUT}" | awk -v pkg="${'$'}{EXPECTED_PACKAGE}" '
+            TASK_ID=${'$'}(printf '%s\n' "${'$'}{DUMP_OUTPUT}" | awk -v pkg="${'$'}{EXPECTED_PACKAGE}" -v uid="${'$'}{EXPECTED_USER_ID}" '
                 /Task(Record)?[{]/ {
                     taskId = ""
+                    taskUser = ""
                     if (match(${'$'}0, /#[0-9]+/)) {
                         taskId = substr(${'$'}0, RSTART + 1, RLENGTH - 1)
                     }
+                    if (match(${'$'}0, /U=[0-9]+/)) {
+                        taskUser = substr(${'$'}0, RSTART + 2, RLENGTH - 2)
+                    }
                 }
-                taskId != "" && index(${'$'}0, pkg) && /AppLovinFullscreen(Activity|ImmersiveActivity)/ {
+                taskId != "" && taskUser == uid && index(${'$'}0, pkg) && /AppLovinFullscreen(Activity|ImmersiveActivity)/ && match(${'$'}0, "u" uid "[[:space:]]") {
                     print taskId
                     exit
                 }
             ')
             if [ -z "${'$'}{TASK_ID}" ]; then
-                echo "MAX_TASK_NOT_FOUND package=${'$'}{EXPECTED_PACKAGE}"
+                echo "MAX_TASK_NOT_FOUND package=${'$'}{EXPECTED_PACKAGE} userId=${'$'}{EXPECTED_USER_ID}"
                 printf '%s\n' "${'$'}{DUMP_OUTPUT}" | grep -E -C 3 "Task\\{| ${'$'}{EXPECTED_PACKAGE}|AppLovinFullscreen" | head -n 100
                 exit 3
             fi
-            echo "MAX_TASK_MATCHED taskId=${'$'}{TASK_ID} package=${'$'}{EXPECTED_PACKAGE}"
+            echo "MAX_TASK_MATCHED taskId=${'$'}{TASK_ID} package=${'$'}{EXPECTED_PACKAGE} userId=${'$'}{EXPECTED_USER_ID}"
             # Remove only the task whose ActivityRecord matched this package and MAX fullscreen Activity.
             am stack remove "${'$'}{TASK_ID}"
             AM_STATUS=${'$'}?
@@ -318,22 +328,22 @@ class AdCloseAccessibilityService : AccessibilityService() {
                 echo "MAX_TASK_STILL_PRESENT taskId=${'$'}{TASK_ID} package=${'$'}{EXPECTED_PACKAGE}"
                 exit 4
             fi
-            echo "MAX_TASK_GONE taskId=${'$'}{TASK_ID} package=${'$'}{EXPECTED_PACKAGE}"
+            echo "MAX_TASK_GONE taskId=${'$'}{TASK_ID} package=${'$'}{EXPECTED_PACKAGE} userId=${'$'}{EXPECTED_USER_ID}"
             exit 0
         """.trimIndent()
         return runCatching {
             val process = Shizuku.newProcess(arrayOf("sh", "-c", command), null, null)
             val output = process.inputStream.bufferedReader().use { it.readText() }.trim()
             val exitCode = process.waitFor()
-            Log.i(TAG, "MAX task removal exit=$exitCode taskOutput=$output package=$expectedPackage")
+            Log.i(TAG, "MAX task removal exit=$exitCode taskOutput=$output package=$expectedPackage userId=$expectedUserId")
             if (exitCode == 0) {
                 true
             } else {
-                Log.w(TAG, "MAX_TASK_REMOVE_FAILED exit=$exitCode package=$expectedPackage output=$output")
+                Log.w(TAG, "MAX_TASK_REMOVE_FAILED exit=$exitCode package=$expectedPackage userId=$expectedUserId output=$output")
                 false
             }
         }.onFailure {
-            Log.e(TAG, "Failed to remove MAX Freeform task package=$expectedPackage", it)
+            Log.e(TAG, "Failed to remove MAX Freeform task package=$expectedPackage userId=$expectedUserId", it)
         }.getOrDefault(false)
     }
 
