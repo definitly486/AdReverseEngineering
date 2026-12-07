@@ -36,6 +36,8 @@ class AdCloseAccessibilityService : AccessibilityService() {
     private var lastTreeDumpAt = 0L
     private var armedAt = 0L
     private var lastVisualScanAt = 0L
+    private var lastAccessibilityCloseAt = 0L
+    private var lastAccessibilityCloseSignature: String? = null
     private var lastChooserDismissAt = 0L
     private var lastBlackScanAt = 0L
     private var lastScreenshotRequestAt = 0L
@@ -555,8 +557,20 @@ class AdCloseAccessibilityService : AccessibilityService() {
             val (node, isGooglePlay) = result
             val rect = Rect().also(node::getBoundsInScreen)
             val label = describe(node)
+            val closeSignature = rect.flattenToString() + "|" + label
+            if (!isGooglePlay &&
+                closeSignature == lastAccessibilityCloseSignature &&
+                now - lastAccessibilityCloseAt < ACCESSIBILITY_CLOSE_REPEAT_GUARD_MS
+            ) {
+                Log.d(TAG, "AD_CLOSE_REPEAT_SUPPRESSED label=$label bounds=$rect ageMs=" + (now - lastAccessibilityCloseAt))
+                continue
+            }
 
             val clicked = clickNodeOrParent(node, adWindowBounds)
+            if (clicked && !isGooglePlay) {
+                lastAccessibilityCloseSignature = closeSignature
+                lastAccessibilityCloseAt = now
+            }
             Log.i(
                 TAG,
                 "clicked first available: type=${if (isGooglePlay) "GOOGLE_PLAY" else "CLOSE"} " +
@@ -1311,6 +1325,7 @@ class AdCloseAccessibilityService : AccessibilityService() {
         private const val MAX_ACTIVITY_CLASS = "com.applovin.adview.AppLovinFullscreenActivity"
         private const val UNKNOWN_ACCESSIBILITY_WINDOW_ID = -1
         private const val CLICK_COOLDOWN_MS = 800L
+        private const val ACCESSIBILITY_CLOSE_REPEAT_GUARD_MS = 5_000L
         private const val TREE_DUMP_INTERVAL_MS = 2000L
         private const val VISUAL_SCAN_INTERVAL_MS = 1200L
         private const val BLACK_SCAN_INTERVAL_MS = 5_000L
