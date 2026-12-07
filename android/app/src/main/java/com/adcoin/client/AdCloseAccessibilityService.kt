@@ -77,7 +77,7 @@ class AdCloseAccessibilityService : AccessibilityService() {
                 Log.w(TAG, "SYSTEM_WINDOW_CLOSE_NOT_FOUND package=$expectedPackage; trying task-removal fallback")
                 Thread({
                     val targetTask = visibleMaxTaskWindows.firstOrNull { it.packageName == expectedPackage && it.bounds == detectedWindow }
-                    val closed = if (ProfileAdWatchState.isActive(this) && targetTask != null) closeMaxFreeformTask(expectedPackage, targetTask.taskId, targetTask.userId) else false
+                    val closed = if (ProfileAdWatchState.isActive(this) && targetTask != null) closeMaxFreeformTask(expectedPackage, targetTask.taskId, targetTask.userId, targetTask.bounds) else false
                     val now = SystemClock.elapsedRealtime()
                     prefs.edit()
                         .putLong(AdAutoCloser.KEY_LAST_CLICK, now)
@@ -272,16 +272,38 @@ class AdCloseAccessibilityService : AccessibilityService() {
                 val userId = Regex("\\bU=(\\d+)").find(block)?.groupValues?.get(1)?.toIntOrNull() ?: return@mapNotNull null
                 val b = Regex("bounds=\\[(\\d+),(\\d+)\\]\\[(\\d+),(\\d+)\\]").find(block) ?: return@mapNotNull null
                 val bounds = Rect(b.groupValues[1].toInt(), b.groupValues[2].toInt(), b.groupValues[3].toInt(), b.groupValues[4].toInt())
-                if (bounds.isEmpty) null else MaxTaskWindow(taskId, userId, bounds, expectedPackage)
+                val display = resources.displayMetrics
+                val isFullDisplayTask = bounds.left <= 0 && bounds.top <= 0 &&
+                    bounds.right >= display.widthPixels && bounds.bottom >= display.heightPixels
+                if (bounds.isEmpty || isFullDisplayTask) {
+                    if (isFullDisplayTask) {
+                        Log.w(TAG, "MAX_TASK_REJECTED reason=full_display_task taskId=$taskId userId=$userId bounds=$bounds")
+                    }
+                    null
+                } else {
+                    MaxTaskWindow(taskId, userId, bounds, expectedPackage)
+                }
             }.distinctBy { it.taskId }
         }.onFailure { Log.w(TAG, "MAX_TASK_WINDOWS_QUERY_FAILED package=$expectedPackage", it) }.getOrDefault(emptyList())
     }
 
-    private fun closeMaxFreeformTask(expectedPackage: String, targetTaskId: Int, targetUserId: Int): Boolean {
-        // Re-query immediately before removal to avoid closing another profile's task.
-        val current = queryVisibleMaxTaskWindows(expectedPackage).firstOrNull { it.taskId == targetTaskId && it.userId == targetUserId }
+    private fun closeMaxFreeformTask(
+        expectedPackage: String,
+        targetTaskId: Int,
+        targetUserId: Int,
+        expectedBounds: Rect
+    ): Boolean {
+        // Re-query immediately before removal and verify the complete task identity.
+        val current = queryVisibleMaxTaskWindows(expectedPackage).firstOrNull {
+            it.taskId == targetTaskId && it.userId == targetUserId &&
+                it.packageName == expectedPackage && it.bounds == expectedBounds
+        }
         if (current == null) {
-            Log.w(TAG, "MAX_TASK_IDENTITY_MISMATCH taskId=$targetTaskId userId=$targetUserId package=$expectedPackage")
+            Log.w(
+                TAG,
+                "MAX_TASK_IDENTITY_MISMATCH taskId=$targetTaskId userId=$targetUserId " +
+                    "package=$expectedPackage expectedBounds=$expectedBounds"
+            )
             return false
         }
         return runCatching {
