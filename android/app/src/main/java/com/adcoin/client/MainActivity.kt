@@ -555,7 +555,7 @@ class MainActivity : ComponentActivity() {
                     settings put global enable_freeform_support 1
                     settings put global force_resizable_activities 1
                     USER_ID=${androidUserId}
-                    am start --user "${'$'}USER_ID" --windowingMode 5 --activity-reorder-to-front --ez freeform_relaunch true -n ${packageName}/com.adcoin.client.MainActivity
+                    am start --user "${'$'}USER_ID" --windowingMode 5 --activity-multiple-task --ez freeform_relaunch true -n ${packageName}/com.adcoin.client.MainActivity
                     START_EXIT=${'$'}?
                     sleep 1
                     SIZE=${'$'}(wm size | tail -n 1 | sed 's/.*: //')
@@ -582,7 +582,7 @@ class MainActivity : ComponentActivity() {
                         echo "MAIN_TASK_NOT_FOUND user=${'$'}USER_ID startExit=${'$'}START_EXIT"
                         exit 2
                     fi
-                    am task resize "${'$'}TASK_ID" "${'$'}LEFT,0,${'$'}WIDTH,${'$'}HEIGHT"
+                    am task resize "${'$'}TASK_ID" "${'$'}LEFT" 0 "${'$'}WIDTH" "${'$'}HEIGHT"
                     RESIZE_EXIT=${'$'}?
                     echo "MAIN_TASK_FREEFORM user=${'$'}USER_ID task=${'$'}TASK_ID bounds=${'$'}LEFT,0,${'$'}WIDTH,${'$'}HEIGHT startExit=${'$'}START_EXIT resizeExit=${'$'}RESIZE_EXIT"
                     [ "${'$'}START_EXIT" -eq 0 ] && [ "${'$'}RESIZE_EXIT" -eq 0 ]
