@@ -189,6 +189,10 @@ internal class MaxBlackContentDetector(
         }
     }
 
+    fun resetWindowAfterClose(rect: Rect) {
+        resetWindow(rect, "task_closed")
+    }
+
     private fun resetWindow(rect: Rect, reason: String) {
         windowStates.remove(rect.flattenToString()) ?: return
         service.getSharedPreferences(AdAutoCloser.PREFS, 0).edit()
