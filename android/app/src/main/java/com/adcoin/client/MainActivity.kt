@@ -282,12 +282,20 @@ class MainActivity : ComponentActivity() {
         val userManager = getSystemService(UserManager::class.java)
         if (userManager?.isManagedProfile != true) return processUserId
 
+        // UserHandle.identifier is hidden from the public Android SDK.
+        // Its stable diagnostic representation is UserHandle{<userId>}.
         val parentUserId = userManager.userProfiles
-            .firstOrNull { it.identifier != processUserId }
-            ?.identifier
+            .asSequence()
+            .mapNotNull { handle ->
+                handle.toString()
+                    .removePrefix("UserHandle{")
+                    .removeSuffix("}")
+                    .toIntOrNull()
+            }
+            .firstOrNull { it != processUserId }
 
         if (parentUserId == null) {
-            Log.w(TAG, "ACCESSIBILITY_PARENT_NOT_FOUND processUserId=$processUserId")
+            Log.w(TAG, "ACCESSIBILITY_PARENT_NOT_FOUND processUserId=$processUserId profiles=${userManager.userProfiles}")
             return processUserId
         }
         return parentUserId
