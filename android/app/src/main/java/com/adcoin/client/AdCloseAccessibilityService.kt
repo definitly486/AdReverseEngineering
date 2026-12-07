@@ -184,9 +184,8 @@ class AdCloseAccessibilityService : AccessibilityService() {
 
             // Prefer the exact ID learned from an AppLovinFullscreenActivity event.
             val exact = candidates.firstOrNull { it.first.id == previousId }
-            val titleMatches = candidates.filter { (_, windowRoot, _) ->
-                val title = candidates.firstOrNull { it.second === windowRoot }?.first?.title
-                    ?.toString().orEmpty()
+            val titleMatches = candidates.filter { candidate ->
+                val title = candidate.first.title?.toString().orEmpty()
                 title.contains(MAX_ACTIVITY_CLASS, ignoreCase = true) ||
                     title.contains("AppLovin", ignoreCase = true)
             }
@@ -194,6 +193,12 @@ class AdCloseAccessibilityService : AccessibilityService() {
                 window.isActive && window.isFocused && !bounds.isEmpty
             }
 
+            val selectionReason = when {
+                exact != null -> "tracked_id"
+                titleMatches.size == 1 -> "title_match"
+                focusedMatches.size == 1 -> "unique_active_focused"
+                else -> "unresolved"
+            }
             val selected = when {
                 exact != null -> exact
                 titleMatches.size == 1 -> titleMatches.single()
@@ -215,7 +220,7 @@ class AdCloseAccessibilityService : AccessibilityService() {
                 Log.w(
                     TAG,
                     "MAX_WINDOW_REBOUND package=$expectedPackage oldId=$previousId newId=${window.id} " +
-                        "reason=${if (titleMatches.size == 1 && selected === titleMatches.single()) "title_match" else "unique_active_focused"} " +
+                        "reason=$selectionReason " +
                         "title=${window.title} layer=${window.layer} bounds=${selected.third}"
                 )
             }
