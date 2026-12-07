@@ -562,7 +562,7 @@ class MainActivity : ComponentActivity() {
                         /MainActivity/ && taskId != "" && taskUser == wantedUser { print taskId; exit }
                     ')
                     if [ -z "${'$'}TASK_ID" ]; then
-                        echo "MAIN_TASK_NOT_FOUND user=${'$'}USER_ID startExit=${'$'}START_EXIT
+                        echo "MAIN_TASK_NOT_FOUND user=${'$'}USER_ID startExit=${'$'}START_EXIT"
                         exit 2
                     fi
                     am task resize "${'$'}TASK_ID" "${'$'}LEFT,0,${'$'}RIGHT,${'$'}HEIGHT"
