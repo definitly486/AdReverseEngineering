@@ -19,13 +19,20 @@ internal object ProfileAdWatchState {
     private const val GLOBAL_ACTIVE = "adreverse_accessibility_watch_active"
     private const val GLOBAL_ARMED_AT = "adreverse_accessibility_watch_armed_at"
     private const val GLOBAL_AD_PACKAGE = "adreverse_accessibility_watch_package"
+    private const val MAX_WATCH_AGE_MS = 180_000L
 
     private val writer = Executors.newSingleThreadExecutor { runnable ->
         Thread(runnable, "adreverse-profile-state").apply { isDaemon = true }
     }
 
-    fun isActive(context: Context): Boolean =
-        Settings.Global.getInt(context.contentResolver, GLOBAL_ACTIVE, 0) == 1
+    fun isActive(context: Context): Boolean {
+        if (Settings.Global.getInt(context.contentResolver, GLOBAL_ACTIVE, 0) != 1) return false
+        val startedAt = armedAt(context)
+        // A killed app process cannot run AdAutoCloser's timeout callback.
+        // Expire the shared flag defensively so the service cannot stay armed forever.
+        return startedAt == 0L ||
+            android.os.SystemClock.elapsedRealtime() - startedAt < MAX_WATCH_AGE_MS
+    }
 
     fun armedAt(context: Context): Long =
         Settings.Global.getLong(context.contentResolver, GLOBAL_ARMED_AT, 0L)
