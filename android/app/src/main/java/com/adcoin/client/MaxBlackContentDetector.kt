@@ -37,13 +37,19 @@ internal class MaxBlackContentDetector(
             .filterNot { it.isEmpty }
             .distinctBy { it.flattenToString() }
             .toList()
-        if (windowRects.isEmpty()) {
+        scanWindowRects(windowRects, expectedPackage)
+    }
+
+    fun scanWindowRects(windowRects: List<Rect>, expectedPackage: String) {
+        val distinctRects = windowRects.filterNot { it.isEmpty }
+            .distinctBy { it.flattenToString() }
+        if (distinctRects.isEmpty()) {
             Log.d(TAG, "SCREENSHOT_SKIP source=black-content reason=no_matching_root package=" + expectedPackage + " roots=" + roots.size)
             return
         }
 
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
-            scanWithShizukuScreenshot(windowRects, expectedPackage)
+            scanWithShizukuScreenshot(distinctRects, expectedPackage)
             return
         }
 
@@ -59,7 +65,7 @@ internal class MaxBlackContentDetector(
                         try {
                             val hardwareBitmap = Bitmap.wrapHardwareBuffer(buffer, result.colorSpace)
                                 ?: run { reset("bitmap_unavailable"); return }
-                            for (windowRect in windowRects) {
+                            for (windowRect in distinctRects) {
                                 val bounds = Rect(
                                     windowRect.left.coerceAtLeast(0),
                                     windowRect.top.coerceAtLeast(0),
