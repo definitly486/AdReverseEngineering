@@ -608,7 +608,7 @@ class AdCloseAccessibilityService : AccessibilityService() {
                 val root = window.root ?: return@mapNotNull null
                 if (root.packageName?.toString() != expectedPackage) return@mapNotNull null
                 val bounds = Rect().also(window::getBoundsInScreen)
-                if (bounds.isEmpty) null else MaxAccessibilityWindow(window.id, bounds, expectedPackage)
+                if (bounds.isEmpty) null else MaxAccessibilityWindow(window.id, bounds, expectedPackage, window.type, rootUnavailable = false)
             }.distinctBy { it.id }
         }.onFailure { Log.w(TAG, "VISUAL_X_WINDOW_ENUMERATION_FAILED package=$expectedPackage", it) }
             .getOrDefault(emptyList())
