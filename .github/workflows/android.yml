@@ -6,6 +6,7 @@ on:
       - feature/freeform-screen-power-modes
       - feature/full-screen-black-overlay-64bd67b
       - restore/working-ad-detection-1880b892
+      - fix/work-profile-accessibility-bridge
   workflow_dispatch:
 
 permissions:
@@ -17,7 +18,7 @@ concurrency:
 
 jobs:
   release:
-    if: github.ref == 'refs/heads/feature/freeform-screen-power-modes' || github.ref == 'refs/heads/feature/full-screen-black-overlay-64bd67b' || github.ref == 'refs/heads/restore/working-ad-detection-1880b892'
+    if: github.ref == 'refs/heads/feature/freeform-screen-power-modes' || github.ref == 'refs/heads/feature/full-screen-black-overlay-64bd67b' || github.ref == 'refs/heads/restore/working-ad-detection-1880b892' || github.ref == 'refs/heads/fix/work-profile-accessibility-bridge'
     name: Build and publish Release APK
     runs-on: ubuntu-latest
     timeout-minutes: 45
@@ -79,18 +80,24 @@ jobs:
       - name: Rename APK with commit hash
         run: |
           set -euo pipefail
-          cp android/app/build/outputs/apk/release/app-release.apk "android/app/build/outputs/apk/release/AdCoin-black-overlay-${COMMIT_SHORT}.apk"
-          test -s "android/app/build/outputs/apk/release/AdCoin-black-overlay-${COMMIT_SHORT}.apk"
+          if [ "$GITHUB_REF_NAME" = "fix/work-profile-accessibility-bridge" ]; then
+            APK_NAME="AdCoin-profile-bridge-${COMMIT_SHORT}.apk"
+          else
+            APK_NAME="AdCoin-black-overlay-${COMMIT_SHORT}.apk"
+          fi
+          cp android/app/build/outputs/apk/release/app-release.apk "android/app/build/outputs/apk/release/$APK_NAME"
+          test -s "android/app/build/outputs/apk/release/$APK_NAME"
 
       - name: Upload APK as workflow artifact
         uses: actions/upload-artifact@v4
         with:
-          name: AdCoin-black-overlay-${{ github.sha }}
-          path: android/app/build/outputs/apk/release/AdCoin-black-overlay-*.apk
+          name: AdCoin-${{ github.ref_name }}-${{ github.sha }}
+          path: android/app/build/outputs/apk/release/AdCoin-*.apk
           if-no-files-found: error
           retention-days: 30
 
       - name: Publish GitHub Release
+        if: github.ref_name != 'fix/work-profile-accessibility-bridge'
         uses: softprops/action-gh-release@v2
         with:
           tag_name: black-overlay-${{ github.run_number }}
