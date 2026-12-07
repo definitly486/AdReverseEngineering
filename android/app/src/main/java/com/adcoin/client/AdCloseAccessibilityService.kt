@@ -20,6 +20,7 @@ import java.util.concurrent.ConcurrentHashMap
 import android.util.Log
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
+import android.view.accessibility.AccessibilityWindowInfo
 import rikka.shizuku.Shizuku
 
 /**
@@ -46,6 +47,7 @@ class AdCloseAccessibilityService : AccessibilityService() {
     private var activeScreenshotRequestId: Long? = null
     private var screenshotTimeout: Runnable? = null
     private data class MaxTaskWindow(val taskId: Int, val userId: Int, val bounds: Rect, val packageName: String)
+    private data class MaxAccessibilityWindow(val id: Int, val bounds: Rect, val packageName: String)
     @Volatile private var visibleMaxTaskWindows: List<MaxTaskWindow> = emptyList()
     private val blackWindowCloseInFlight = ConcurrentHashMap.newKeySet<String>()
     // Screenshot callbacks and full-frame bitmap conversion must never run on the UI thread.
@@ -131,32 +133,72 @@ class AdCloseAccessibilityService : AccessibilityService() {
 
             val expectedPackage = ProfileAdWatchState.adPackage(this@AdCloseAccessibilityService) ?: observedAdPackage
             if (!expectedPackage.isNullOrBlank()) {
-                val roots = ArrayList<AccessibilityNodeInfo>()
-                runCatching {
-                    rootInActiveWindow?.let { root ->
-                        if (root.packageName?.toString() == expectedPackage) roots.add(root)
-                    }
-                    windows.forEach { window ->
-                        val candidate = window.root
-                        if (candidate != null && candidate.packageName?.toString() == expectedPackage) roots.add(candidate)
+                // Snapshot AccessibilityWindowInfo on the service thread. Its id is
+                // the handle required by takeScreenshotOfWindow(); task bounds alone
+                // are never used as a substitute for a real window capture.
+                val accessibilityWindows = runCatching {
+                    windows.mapNotNull { window ->
+                        val root = window.root ?: return@mapNotNull null
+                        val packageName = root.packageName?.toString() ?: return@mapNotNull null
+                        if (packageName != expectedPackage) return@mapNotNull null
+                        val bounds = Rect().also(window::getBoundsInScreen)
+                        if (bounds.isEmpty) null else MaxAccessibilityWindow(window.id, bounds, packageName)
                     }
                 }.onFailure { Log.w(TAG, "BLACK_WATCHDOG_WINDOWS_FAILED package=$expectedPackage", it) }
+                    .getOrDefault(emptyList())
+
                 Thread({
                     val tasks = queryVisibleMaxTaskWindows(expectedPackage)
                     visibleMaxTaskWindows = tasks
                     if (tasks.isNotEmpty()) {
                         Log.i(TAG, "MAX_TASK_WINDOWS_REFRESHED count=${tasks.size} tasks=${tasks.joinToString { "taskId=${it.taskId}/user=${it.userId}/bounds=${it.bounds}" }}")
-                        // Scan every visible MAX task, including tasks without an Accessibility root.
-                        blackContentDetector.scanWindowRects(tasks.map { Rect(it.bounds) }, expectedPackage)
-                    } else if (roots.isNotEmpty()) {
-                        Log.w(TAG, "MAX_TASK_WINDOWS_EMPTY; falling back to Accessibility roots package=$expectedPackage")
-                        blackContentDetector.scan(roots, expectedPackage)
+                        val targets = resolveMaxWindowCaptureTargets(tasks, accessibilityWindows)
+                        if (targets.isNotEmpty()) {
+                            blackContentDetector.scanWindows(
+                                targets.map { MaxBlackContentDetector.WindowCaptureTarget(it.first, Rect(it.second)) },
+                                expectedPackage
+                            )
+                        } else {
+                            Log.w(TAG, "MAX_WINDOW_CAPTURE_SKIP reason=no_matching_accessibility_window tasks=${tasks.size} accessibilityWindows=${accessibilityWindows.size}")
+                        }
                     } else {
-                        Log.d(TAG, "BLACK_WATCHDOG_WAIT package=$expectedPackage reason=no_task_or_accessibility_window")
+                        Log.d(TAG, "BLACK_WATCHDOG_WAIT package=$expectedPackage reason=no_visible_max_task")
                     }
                 }, "max-task-window-scan").start()
             }
             mainHandler.postDelayed(this, BLACK_WATCHDOG_INTERVAL_MS)
+        }
+    }
+
+    private fun resolveMaxWindowCaptureTargets(
+        tasks: List<MaxTaskWindow>,
+        accessibilityWindows: List<MaxAccessibilityWindow>
+    ): List<Pair<Int, Rect>> {
+        val usedWindowIds = HashSet<Int>()
+        return tasks.mapNotNull { task ->
+            val taskArea = task.bounds.width().toLong() * task.bounds.height().toLong()
+            val match = accessibilityWindows.asSequence()
+                .filter { it.packageName == task.packageName && it.id !in usedWindowIds }
+                .mapNotNull { candidate ->
+                    val intersection = Rect(task.bounds)
+                    if (!intersection.intersect(candidate.bounds)) return@mapNotNull null
+                    val intersectionArea = intersection.width().toLong() * intersection.height().toLong()
+                    val candidateArea = candidate.bounds.width().toLong() * candidate.bounds.height().toLong()
+                    if (taskArea <= 0L || candidateArea <= 0L) return@mapNotNull null
+                    val taskCoverage = intersectionArea.toFloat() / taskArea
+                    val windowCoverage = intersectionArea.toFloat() / candidateArea
+                    if (taskCoverage < 0.85f || windowCoverage < 0.85f) return@mapNotNull null
+                    Triple(candidate, minOf(taskCoverage, windowCoverage), intersectionArea)
+                }
+                .maxByOrNull { it.second }
+            if (match == null) {
+                Log.w(TAG, "MAX_WINDOW_CAPTURE_UNMAPPED taskId=${task.taskId} userId=${task.userId} bounds=${task.bounds}")
+                null
+            } else {
+                usedWindowIds.add(match.first.id)
+                Log.i(TAG, "MAX_WINDOW_CAPTURE_MAPPED taskId=${task.taskId} userId=${task.userId} windowId=${match.first.id} taskBounds=${task.bounds} windowBounds=${match.first.bounds}")
+                match.first.id to Rect(match.first.bounds)
+            }
         }
     }
 
@@ -465,15 +507,6 @@ class AdCloseAccessibilityService : AccessibilityService() {
             return
         }
 
-        // Check the actual MAX window independently from close-button detection.
-        // While the task watchdog is active it is the single owner of black-window
-        // screenshots. This prevents accessibility events from competing with the
-        // multi-window scan for the shared screenshot lease.
-        if (!blackWatchdogScheduled && now - lastBlackScanAt >= BLACK_SCAN_INTERVAL_MS) {
-            lastBlackScanAt = now
-            blackContentDetector.scan(roots, expectedPackage)
-        }
-
         if (now - lastTreeDumpAt >= TREE_DUMP_INTERVAL_MS) {
             lastTreeDumpAt = now
             Log.i(TAG, "TREE_DIAG expected=$expectedPackage roots=${roots.size} aggressive=${now - armedAt > AGGRESSIVE_AFTER_MS}")
@@ -535,169 +568,112 @@ class AdCloseAccessibilityService : AccessibilityService() {
      * to each MAX window's screen bounds, so the window may be anywhere.
      */
     private fun scanForGraphicCloseX(roots: List<AccessibilityNodeInfo>) {
-        if (roots.isEmpty()) {
-            Log.d(TAG, "SCREENSHOT_SKIP source=visual-x reason=no_accessibility_roots")
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            Log.w(TAG, "VISUAL_X_WINDOW_CAPTURE_UNSUPPORTED sdk=${Build.VERSION.SDK_INT} required=34")
             return
         }
-        val screenshotRequestId = beginSharedScreenshot("visual-x") ?: return
-        // AccessibilityNodeInfo is obtained on the service thread; pass immutable bounds to the worker.
-        val windowRects = roots.map { Rect().also(it::getBoundsInScreen) }.filterNot { it.isEmpty }
-        runCatching {
-            takeScreenshot(
-                android.view.Display.DEFAULT_DISPLAY,
-                Executor { command -> screenshotHandler.post(command) },
-                object : TakeScreenshotCallback {
-                    override fun onSuccess(result: ScreenshotResult) {
-                        // The screenshot API has completed. Release the capture gate now;
-                        // pixel analysis below can be expensive and must not block other scans.
-                        endSharedScreenshot(screenshotRequestId)
-                        val buffer = result.hardwareBuffer
-                        try {
-                            val hardwareBitmap = Bitmap.wrapHardwareBuffer(buffer, result.colorSpace)
-                                ?: run {
-                                    Log.w(TAG, "SCREENSHOT_BITMAP_UNAVAILABLE source=visual-x")
-                                    return
-                                }
-                            try {
-                                Log.d(TAG, "SCREENSHOT_OK source=visual-x bitmap=${hardwareBitmap.width}x${hardwareBitmap.height} windows=${windowRects.size}")
-                                var scannedWindows = 0
-                                for (windowRect in windowRects) {
-                                    scannedWindows++
-                                    val bounds = Rect(
-                                        windowRect.left.coerceAtLeast(0),
-                                        windowRect.top.coerceAtLeast(0),
-                                        windowRect.right.coerceAtMost(hardwareBitmap.width),
-                                        windowRect.bottom.coerceAtMost(hardwareBitmap.height)
-                                    )
-                                    if (bounds.width() < 80 || bounds.height() < 80) {
-                                        Log.d(TAG, "VISUAL_X_SKIP reason=window_too_small bounds=$bounds")
-                                        continue
-                                    }
-
-                                    // Convert only this ad window to a software bitmap.
-                                    val hardwareCrop = Bitmap.createBitmap(
-                                        hardwareBitmap, bounds.left, bounds.top, bounds.width(), bounds.height()
-                                    )
-                                    val bitmap = hardwareCrop.copy(Bitmap.Config.ARGB_8888, false)
-                                    if (bitmap == null) {
-                                        if (hardwareCrop !== hardwareBitmap) hardwareCrop.recycle()
-                                        Log.w(TAG, "visual X window crop conversion failed bounds=$bounds")
-                                        continue
-                                    }
-                                    try {
-                                        val localCenter = findGraphicX(bitmap, Rect(0, 0, bitmap.width, bitmap.height))
-                                        if (localCenter == null) {
-                                            Log.d(TAG, "VISUAL_X_NOT_FOUND window=$bounds crop=${bitmap.width}x${bitmap.height}")
-                                            continue
-                                        }
-                                        val center = (localCenter.first + bounds.left) to (localCenter.second + bounds.top)
-                                        Log.i(TAG, "VISUAL_X_FOUND center=$center window=$bounds")
-                                        dispatchTap(center.first.toFloat(), center.second.toFloat())
-                                        return
-                                    } finally {
-                                        bitmap.recycle()
-                                        if (hardwareCrop !== hardwareBitmap) hardwareCrop.recycle()
-                                    }
-                                }
-                                Log.d(TAG, "VISUAL_X_SCAN_COMPLETE result=not_found scannedWindows=$scannedWindows")
-                            } finally {
-                                hardwareBitmap.recycle()
-                            }
-                        } finally {
-                            buffer.close()
-                        }
-                    }
-
-                    override fun onFailure(errorCode: Int) {
-                        endSharedScreenshot(screenshotRequestId)
-                        Log.w(TAG, "SCREENSHOT_FAILED source=visual-x code=$errorCode")
-                    }
-                }
-            )
-        }.onFailure {
-            endSharedScreenshot(screenshotRequestId)
-            Log.w(TAG, "SCREENSHOT_START_FAILED source=visual-x", it)
-        }
-    }
-
-    /**
-     * Android 10 fallback for visual close-X detection.
-     *
-     * API 29 does not provide AccessibilityService.takeScreenshot(), so use
-     * the Shizuku authorization already required by this app to run screencap.
-     * The same image matcher and coordinate tap path are shared with Android 11+.
-     */
-    private fun scanForGraphicCloseXAndroid10(roots: List<AccessibilityNodeInfo>) {
-        if (roots.isEmpty()) {
-            Log.d(TAG, "SCREENSHOT_SKIP source=visual-x-android10 reason=no_accessibility_roots")
-            return
-        }
-        if (!Shizuku.pingBinder() ||
-            Shizuku.checkSelfPermission() != PackageManager.PERMISSION_GRANTED
-        ) {
-            Log.w(TAG, "SCREENSHOT_SKIP source=visual-x-android10 reason=shizuku_permission_missing")
-            return
-        }
-        val screenshotRequestId = beginSharedScreenshot("visual-x-android10") ?: return
-
-        // Keep only distinct, non-empty bounds whose root belongs to the expected MAX package.
         val expectedPackage = ProfileAdWatchState.adPackage(this) ?: observedAdPackage
-        val windowRects = roots.asSequence()
-            .filter { it.packageName?.toString() == expectedPackage }
-            .map { Rect().also(it::getBoundsInScreen) }
-            .filterNot { it.isEmpty }
-            .distinctBy { it.flattenToString() }
-            .toList()
-        if (windowRects.isEmpty()) {
-            endSharedScreenshot(screenshotRequestId)
-            Log.d(TAG, "SCREENSHOT_SKIP source=visual-x-android10 reason=no_max_package_windows package=$expectedPackage")
+        if (expectedPackage.isNullOrBlank()) return
+
+        val targets = runCatching {
+            windows.mapNotNull { window ->
+                val root = window.root ?: return@mapNotNull null
+                if (root.packageName?.toString() != expectedPackage) return@mapNotNull null
+                val bounds = Rect().also(window::getBoundsInScreen)
+                if (bounds.isEmpty) null else MaxAccessibilityWindow(window.id, bounds, expectedPackage)
+            }.distinctBy { it.id }
+        }.onFailure { Log.w(TAG, "VISUAL_X_WINDOW_ENUMERATION_FAILED package=$expectedPackage", it) }
+            .getOrDefault(emptyList())
+
+        if (targets.isEmpty()) {
+            Log.d(TAG, "SCREENSHOT_SKIP source=visual-x reason=no_matching_accessibility_window package=$expectedPackage")
             return
         }
-        Thread({
-            var bitmap: Bitmap? = null
-            try {
-                val process = Shizuku.newProcess(arrayOf("sh", "-c", "screencap -p"), null, null)
-                val png = process.inputStream.use { it.readBytes() }
-                val exitCode = process.waitFor()
-                if (exitCode != 0 || png.isEmpty()) {
-                    Log.w(TAG, "SCREENSHOT_FAILED source=visual-x-android10 exit=$exitCode bytes=${png.size}")
-                    return@Thread
-                }
+        val requestId = beginSharedScreenshot("visual-x") ?: return
+        Log.i(TAG, "VISUAL_X_WINDOW_QUEUE_START package=$expectedPackage count=${targets.size}")
+        var finished = false
+        lateinit var captureNext: (Int) -> Unit
 
-                bitmap = BitmapFactory.decodeByteArray(png, 0, png.size)
-                val captured = bitmap
-                if (captured == null) {
-                    Log.w(TAG, "SCREENSHOT_FAILED source=visual-x-android10 reason=decode_failed bytes=${png.size}")
-                    return@Thread
-                }
+        fun finish() {
+            if (finished) return
+            finished = true
+            endSharedScreenshot(requestId)
+        }
 
-                Log.d(TAG, "SCREENSHOT_OK source=visual-x-android10 bitmap=${captured.width}x${captured.height} roots=${windowRects.size}")
-                for (windowRect in windowRects) {
-                    val center = findGraphicX(captured, windowRect)
-                    if (center != null) {
-                        Log.i(TAG, "VISUAL_X_FOUND source=android10 center=$center window=$windowRect")
-                        mainHandler.post {
-                            dispatchTap(center.first.toFloat(), center.second.toFloat())
+        captureNext = { index ->
+            if (finished) {
+                Unit
+            } else if (index >= targets.size) {
+                Log.d(TAG, "VISUAL_X_SCAN_COMPLETE result=not_found scannedWindows=${targets.size}")
+                finish()
+            } else {
+                val target = targets[index]
+                try {
+                    takeScreenshotOfWindow(
+                        target.id,
+                        Executor { command -> screenshotHandler.post(command) },
+                        object : TakeScreenshotCallback {
+                            override fun onSuccess(result: ScreenshotResult) {
+                                val buffer = result.hardwareBuffer
+                                var found = false
+                                try {
+                                    val hardwareBitmap = Bitmap.wrapHardwareBuffer(buffer, result.colorSpace)
+                                    if (hardwareBitmap != null) {
+                                        try {
+                                            val bitmap = hardwareBitmap.copy(Bitmap.Config.ARGB_8888, false)
+                                            if (bitmap != null) {
+                                                try {
+                                                    val localCenter = findGraphicX(bitmap, Rect(0, 0, bitmap.width, bitmap.height))
+                                                    if (localCenter != null) {
+                                                        val centerX = localCenter.first + target.bounds.left
+                                                        val centerY = localCenter.second + target.bounds.top
+                                                        Log.i(TAG, "VISUAL_X_FOUND center=$centerX,$centerY windowId=${target.id} bounds=${target.bounds}")
+                                                        dispatchTap(centerX.toFloat(), centerY.toFloat())
+                                                        found = true
+                                                    } else {
+                                                        Log.d(TAG, "VISUAL_X_NOT_FOUND windowId=${target.id} bounds=${target.bounds}")
+                                                    }
+                                                } finally {
+                                                    bitmap.recycle()
+                                                }
+                                            } else {
+                                                Log.w(TAG, "VISUAL_X_BITMAP_CONVERSION_FAILED windowId=${target.id}")
+                                            }
+                                        } finally {
+                                            hardwareBitmap.recycle()
+                                        }
+                                    } else {
+                                        Log.w(TAG, "VISUAL_X_HARDWARE_BITMAP_UNAVAILABLE windowId=${target.id}")
+                                    }
+                                } catch (error: Throwable) {
+                                    Log.w(TAG, "VISUAL_X_ANALYSIS_FAILED windowId=${target.id}", error)
+                                } finally {
+                                    buffer.close()
+                                }
+                                if (found) finish()
+                                else screenshotHandler.postDelayed({ captureNext(index + 1) }, 1_000L)
+                            }
+
+                            override fun onFailure(errorCode: Int) {
+                                Log.w(TAG, "VISUAL_X_WINDOW_SCREENSHOT_FAILED windowId=${target.id} code=$errorCode")
+                                screenshotHandler.postDelayed({ captureNext(index + 1) }, 1_000L)
+                            }
                         }
-                        return@Thread
-                    }
-                    Log.d(TAG, "VISUAL_X_NOT_FOUND source=android10 window=$windowRect bitmap=${captured.width}x${captured.height}")
+                    )
+                } catch (error: Throwable) {
+                    Log.w(TAG, "VISUAL_X_WINDOW_SCREENSHOT_START_FAILED windowId=${target.id}", error)
+                    screenshotHandler.postDelayed({ captureNext(index + 1) }, 1_000L)
                 }
-                Log.d(TAG, "VISUAL_X_SCAN_COMPLETE source=android10 result=not_found scannedWindows=${windowRects.size}")
-            } catch (error: Throwable) {
-                Log.w(TAG, "SCREENSHOT_FAILED source=visual-x-android10", error)
-            } finally {
-                bitmap?.recycle()
-                mainHandler.post { endSharedScreenshot(screenshotRequestId) }
             }
-        }, "adcoin-visual-x-android10").start()
+        }
+        screenshotHandler.post { captureNext(0) }
     }
 
-    /**
-     * Finds the strongest two-diagonal X candidate in the upper-right part
-     * of the MAX content window. It deliberately scans all candidates instead
-     * of tapping the first bright pattern (which can be part of the creative).
-     */
+    /** Display-wide screencap is intentionally disabled on Android 10-13. */
+    private fun scanForGraphicCloseXAndroid10(roots: List<AccessibilityNodeInfo>) {
+        Log.w(TAG, "VISUAL_X_WINDOW_CAPTURE_UNSUPPORTED sdk=${Build.VERSION.SDK_INT} required=34")
+    }
+
     private fun findGraphicX(bitmap: Bitmap, window: Rect): Pair<Int, Int>? {
         val left = window.left.coerceAtLeast(0)
         val top = window.top.coerceAtLeast(0)
