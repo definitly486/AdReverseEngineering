@@ -46,6 +46,13 @@ class AdCloseAccessibilityService : AccessibilityService() {
     // Screenshot callbacks and full-frame bitmap conversion must never run on the UI thread.
     private val screenshotThread = HandlerThread("adcoin-screenshot").apply { start() }
     private val screenshotHandler = Handler(screenshotThread.looper)
+    // Resolver-tree traversal can block in AccessibilityNodeInfo.getChild().
+    // Keep it isolated from the service main looper on its own single worker.
+    private val chooserScanThread = HandlerThread("adcoin-chooser-scan").apply { start() }
+    private val chooserScanHandler = Handler(chooserScanThread.looper)
+    @Volatile private var chooserScanInFlight = false
+    private var lastChooserScanRequestedAt = 0L
+    @Volatile private var chooserScanGeneration = 0L
     private val blackContentDetector by lazy {
         MaxBlackContentDetector(this, screenshotHandler, { beginSharedScreenshot("black-content") }, ::endSharedScreenshot) { expectedPackage ->
         val prefs = getSharedPreferences(AdAutoCloser.PREFS, MODE_PRIVATE)
@@ -449,25 +456,9 @@ class AdCloseAccessibilityService : AccessibilityService() {
             startBlackWatchdog()
         }
 
-        // Android's "Open with app" resolver belongs to the system package,
-        // not the MAX ad package. Detect it in all visible accessibility windows.
-        val chooserBounds = findOpenWithChooserBounds()
-        if (chooserBounds != null) {
-            // Dismiss Android's resolver directly instead of tapping behind it.
-            // This avoids selecting an app or sending an accidental tap to the ad.
-            if (now - lastChooserDismissAt >= CHOOSER_DISMISS_COOLDOWN_MS) {
-                lastChooserDismissAt = now
-                val dismissed = performGlobalAction(GLOBAL_ACTION_BACK)
-                Log.i(TAG, "OPEN_WITH_CHOOSER detected bounds=$chooserBounds dismissBack=$dismissed")
-                prefs.edit()
-                    .putString(
-                        AdAutoCloser.KEY_LAST_RESULT,
-                        "type=OPEN_WITH_CHOOSER_DISMISSED back=$dismissed bounds=$chooserBounds"
-                    )
-                    .apply()
-            }
-            return
-        }
+        // Resolver inspection runs off the main looper: getChild() may wait
+        // synchronously for a remote Accessibility provider.
+        scheduleOpenWithChooserScan(prefs, now)
 
         // Check the actual MAX window independently from close-button detection.
         if (now - lastBlackScanAt >= BLACK_SCAN_INTERVAL_MS) {
@@ -835,21 +826,99 @@ class AdCloseAccessibilityService : AccessibilityService() {
     }
 
     /**
-     * Finds Android's app resolver sheet by its heading. Search all windows
-     * because the chooser is owned by Android, not by the MAX SDK package.
+     * Schedule resolver detection away from the service main looper. Only one
+     * scan may run at a time: if a remote provider stalls in getChild(), it
+     * can occupy this worker but cannot freeze onAccessibilityEvent().
+     */
+    private fun scheduleOpenWithChooserScan(
+        prefs: android.content.SharedPreferences,
+        now: Long
+    ) {
+        if (chooserScanInFlight ||
+            now - lastChooserScanRequestedAt < CHOOSER_SCAN_INTERVAL_MS
+        ) return
+
+        chooserScanInFlight = true
+        lastChooserScanRequestedAt = now
+        val generation = ++chooserScanGeneration
+        Log.d(TAG, "OPEN_WITH_CHOOSER_SCAN_START generation=$generation")
+
+        chooserScanHandler.post {
+            val bounds = runCatching { findOpenWithChooserBounds() }
+                .onFailure {
+                    Log.w(TAG, "OPEN_WITH_CHOOSER_SCAN_FAILED generation=$generation", it)
+                }.getOrNull()
+
+            mainHandler.post {
+                chooserScanInFlight = false
+                if (generation != chooserScanGeneration) return@post
+                if (!prefs.getBoolean(AdAutoCloser.KEY_ACTIVE, false)) {
+                    Log.d(TAG, "OPEN_WITH_CHOOSER_SCAN_IGNORED reason=watch_inactive generation=$generation")
+                    return@post
+                }
+                if (bounds == null) {
+                    Log.d(TAG, "OPEN_WITH_CHOOSER_SCAN_END generation=$generation found=false")
+                    return@post
+                }
+
+                // Dismiss Android's resolver directly instead of tapping behind it.
+                // This avoids selecting an app or sending an accidental tap to the ad.
+                val dismissNow = SystemClock.elapsedRealtime()
+                if (dismissNow - lastChooserDismissAt >= CHOOSER_DISMISS_COOLDOWN_MS) {
+                    lastChooserDismissAt = dismissNow
+                    val dismissed = performGlobalAction(GLOBAL_ACTION_BACK)
+                    Log.i(TAG, "OPEN_WITH_CHOOSER detected bounds=$bounds dismissBack=$dismissed")
+                    prefs.edit()
+                        .putString(
+                            AdAutoCloser.KEY_LAST_RESULT,
+                            "type=OPEN_WITH_CHOOSER_DISMISSED back=$dismissed bounds=$bounds"
+                        )
+                        .apply()
+                }
+                Log.d(TAG, "OPEN_WITH_CHOOSER_SCAN_END generation=$generation found=true")
+            }
+        }
+    }
+
+    /**
+     * Finds Android's app resolver sheet by its heading. Search all visible
+     * windows, with strict bounds on traversal work. All calls to Accessibility
+     * nodes in this method happen on chooserScanThread, never on the main looper.
      */
     private fun findOpenWithChooserBounds(): Rect? {
-        val rootsToInspect = ArrayList<AccessibilityNodeInfo>()
-        rootInActiveWindow?.let(rootsToInspect::add)
+        val rootsToInspect = ArrayList<AccessibilityNodeInfo>(8)
         runCatching {
-            windows.forEach { window -> window.root?.let(rootsToInspect::add) }
-        }.onFailure { Log.w(TAG, "cannot inspect system chooser windows", it) }
+            rootInActiveWindow?.let(rootsToInspect::add)
+            windows.forEach { window ->
+                if (rootsToInspect.size < CHOOSER_SCAN_MAX_ROOTS) {
+                    window.root?.let(rootsToInspect::add)
+                }
+            }
+        }.onFailure {
+            Log.w(TAG, "cannot enumerate system chooser windows", it)
+        }
 
+        val deadline = SystemClock.elapsedRealtime() + CHOOSER_SCAN_BUDGET_MS
+        var visited = 0
         for (root in rootsToInspect) {
-            val queue = ArrayDeque<AccessibilityNodeInfo>()
-            queue.add(root)
+            val rootBounds = Rect().also(root::getBoundsInScreen)
+            val queue = ArrayDeque<Pair<AccessibilityNodeInfo, Int>>()
+            queue.add(root to 0)
+
             while (queue.isNotEmpty()) {
-                val node = queue.removeFirst()
+                if (visited >= CHOOSER_SCAN_MAX_NODES ||
+                    SystemClock.elapsedRealtime() >= deadline
+                ) {
+                    Log.w(
+                        TAG,
+                        "OPEN_WITH_CHOOSER_SCAN_LIMIT visited=$visited roots=${rootsToInspect.size} " +
+                            "maxNodes=$CHOOSER_SCAN_MAX_NODES budgetMs=$CHOOSER_SCAN_BUDGET_MS"
+                    )
+                    return null
+                }
+
+                val (node, depth) = queue.removeFirst()
+                visited++
                 val label = listOfNotNull(
                     node.text?.toString(),
                     node.contentDescription?.toString()
@@ -859,10 +928,17 @@ class AdCloseAccessibilityService : AccessibilityService() {
                     label.contains("открыть с помощью") ||
                     label.contains("open with")
                 if (node.isVisibleToUser && isOpenWithHeading) {
-                    return Rect().also(root::getBoundsInScreen).takeUnless { it.isEmpty }
+                    return rootBounds.takeUnless { it.isEmpty }
                 }
-                for (i in 0 until node.childCount) {
-                    node.getChild(i)?.let(queue::add)
+
+                if (depth < CHOOSER_SCAN_MAX_DEPTH) {
+                    val childCount = node.childCount
+                    for (i in 0 until childCount) {
+                        if (visited + queue.size >= CHOOSER_SCAN_MAX_NODES ||
+                            SystemClock.elapsedRealtime() >= deadline
+                        ) break
+                        node.getChild(i)?.let { queue.add(it to depth + 1) }
+                    }
                 }
             }
         }
@@ -1149,6 +1225,8 @@ class AdCloseAccessibilityService : AccessibilityService() {
     override fun onDestroy() {
         mainHandler.removeCallbacks(blackWatchdog)
         blackWatchdogScheduled = false
+        chooserScanGeneration++
+        chooserScanThread.quitSafely()
         screenshotThread.quitSafely()
         super.onDestroy()
     }
@@ -1171,6 +1249,11 @@ class AdCloseAccessibilityService : AccessibilityService() {
         private const val SYSTEM_CAPTION_SEARCH_HEIGHT_PX = 120
         private const val SYSTEM_CAPTION_RIGHT_AREA_PX = 180
         private const val CHOOSER_DISMISS_COOLDOWN_MS = 1200L
+        private const val CHOOSER_SCAN_INTERVAL_MS = 1500L
+        private const val CHOOSER_SCAN_BUDGET_MS = 650L
+        private const val CHOOSER_SCAN_MAX_NODES = 180
+        private const val CHOOSER_SCAN_MAX_DEPTH = 14
+        private const val CHOOSER_SCAN_MAX_ROOTS = 8
         private const val MAX_DIAGNOSTIC_NODES = 80
         private const val AGGRESSIVE_AFTER_MS = 12_000L
         private const val KEY_ARMED_AT = "armed_at"
