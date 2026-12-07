@@ -17,7 +17,6 @@ import java.util.concurrent.ConcurrentHashMap
 import android.util.Log
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
-import android.view.accessibility.AccessibilityWindowInfo
 import rikka.shizuku.Shizuku
 
 /**
