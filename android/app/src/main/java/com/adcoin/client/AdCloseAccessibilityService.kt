@@ -45,7 +45,7 @@ class AdCloseAccessibilityService : AccessibilityService() {
     private val blackContentDetector by lazy {
         MaxBlackContentDetector(this, screenshotHandler, { beginSharedScreenshot("black-content") }, ::endSharedScreenshot) { expectedPackage ->
         val prefs = getSharedPreferences(AdAutoCloser.PREFS, MODE_PRIVATE)
-        if (!prefs.getBoolean(AdAutoCloser.KEY_ACTIVE, false)) {
+        if (!ProfileAdWatchState.isActive(this)) {
             Log.w(TAG, "MAX_CLOSE_ABORT reason=watch_inactive package=$expectedPackage")
             return@MaxBlackContentDetector
         }
@@ -73,7 +73,7 @@ class AdCloseAccessibilityService : AccessibilityService() {
             } else {
                 Log.w(TAG, "SYSTEM_WINDOW_CLOSE_NOT_FOUND package=$expectedPackage; trying task-removal fallback")
                 Thread({
-                    val closed = if (prefs.getBoolean(AdAutoCloser.KEY_ACTIVE, false)) closeMaxFreeformTask(expectedPackage) else false
+                    val closed = if (ProfileAdWatchState.isActive(this)) closeMaxFreeformTask(expectedPackage) else false
                     val now = SystemClock.elapsedRealtime()
                     prefs.edit()
                         .putLong(AdAutoCloser.KEY_LAST_CLICK, now)
@@ -98,7 +98,7 @@ class AdCloseAccessibilityService : AccessibilityService() {
                 return
             }
 
-            val expectedPackage = prefs.getString(AdAutoCloser.KEY_AD_PACKAGE, null)
+            val expectedPackage = ProfileAdWatchState.adPackage(this)
             if (!expectedPackage.isNullOrBlank()) {
                 val roots = ArrayList<AccessibilityNodeInfo>()
                 runCatching {
@@ -354,7 +354,7 @@ class AdCloseAccessibilityService : AccessibilityService() {
 
         // Запоминаем момент, когда сервис был вооружён
         if (armedAt == 0L) {
-            armedAt = prefs.getLong(KEY_ARMED_AT, 0L)
+            armedAt = ProfileAdWatchState.armedAt(this)
             if (armedAt == 0L) {
                 armedAt = SystemClock.elapsedRealtime()
                 prefs.edit().putLong(KEY_ARMED_AT, armedAt).apply()
@@ -365,7 +365,7 @@ class AdCloseAccessibilityService : AccessibilityService() {
         val last = prefs.getLong(AdAutoCloser.KEY_LAST_CLICK, 0L)
         if (now - last < CLICK_COOLDOWN_MS) return
 
-        var expectedPackage = prefs.getString(AdAutoCloser.KEY_AD_PACKAGE, null)
+        var expectedPackage = ProfileAdWatchState.adPackage(this)
         if (expectedPackage.isNullOrBlank()) {
             val eventPackage = event.packageName?.toString()
             if (!eventPackage.isNullOrBlank() &&
@@ -373,8 +373,7 @@ class AdCloseAccessibilityService : AccessibilityService() {
                 eventPackage != "com.android.systemui"
             ) {
                 expectedPackage = eventPackage
-                prefs.edit().putString(AdAutoCloser.KEY_AD_PACKAGE, expectedPackage).apply()
-                Log.i(TAG, "locked ad package: $expectedPackage")
+                Log.i(TAG, "using ad package from accessibility event: $expectedPackage")
             }
         }
 
