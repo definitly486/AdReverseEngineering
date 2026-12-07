@@ -34,6 +34,7 @@ class AdCloseAccessibilityService : AccessibilityService() {
 
     private var lastTreeDumpAt = 0L
     private var armedAt = 0L
+    @Volatile private var observedAdPackage: String? = null
     private var lastVisualScanAt = 0L
     private var lastChooserDismissAt = 0L
     private var lastBlackScanAt = 0L
@@ -98,7 +99,7 @@ class AdCloseAccessibilityService : AccessibilityService() {
                 return
             }
 
-            val expectedPackage = ProfileAdWatchState.adPackage(this@AdCloseAccessibilityService)
+            val expectedPackage = ProfileAdWatchState.adPackage(this@AdCloseAccessibilityService) ?: observedAdPackage
             if (!expectedPackage.isNullOrBlank()) {
                 val roots = ArrayList<AccessibilityNodeInfo>()
                 runCatching {
@@ -348,6 +349,7 @@ class AdCloseAccessibilityService : AccessibilityService() {
         val prefs = getSharedPreferences(AdAutoCloser.PREFS, MODE_PRIVATE)
         if (!ProfileAdWatchState.isActive(this)) {
             armedAt = 0L
+            observedAdPackage = null
             blackContentDetector.reset("ad_watch_stopped")
             return
         }
@@ -364,7 +366,7 @@ class AdCloseAccessibilityService : AccessibilityService() {
         val last = prefs.getLong(AdAutoCloser.KEY_LAST_CLICK, 0L)
         if (now - last < CLICK_COOLDOWN_MS) return
 
-        var expectedPackage = ProfileAdWatchState.adPackage(this)
+        var expectedPackage = ProfileAdWatchState.adPackage(this) ?: observedAdPackage
         if (expectedPackage.isNullOrBlank()) {
             val eventPackage = event.packageName?.toString()
             if (!eventPackage.isNullOrBlank() &&
@@ -372,6 +374,7 @@ class AdCloseAccessibilityService : AccessibilityService() {
                 eventPackage != "com.android.systemui"
             ) {
                 expectedPackage = eventPackage
+                observedAdPackage = eventPackage
                 Log.i(TAG, "using ad package from accessibility event: $expectedPackage")
             }
         }
