@@ -183,7 +183,7 @@ class AdCloseAccessibilityService : AccessibilityService() {
         tasks: List<MaxTaskWindow>,
         expectedPackage: String,
         attempt: Int,
-        accumulatedWindows: MutableMap<String, MaxAccessibilityWindow> = LinkedHashMap()
+        accumulatedTargets: MutableMap<String, MaxWindowCaptureTarget> = LinkedHashMap()
     ) {
         val accessibilityWindows = runCatching {
             val allWindows = windows
@@ -216,15 +216,18 @@ class AdCloseAccessibilityService : AccessibilityService() {
             Log.w(TAG, "BLACK_WATCHDOG_WINDOWS_FAILED package=$expectedPackage attempt=${attempt + 1}", it)
         }.getOrDefault(emptyList())
 
-        // Android may expose the two profile windows in alternating snapshots.
-        // Keep every strictly identified candidate seen during this short retry
-        // window, rather than discarding the first profile when the next snapshot
-        // contains only the other one.
-        accessibilityWindows.forEach { candidate ->
-            accumulatedWindows[candidate.id.toString()] = candidate
+        // Resolve each snapshot only against the task list queried for that
+        // same attempt. Preserve successful task-to-window matches across
+        // alternating snapshots, but never remap an old window ID to a task
+        // whose profile/task identity or bounds changed in a later query.
+        val currentTargets = resolveMaxWindowCaptureTargets(tasks, accessibilityWindows)
+        currentTargets.forEach { target ->
+            accumulatedTargets["${target.taskId}:${target.userId}"] = target
         }
-
-        val targets = resolveMaxWindowCaptureTargets(tasks, accumulatedWindows.values.toList())
+        val targets = tasks.mapNotNull { task ->
+            accumulatedTargets["${task.taskId}:${task.userId}"]
+                ?.takeIf { it.bounds == task.bounds }
+        }
         val missingCount = tasks.size - targets.size
         if (missingCount > 0 && attempt < MAX_ACCESSIBILITY_WINDOW_RETRIES) {
             Log.w(
@@ -258,7 +261,7 @@ class AdCloseAccessibilityService : AccessibilityService() {
                                 refreshedTasks,
                                 expectedPackage,
                                 attempt + 1,
-                                accumulatedWindows
+                                accumulatedTargets
                             )
                         }
                     }
@@ -288,7 +291,7 @@ class AdCloseAccessibilityService : AccessibilityService() {
             Log.w(
                 TAG,
                 "MAX_WINDOW_CAPTURE_SKIP reason=no_matching_accessibility_window tasks=${tasks.size} " +
-                    "accessibilityWindows=${accumulatedWindows.size} attempts=${attempt + 1}"
+                    "mappedTaskWindows=${accumulatedTargets.size} attempts=${attempt + 1}"
             )
         }
     }
