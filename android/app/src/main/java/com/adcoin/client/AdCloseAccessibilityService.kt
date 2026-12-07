@@ -179,7 +179,9 @@ class AdCloseAccessibilityService : AccessibilityService() {
         val targetId = maxActivityWindowId
         if (targetId == AccessibilityWindowInfo.UNDEFINED_WINDOW_ID) {
             Log.w(TAG, "SYSTEM_WINDOW_CLOSE_VERIFY_BLOCKED reason=max_window_id_unknown package=$expectedPackage")
-            return false
+            // Unknown is not proof that MAX disappeared. Keep the retry flow
+            // unverified rather than falsely reporting a successful close.
+            return true
         }
         return runCatching { findMaxActivityWindow(expectedPackage) != null }
             .onFailure {
