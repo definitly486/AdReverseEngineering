@@ -3,26 +3,17 @@ package com.adcoin.client
 import android.accessibilityservice.AccessibilityService
 import android.graphics.Bitmap
 import android.graphics.Color
-import android.graphics.BitmapFactory
-import android.os.Build
-import android.content.pm.PackageManager
-import rikka.shizuku.Shizuku
 import android.graphics.Rect
+import android.os.Build
 import android.os.Handler
 import android.os.SystemClock
 import android.util.Log
-import android.view.Display
-import android.view.accessibility.AccessibilityNodeInfo
 import java.util.Locale
-import java.util.concurrent.Executor
-import java.util.concurrent.Executors
-import java.util.concurrent.CountDownLatch
 import java.util.concurrent.ConcurrentHashMap
-import java.util.concurrent.TimeUnit
 
 /**
- * Detects a sustained black frame inside the MAX ad window.
- * Screenshot sampling and confirmation state are isolated from the service.
+ * Detects sustained black content by capturing each MAX accessibility window
+ * directly. No display-wide screenshots or coordinate crops are used.
  */
 internal class MaxBlackContentDetector(
     private val service: AccessibilityService,
@@ -31,171 +22,101 @@ internal class MaxBlackContentDetector(
     private val endScreenshot: (Long) -> Unit,
     private val onBlackContent: (String, Rect) -> Unit
 ) {
+    data class WindowCaptureTarget(val accessibilityWindowId: Int, val bounds: Rect)
+
     private data class WindowState(var blackSince: Long = 0L, var reported: Boolean = false)
-    // Each MAX window is sampled on its own worker. State remains keyed only by bounds.
+    // The state key intentionally remains bounds-only (no Android userId).
     private val windowStates = ConcurrentHashMap<String, WindowState>()
-    private val windowAnalysisExecutor = Executors.newFixedThreadPool(2) { runnable ->
-        Thread(runnable, "max-window-analysis").apply { isDaemon = true }
-    }
 
-    fun scan(roots: List<AccessibilityNodeInfo>, expectedPackage: String) {
-        val windowRects = roots.asSequence()
-            .filter { it.packageName?.toString() == expectedPackage }
-            .map { Rect().also(it::getBoundsInScreen) }
-            .filterNot { it.isEmpty }
-            .distinctBy { it.flattenToString() }
-            .toList()
-        scanWindowRects(windowRects, expectedPackage)
-    }
-
-    fun scanWindowRects(windowRects: List<Rect>, expectedPackage: String) {
-        val distinctRects = windowRects.filterNot { it.isEmpty }
-            .distinctBy { it.flattenToString() }
-        if (distinctRects.isEmpty()) {
-            Log.d(TAG, "SCREENSHOT_SKIP source=black-content reason=no_matching_window_bounds package=" + expectedPackage + " windows=" + distinctRects.size)
+    fun scanWindows(targets: List<WindowCaptureTarget>, expectedPackage: String) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            Log.w(TAG, "WINDOW_SCREENSHOT_UNSUPPORTED sdk=${Build.VERSION.SDK_INT} required=34")
+            return
+        }
+        val distinctTargets = targets
+            .filter { !it.bounds.isEmpty }
+            .distinctBy { "${it.accessibilityWindowId}:${it.bounds.flattenToString()}" }
+        if (distinctTargets.isEmpty()) {
+            Log.d(TAG, "WINDOW_SCREENSHOT_SKIP reason=no_accessibility_window package=$expectedPackage")
             return
         }
 
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
-            scanWithShizukuScreenshot(distinctRects, expectedPackage)
-            return
+        val requestId = beginScreenshot() ?: return
+        Log.i(TAG, "WINDOW_SCREENSHOT_QUEUE_START package=$expectedPackage count=${distinctTargets.size}")
+        var finished = false
+        lateinit var captureNext: (Int) -> Unit
+
+        fun finish() {
+            if (finished) return
+            finished = true
+            endScreenshot(requestId)
+            Log.d(TAG, "WINDOW_SCREENSHOT_QUEUE_FINISHED package=$expectedPackage")
         }
 
-        val screenshotRequestId = beginScreenshot() ?: return
-
-        runCatching {
-            service.takeScreenshot(
-                Display.DEFAULT_DISPLAY,
-                Executor { command -> handler.post(command) },
-                object : AccessibilityService.TakeScreenshotCallback {
-                    override fun onSuccess(result: AccessibilityService.ScreenshotResult) {
-                        // Keep the shared screenshot lease until every window crop
-                        // has been analyzed. This prevents a second scan cycle from
-                        // starting while the current pair of windows is still processing.
-                        val buffer = result.hardwareBuffer
-                        try {
-                            val hardwareBitmap = Bitmap.wrapHardwareBuffer(buffer, result.colorSpace)
-                                ?: run { reset("bitmap_unavailable"); return }
-                            // One full-frame capture contains every visible MAX window.
-                            // Analyze the independent crops concurrently, then release the
-                            // shared hardware buffer only after both workers have finished.
-                            val completed = CountDownLatch(distinctRects.size)
-                            distinctRects.forEach { windowRect ->
+        captureNext = { index ->
+            if (finished) {
+                Unit
+            } else if (index >= distinctTargets.size) {
+                finish()
+            } else {
+                val target = distinctTargets[index]
+                try {
+                    service.takeScreenshotOfWindow(
+                        target.accessibilityWindowId,
+                        java.util.concurrent.Executor { command -> handler.post(command) },
+                        object : AccessibilityService.TakeScreenshotCallback {
+                            override fun onSuccess(result: AccessibilityService.ScreenshotResult) {
+                                val buffer = result.hardwareBuffer
                                 try {
-                                    windowAnalysisExecutor.execute {
+                                    val hardwareBitmap = Bitmap.wrapHardwareBuffer(buffer, result.colorSpace)
+                                    if (hardwareBitmap == null) {
+                                        Log.w(TAG, "WINDOW_SCREENSHOT_BITMAP_UNAVAILABLE windowId=${target.accessibilityWindowId} bounds=${target.bounds}")
+                                    } else {
                                         try {
-                                            val bounds = Rect(
-                                                windowRect.left.coerceAtLeast(0),
-                                                windowRect.top.coerceAtLeast(0),
-                                                windowRect.right.coerceAtMost(hardwareBitmap.width),
-                                                windowRect.bottom.coerceAtMost(hardwareBitmap.height)
-                                            )
-                                            if (bounds.width() < MIN_WINDOW_SIZE || bounds.height() < MIN_WINDOW_SIZE) {
-                                                resetWindow(windowRect, "window_out_of_screenshot")
-                                                return@execute
-                                            }
-                                            val hardwareCrop = Bitmap.createBitmap(
-                                                hardwareBitmap, bounds.left, bounds.top,
-                                                bounds.width(), bounds.height()
-                                            )
-                                            val bitmap = hardwareCrop.copy(Bitmap.Config.ARGB_8888, false)
+                                            val bitmap = hardwareBitmap.copy(Bitmap.Config.ARGB_8888, false)
                                             if (bitmap == null) {
-                                                if (hardwareCrop !== hardwareBitmap) hardwareCrop.recycle()
-                                                resetWindow(windowRect, "software_bitmap_unavailable")
-                                                return@execute
+                                                Log.w(TAG, "WINDOW_SCREENSHOT_CONVERSION_FAILED windowId=${target.accessibilityWindowId}")
+                                            } else {
+                                                try {
+                                                    analyzeBitmap(
+                                                        bitmap,
+                                                        Rect(0, 0, bitmap.width, bitmap.height),
+                                                        expectedPackage,
+                                                        target.bounds
+                                                    )
+                                                } finally {
+                                                    bitmap.recycle()
+                                                }
                                             }
-                                            try {
-                                                analyzeBitmap(
-                                                    bitmap, Rect(0, 0, bitmap.width, bitmap.height),
-                                                    expectedPackage, windowRect
-                                                )
-                                            } finally {
-                                                bitmap.recycle()
-                                                if (hardwareCrop !== hardwareBitmap) hardwareCrop.recycle()
-                                            }
-                                        } catch (error: Throwable) {
-                                            Log.w(TAG, "MAX window analysis failed window=$windowRect", error)
                                         } finally {
-                                            completed.countDown()
+                                            hardwareBitmap.recycle()
                                         }
                                     }
+                                    Log.d(TAG, "WINDOW_SCREENSHOT_OK windowId=${target.accessibilityWindowId} bounds=${target.bounds}")
                                 } catch (error: Throwable) {
-                                    completed.countDown()
-                                    Log.w(TAG, "MAX window analysis could not be queued window=$windowRect", error)
+                                    Log.w(TAG, "WINDOW_SCREENSHOT_ANALYSIS_FAILED windowId=${target.accessibilityWindowId}", error)
+                                } finally {
+                                    buffer.close()
+                                    // Serialize capture requests. Android can reject
+                                    // overlapping or too-frequent Accessibility screenshots.
+                                    handler.postDelayed({ captureNext(index + 1) }, WINDOW_CAPTURE_INTERVAL_MS)
                                 }
                             }
-                            completed.await()
-                            hardwareBitmap.recycle()
-                        } finally {
-                            buffer.close()
-                            endScreenshot(screenshotRequestId)
-                        }
-                    }
 
-                    override fun onFailure(errorCode: Int) {
-                        endScreenshot(screenshotRequestId)
-                        Log.w(TAG, "MAX black-content screenshot unavailable: code=$errorCode")
-                    }
-                }
-            )
-        }.onFailure {
-            endScreenshot(screenshotRequestId)
-            Log.w(TAG, "MAX black-content scan could not start", it)
-        }
-    }
-
-    /**
-     * Android 10 compatibility path: takeScreenshot() was added in API 30.
-     * Reuse the already-authorized Shizuku shell; no MediaProjection prompt is needed.
-     */
-    private fun scanWithShizukuScreenshot(windowRects: List<Rect>, expectedPackage: String) {
-        if (!Shizuku.pingBinder() || Shizuku.checkSelfPermission() != PackageManager.PERMISSION_GRANTED) {
-            Log.w(TAG, "Android 10 black-content scan unavailable: Shizuku permission missing")
-            return
-        }
-        val screenshotRequestId = beginScreenshot() ?: return
-        Thread({
-            var transferred = false
-            try {
-                val process = Shizuku.newProcess(arrayOf("sh", "-c", "screencap -p"), null, null)
-                val png = process.inputStream.use { it.readBytes() }
-                val exitCode = process.waitFor()
-                if (exitCode != 0 || png.isEmpty()) {
-                    Log.w(TAG, "Android 10 screencap failed exit=$exitCode bytes=${png.size}")
-                    return@Thread
-                }
-                val bitmap = BitmapFactory.decodeByteArray(png, 0, png.size)
-                if (bitmap == null) {
-                    Log.w(TAG, "Android 10 screencap returned an unreadable image")
-                    return@Thread
-                }
-                val completed = CountDownLatch(windowRects.size)
-                windowRects.forEach { windowRect ->
-                    try {
-                        windowAnalysisExecutor.execute {
-                            try {
-                                analyzeBitmap(bitmap, windowRect, expectedPackage, windowRect)
-                            } catch (error: Throwable) {
-                                Log.w(TAG, "MAX window analysis failed window=$windowRect", error)
-                            } finally {
-                                completed.countDown()
+                            override fun onFailure(errorCode: Int) {
+                                Log.w(TAG, "WINDOW_SCREENSHOT_FAILED windowId=${target.accessibilityWindowId} bounds=${target.bounds} code=$errorCode")
+                                handler.postDelayed({ captureNext(index + 1) }, WINDOW_CAPTURE_INTERVAL_MS)
                             }
                         }
-                    } catch (error: Throwable) {
-                        completed.countDown()
-                        Log.w(TAG, "MAX window analysis could not be queued window=$windowRect", error)
-                    }
+                    )
+                } catch (error: Throwable) {
+                    Log.w(TAG, "WINDOW_SCREENSHOT_START_FAILED windowId=${target.accessibilityWindowId}", error)
+                    handler.postDelayed({ captureNext(index + 1) }, WINDOW_CAPTURE_INTERVAL_MS)
                 }
-                completed.await()
-                bitmap.recycle()
-                endScreenshot(screenshotRequestId)
-                transferred = true
-            } catch (error: Throwable) {
-                Log.w(TAG, "Android 10 Shizuku screenshot failed", error)
-            } finally {
-                if (!transferred) endScreenshot(screenshotRequestId)
             }
-        }, "max-black-screenshot").start()
+        }
+
+        handler.post { captureNext(0) }
     }
 
     private fun analyzeBitmap(bitmap: Bitmap, windowRect: Rect, expectedPackage: String, stateRect: Rect) {
@@ -218,7 +139,7 @@ internal class MaxBlackContentDetector(
             }
         }
         val ratio = blackPixels.toFloat() / total
-        Log.d(TAG, "SCREENSHOT_OK source=black-content-android10 bitmap=${bitmap.width}x${bitmap.height} window=$bounds sampled=${columns}x${rows} blackRatio=${String.format(Locale.US, "%.3f", ratio)}")
+        Log.d(TAG, "SCREENSHOT_OK source=black-content-window bitmap=${bitmap.width}x${bitmap.height} window=$bounds sampled=${columns}x${rows} blackRatio=${String.format(Locale.US, "%.3f", ratio)}")
         val now = SystemClock.elapsedRealtime()
         val stateKey = stateRect.flattenToString()
         val state = windowStates.computeIfAbsent(stateKey) { WindowState() }
@@ -260,6 +181,7 @@ internal class MaxBlackContentDetector(
         }
     }
 
+
     fun resetWindowAfterClose(rect: Rect) {
         resetWindow(rect, "task_closed")
     }
@@ -292,5 +214,6 @@ internal class MaxBlackContentDetector(
         private const val BLACK_RATIO_THRESHOLD = 0.60f
         private const val CONFIRMATION_MS = 3_000L
         private const val MIN_WINDOW_SIZE = 8
+        private const val WINDOW_CAPTURE_INTERVAL_MS = 1_000L
     }
 }
