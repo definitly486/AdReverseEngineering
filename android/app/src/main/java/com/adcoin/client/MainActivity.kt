@@ -389,16 +389,20 @@ class MainActivity : ComponentActivity() {
                     BOTTOM=190
                     am start --user "${'$'}USER_ID" --windowingMode 5 -f 0x10000000 -n com.pavloffmedev.dcn/com.adcoin.client.TimerActivity
                     sleep 1
-                    TASK_ID=${'$'}(dumpsys activity activities | awk '
+                    TASK_ID=${'$'}(dumpsys activity activities | awk -v wantedUser="${'$'}USER_ID" '
                         /Task(Record)?[{]/ {
-                            taskId = ""
-                            if (match(${'$'}0, /#[0-9]+/)) {
-                                taskId = substr(${'$'}0, RSTART + 1, RLENGTH - 1)
-                            }
+                            taskId = ""; taskUser = ""; recordUser = ""
+                            if (match($${'$'}0, /#[0-9]+/)) taskId = substr($${'$'}0, RSTART + 1, RLENGTH - 1)
+                            if (match($${'$'}0, /U=[0-9]+/)) taskUser = substr($${'$'}0, RSTART + 2, RLENGTH - 2)
+                        }
+                        /ActivityRecord[{]/ {
+                            recordUser = ""
+                            if (match($${'$'}0, /u[0-9]+/)) recordUser = substr($${'$'}0, RSTART + 1, RLENGTH - 1)
                         }
                         /([/.])TimerActivity([[:space:]}]|$)/ && taskId != "" {
-                            print taskId
-                            exit
+                            owner = taskUser
+                            if (owner == "") owner = recordUser
+                            if (owner == wantedUser) { print taskId; exit }
                         }
                     ')
                     if [ -n "${'$'}TASK_ID" ]; then
@@ -494,16 +498,20 @@ class MainActivity : ComponentActivity() {
                     am start --user "${'$'}USER_ID" --windowingMode 5 -f 0x10000000 -n com.pavloffmedev.dcn/com.adcoin.client.StatsActivity
                     sleep 1
 
-                    TASK_ID=$(dumpsys activity activities | awk '
+                    TASK_ID=$(dumpsys activity activities | awk -v wantedUser="${'$'}USER_ID" '
                         /Task(Record)?[{]/ {
-                            taskId = ""
-                            if (match($0, /#[0-9]+/)) {
-                                taskId = substr($0, RSTART + 1, RLENGTH - 1)
-                            }
+                            taskId = ""; taskUser = ""; recordUser = ""
+                            if (match($${'$'}0, /#[0-9]+/)) taskId = substr($${'$'}0, RSTART + 1, RLENGTH - 1)
+                            if (match($${'$'}0, /U=[0-9]+/)) taskUser = substr($${'$'}0, RSTART + 2, RLENGTH - 2)
+                        }
+                        /ActivityRecord[{]/ {
+                            recordUser = ""
+                            if (match($${'$'}0, /u[0-9]+/)) recordUser = substr($${'$'}0, RSTART + 1, RLENGTH - 1)
                         }
                         /([/.])StatsActivity([[:space:]}]|$)/ && taskId != "" {
-                            print taskId
-                            exit
+                            owner = taskUser
+                            if (owner == "") owner = recordUser
+                            if (owner == wantedUser) { print taskId; exit }
                         }
                     ')
                     if [ -n "${'$'}TASK_ID" ]; then
@@ -555,14 +563,18 @@ class MainActivity : ComponentActivity() {
                     LEFT=${'$'}((WIDTH / 2))
                     TASK_ID=${'$'}(dumpsys activity activities | awk -v wantedUser="${'$'}USER_ID" '
                         /Task(Record)?[{]/ {
-                            taskId = ""
-                            taskUser = ""
-                            if (match(${'$'}0, /#[0-9]+/)) taskId = substr(${'$'}0, RSTART + 1, RLENGTH - 1)
-                            if (match(${'$'}0, /U=[0-9]+/)) taskUser = substr(${'$'}0, RSTART + 2, RLENGTH - 2)
+                            taskId = ""; taskUser = ""; recordUser = ""
+                            if (match($${'$'}0, /#[0-9]+/)) taskId = substr($${'$'}0, RSTART + 1, RLENGTH - 1)
+                            if (match($${'$'}0, /U=[0-9]+/)) taskUser = substr($${'$'}0, RSTART + 2, RLENGTH - 2)
                         }
-                        /([/.])MainActivity([[:space:]}]|$)/ && taskId != "" && taskUser == wantedUser {
-                            print taskId
-                            exit
+                        /ActivityRecord[{]/ {
+                            recordUser = ""
+                            if (match($${'$'}0, /u[0-9]+/)) recordUser = substr($${'$'}0, RSTART + 1, RLENGTH - 1)
+                        }
+                        /([/.])MainActivity([[:space:]}]|$)/ && taskId != "" {
+                            owner = taskUser
+                            if (owner == "") owner = recordUser
+                            if (owner == wantedUser) { print taskId; exit }
                         }
                     ')
                     if [ -z "${'$'}TASK_ID" ]; then
