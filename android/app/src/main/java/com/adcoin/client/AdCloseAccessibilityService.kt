@@ -173,14 +173,55 @@ class AdCloseAccessibilityService : AccessibilityService() {
     }
 
     private fun findMaxActivityWindow(expectedPackage: String): AccessibilityWindowInfo? {
-        val targetId = maxActivityWindowId
-        if (targetId == UNKNOWN_ACCESSIBILITY_WINDOW_ID) return null
+        val previousId = maxActivityWindowId
         return runCatching {
-            windows.firstOrNull { window ->
-                window.id == targetId && window.root?.packageName?.toString() == expectedPackage
+            val candidates = windows.mapNotNull { window ->
+                val root = window.root ?: return@mapNotNull null
+                if (root.packageName?.toString() != expectedPackage) return@mapNotNull null
+                val bounds = Rect().also(root::getBoundsInScreen)
+                Triple(window, root, bounds)
             }
+
+            // Prefer the exact ID learned from an AppLovinFullscreenActivity event.
+            val exact = candidates.firstOrNull { it.first.id == previousId }
+            val titleMatches = candidates.filter { (_, windowRoot, _) ->
+                val title = candidates.firstOrNull { it.second === windowRoot }?.first?.title
+                    ?.toString().orEmpty()
+                title.contains(MAX_ACTIVITY_CLASS, ignoreCase = true) ||
+                    title.contains("AppLovin", ignoreCase = true)
+            }
+            val focusedMatches = candidates.filter { (window, _, bounds) ->
+                window.isActive && window.isFocused && !bounds.isEmpty
+            }
+
+            val selected = when {
+                exact != null -> exact
+                titleMatches.size == 1 -> titleMatches.single()
+                focusedMatches.size == 1 -> focusedMatches.single()
+                else -> null
+            } ?: run {
+                Log.w(
+                    TAG,
+                    "MAX_WINDOW_UNRESOLVED package=$expectedPackage previousId=$previousId " +
+                        "packageWindows=${candidates.size} titleMatches=${titleMatches.size} " +
+                        "activeFocusedMatches=${focusedMatches.size}"
+                )
+                return@runCatching null
+            }
+
+            val window = selected.first
+            if (window.id != previousId) {
+                maxActivityWindowId = window.id
+                Log.w(
+                    TAG,
+                    "MAX_WINDOW_REBOUND package=$expectedPackage oldId=$previousId newId=${window.id} " +
+                        "reason=${if (titleMatches.size == 1 && selected === titleMatches.single()) "title_match" else "unique_active_focused"} " +
+                        "title=${window.title} layer=${window.layer} bounds=${selected.third}"
+                )
+            }
+            window
         }.onFailure {
-            Log.w(TAG, "MAX_WINDOW_LOOKUP_FAILED package=$expectedPackage windowId=$targetId", it)
+            Log.w(TAG, "MAX_WINDOW_LOOKUP_FAILED package=$expectedPackage previousId=$previousId", it)
         }.getOrNull()
     }
 
@@ -200,7 +241,7 @@ class AdCloseAccessibilityService : AccessibilityService() {
                     TAG,
                     "ACCESSIBILITY_WINDOW reason=$reason id=${window.id} target=${window.id == targetWindowId} " +
                         "type=${window.type} layer=${window.layer} active=${window.isActive} focused=${window.isFocused} " +
-                        "package=${root?.packageName} class=${root?.className} bounds=$bounds"
+                        "title=${window.title} package=${root?.packageName} class=${root?.className} bounds=$bounds"
                 )
             }
             Log.w(TAG, "ACCESSIBILITY_WINDOWS_END reason=$reason targetWindowId=$targetWindowId")
