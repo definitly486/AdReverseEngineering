@@ -21,6 +21,7 @@ class AdAutoCloser(
     @Volatile private var adActivity: Activity? = null
     private var tick: Runnable? = null
     @Volatile private var adPackageName: String? = null
+    @Volatile private var armedAtElapsed: Long = 0L
 
     private val prefs get() = app.getSharedPreferences(PREFS, 0)
 
@@ -28,13 +29,14 @@ class AdAutoCloser(
         override fun onActivityResumed(a: Activity) {
             if (a.javaClass.name.startsWith("com.applovin.adview.AppLovinFullscreen")) {
                 adActivity = a
-                if (prefs.getBoolean(KEY_ACTIVE, false)) {
+                if (armedAtElapsed != 0L || prefs.getBoolean(KEY_ACTIVE, false)) {
                     val expectedPackage = adPackageName
                     if (expectedPackage == null || a.packageName == expectedPackage) {
                         if (adPackageName == null) {
                             adPackageName = a.packageName
                             prefs.edit().putString(KEY_AD_PACKAGE, adPackageName).apply()
                         }
+                        ProfileAdWatchState.publish(true, armedAtElapsed, adPackageName)
                         Log.i(TAG, "ad Activity observed: ${a.javaClass.name} package=${a.packageName}")
                         // Track the ad Activity only. Do not close a normal,
                         // actively playing ad; the black-content detector owns
@@ -62,14 +64,16 @@ class AdAutoCloser(
     fun startWatchingForClose(timeoutMs: Long = 180_000) {
         stop()
         adPackageName = adActivity?.packageName
+        armedAtElapsed = SystemClock.elapsedRealtime()
         prefs.edit()
             .putBoolean(KEY_ACTIVE, true)
-            .putLong("armed_at", SystemClock.elapsedRealtime())
+            .putLong("armed_at", armedAtElapsed)
             .putLong(KEY_LAST_CLICK, 0L)
             .putBoolean("close_control_clicked", false)
             .putString(KEY_AD_PACKAGE, adPackageName)
             .putString(KEY_LAST_RESULT, "MAX ad window observed; waiting for black-content detection")
             .apply()
+        ProfileAdWatchState.publish(true, armedAtElapsed, adPackageName)
 
         val startedAt = SystemClock.elapsedRealtime()
         onLog("рекламное окно MAX обнаружено; ожидание чёрного контента.")
@@ -127,7 +131,9 @@ class AdAutoCloser(
             .remove(KEY_AD_PACKAGE)
             .putString(KEY_LAST_RESULT, "diagnostics stopped; no input was sent")
             .apply()
+        armedAtElapsed = 0L
         adPackageName = null
+        ProfileAdWatchState.publish(false, 0L, null)
         // Keep the last Activity reference until Android reports destruction.
         // The 3-minute observer timeout can coincide with reward-timeout recovery.
     }
