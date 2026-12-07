@@ -44,6 +44,9 @@ class MainActivity : ComponentActivity() {
     private var adCoinViewModel: AdCoinViewModel? = null
     private var autoFreeformLaunchAttempted = false
 
+    private val currentProfileId: Int
+        get() = android.os.Process.myUid() / 100000
+
     private val shizukuPermissionListener =
         Shizuku.OnRequestPermissionResultListener { requestCode, grantResult ->
             if (requestCode == SHIZUKU_REQUEST_CODE ||
@@ -213,9 +216,10 @@ class MainActivity : ComponentActivity() {
             this,
             AdCloseAccessibilityService::class.java
         )
-        val enabledServices = Settings.Secure.getString(
+        val enabledServices = Settings.Secure.getStringForUser(
             contentResolver,
-            Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES
+            Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES,
+            currentProfileId
         ) ?: return false
 
         return enabledServices.split(':').any { flattenedComponent ->
@@ -260,8 +264,9 @@ class MainActivity : ComponentActivity() {
                 val target = ComponentName(this, AdCloseAccessibilityService::class.java).flattenToString()
                 // Preserve every other accessibility service already enabled by the user.
                 val command = """
+                    USER_ID=${'$'}{currentProfileId}
                     TARGET='$target'
-                    CURRENT=${'$'}(settings get secure enabled_accessibility_services)
+                    CURRENT=${'$'}(settings --user "${'$'}USER_ID" get secure enabled_accessibility_services)
                     case ":${'$'}CURRENT:" in
                         *":${'$'}TARGET:"*) ;;
                         *)
@@ -270,16 +275,16 @@ class MainActivity : ComponentActivity() {
                             else
                                 UPDATED="${'$'}CURRENT:${'$'}TARGET"
                             fi
-                            settings put secure enabled_accessibility_services "${'$'}UPDATED" || exit 10
+                            settings --user "${'$'}USER_ID" put secure enabled_accessibility_services "${'$'}UPDATED" || exit 10
                             ;;
                     esac
-                    settings put secure accessibility_enabled 1 || exit 11
-                    CHECK=${'$'}(settings get secure enabled_accessibility_services)
+                    settings --user "${'$'}USER_ID" put secure accessibility_enabled 1 || exit 11
+                    CHECK=${'$'}(settings --user "${'$'}USER_ID" get secure enabled_accessibility_services)
                     case ":${'$'}CHECK:" in
                         *":${'$'}TARGET:"*) echo ACCESSIBILITY_COMPONENT_PRESENT ;;
                         *) echo ACCESSIBILITY_COMPONENT_MISSING; exit 12 ;;
                     esac
-                    ENABLED=${'$'}(settings get secure accessibility_enabled)
+                    ENABLED=${'$'}(settings --user "${'$'}USER_ID" get secure accessibility_enabled)
                     [ "${'$'}ENABLED" = "1" ] || exit 13
                 """.trimIndent()
 
@@ -377,11 +382,12 @@ class MainActivity : ComponentActivity() {
                 val command = """
                     settings put global enable_freeform_support 1
                     settings put global force_resizable_activities 1
+                    USER_ID=${'$'}{currentProfileId}
                     SIZE=$(wm size | tail -n 1 | sed 's/.*: //')
                     WIDTH=${'$'}{SIZE%x*}
                     RIGHT=${'$'}((WIDTH / 2))
                     BOTTOM=190
-                    am start --windowingMode 5 -f 0x10000000 -n com.pavloffmedev.dcn/com.adcoin.client.TimerActivity
+                    am start --user "${'$'}USER_ID" --windowingMode 5 -f 0x10000000 -n com.pavloffmedev.dcn/com.adcoin.client.TimerActivity
                     sleep 1
                     TASK_ID=${'$'}(dumpsys activity activities | awk '
                         /Task(Record)?[{]/ {
@@ -447,7 +453,8 @@ class MainActivity : ComponentActivity() {
                 val command = """
                     settings put global enable_freeform_support 1
                     settings put global force_resizable_activities 1
-                    am start --windowingMode 5 -f 0x10000000 -n com.pavloffmedev.dcn/com.adcoin.client.LogcatActivity
+                    USER_ID=${'$'}{currentProfileId}
+                    am start --user "${'$'}USER_ID" --windowingMode 5 -f 0x10000000 -n com.pavloffmedev.dcn/com.adcoin.client.LogcatActivity
                 """.trimIndent()
                 val process = Shizuku.newProcess(arrayOf("sh", "-c", command), null, null)
                 val output = process.inputStream.bufferedReader().use { it.readText() }
@@ -478,12 +485,13 @@ class MainActivity : ComponentActivity() {
                 val command = """
                     settings put global enable_freeform_support 1
                     settings put global force_resizable_activities 1
+                    USER_ID=${'$'}{currentProfileId}
                     SIZE=${'$'}(wm size | tail -n 1 | sed 's/.*: //')
                     WIDTH=${'$'}{SIZE%x*}
                     LEFT=${'$'}((WIDTH - 400))
                     if [ "${'$'}LEFT" -lt 0 ]; then LEFT=0; fi
 
-                    am start --windowingMode 5 -f 0x10000000 -n com.pavloffmedev.dcn/com.adcoin.client.StatsActivity
+                    am start --user "${'$'}USER_ID" --windowingMode 5 -f 0x10000000 -n com.pavloffmedev.dcn/com.adcoin.client.StatsActivity
                     sleep 1
 
                     TASK_ID=$(dumpsys activity activities | awk '
@@ -532,10 +540,11 @@ class MainActivity : ComponentActivity() {
 
                 // Shizuku runs as shell (user 0 by default). Explicitly target
                 // the Android profile that owns this MainActivity process.
-                val androidUserId = android.os.Process.myUid() / 100000
+                val androidUserId = currentProfileId
                 val command = """
                     settings put global enable_freeform_support 1
                     settings put global force_resizable_activities 1
+                    USER_ID=${'$'}{currentProfileId}
                     USER_ID=${androidUserId}
                     am start --user "${'$'}USER_ID" --windowingMode 5 --activity-reorder-to-front --ez freeform_relaunch true -n ${packageName}/com.adcoin.client.MainActivity
                     START_EXIT=${'$'}?
