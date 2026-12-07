@@ -360,23 +360,26 @@ class AdCloseAccessibilityService : AccessibilityService() {
             }
         }
 
-        val roots = ArrayList<AccessibilityNodeInfo>()
-        rootInActiveWindow?.let { root ->
-            if (expectedPackage != null && root.packageName?.toString() == expectedPackage) {
-                roots.add(root)
-            }
-        }
-        runCatching {
-            windows.forEach { window ->
-                val candidate = window.root
-                if (candidate != null &&
-                    expectedPackage != null &&
-                    candidate.packageName?.toString() == expectedPackage
-                ) {
-                    roots.add(candidate)
+        // The visual matcher must only receive roots owned by the active MAX ad package.
+        // Deduplicate roots by their screen bounds (rootInActiveWindow can also be in windows).
+        val rootsByBounds = LinkedHashMap<String, AccessibilityNodeInfo>()
+        if (!expectedPackage.isNullOrBlank()) {
+            rootInActiveWindow?.let { root ->
+                if (root.packageName?.toString() == expectedPackage) {
+                    val bounds = Rect().also(root::getBoundsInScreen)
+                    if (!bounds.isEmpty) rootsByBounds.putIfAbsent(bounds.flattenToString(), root)
                 }
             }
-        }.onFailure { Log.w(TAG, "cannot enumerate windows", it) }
+            runCatching {
+                windows.forEach { window ->
+                    val candidate = window.root ?: return@forEach
+                    if (candidate.packageName?.toString() != expectedPackage) return@forEach
+                    val bounds = Rect().also(candidate::getBoundsInScreen)
+                    if (!bounds.isEmpty) rootsByBounds.putIfAbsent(bounds.flattenToString(), candidate)
+                }
+            }.onFailure { Log.w(TAG, "cannot enumerate MAX windows package=$expectedPackage", it) }
+        }
+        val roots = rootsByBounds.values.toList()
 
         if (expectedPackage == null) {
             Log.v(TAG, "armed; waiting to identify ad package")
@@ -582,8 +585,19 @@ class AdCloseAccessibilityService : AccessibilityService() {
         }
         if (!beginSharedScreenshot("visual-x-android10")) return
 
-        // Copy window bounds before leaving the service callback thread.
-        val windowRects = roots.map { Rect().also(it::getBoundsInScreen) }.filterNot { it.isEmpty }
+        // Keep only distinct, non-empty bounds whose root belongs to the expected MAX package.
+        val expectedPackage = ProfileAdWatchState.adPackage(this) ?: observedAdPackage
+        val windowRects = roots.asSequence()
+            .filter { it.packageName?.toString() == expectedPackage }
+            .map { Rect().also(it::getBoundsInScreen) }
+            .filterNot { it.isEmpty }
+            .distinctBy { it.flattenToString() }
+            .toList()
+        if (windowRects.isEmpty()) {
+            endSharedScreenshot()
+            Log.d(TAG, "SCREENSHOT_SKIP source=visual-x-android10 reason=no_max_package_windows package=$expectedPackage")
+            return
+        }
         Thread({
             var bitmap: Bitmap? = null
             try {
@@ -642,16 +656,20 @@ class AdCloseAccessibilityService : AccessibilityService() {
         val maxRadius = (minOf(width, height) * 0.12f).toInt().coerceAtMost(34)
         if (maxRadius < minRadius) return null
 
-        // Search only the upper-right portion of this window, not the display.
+        // Search only the upper-right portion of this MAX window, not the display.
         val startX = left + (width * 0.55f).toInt()
         val endX = right - maxRadius - 2
         val startY = top + maxRadius + 2
         val endY = top + (height * 0.40f).toInt()
         if (endX <= startX || endY <= startY) return null
 
+        // Coarse radius pass cuts expensive pixel scoring calls.
+        // Refine around the strongest coarse candidate at the original resolution.
+        // scoreBrightX and all close-X acceptance criteria remain unchanged.
         var bestPoint: Pair<Int, Int>? = null
+        var bestRadius = minRadius
         var bestScore = 0
-        for (radius in minRadius..maxRadius step 2) {
+        for (radius in minRadius..maxRadius step 4) {
             var cy = startY
             while (cy <= endY) {
                 var cx = startX
@@ -660,6 +678,7 @@ class AdCloseAccessibilityService : AccessibilityService() {
                     if (score > bestScore) {
                         bestScore = score
                         bestPoint = cx to cy
+                        bestRadius = radius
                     }
                     cx += 3
                 }
@@ -667,9 +686,30 @@ class AdCloseAccessibilityService : AccessibilityService() {
             }
         }
 
-        if (bestPoint != null) {
-            Log.d(TAG, "VISUAL_X_BEST candidate=$bestPoint score=$bestScore window=$window")
+        val coarsePoint = bestPoint ?: return null
+        val refineMinRadius = (bestRadius - 3).coerceAtLeast(minRadius)
+        val refineMaxRadius = (bestRadius + 3).coerceAtMost(maxRadius)
+        val refineStartX = (coarsePoint.first - 4).coerceAtLeast(startX)
+        val refineEndX = (coarsePoint.first + 4).coerceAtMost(endX)
+        val refineStartY = (coarsePoint.second - 4).coerceAtLeast(startY)
+        val refineEndY = (coarsePoint.second + 4).coerceAtMost(endY)
+        for (radius in refineMinRadius..refineMaxRadius step 2) {
+            var cy = refineStartY
+            while (cy <= refineEndY) {
+                var cx = refineStartX
+                while (cx <= refineEndX) {
+                    val score = scoreBrightX(bitmap, cx, cy, radius)
+                    if (score > bestScore) {
+                        bestScore = score
+                        bestPoint = cx to cy
+                    }
+                    cx += 1
+                }
+                cy += 1
+            }
         }
+
+        Log.d(TAG, "VISUAL_X_BEST candidate=$bestPoint score=$bestScore coarseRadius=$bestRadius window=$window")
         return bestPoint
     }
 
