@@ -562,57 +562,7 @@ class MainActivity : ComponentActivity() {
                         /MainActivity/ && taskId != "" && taskUser == wantedUser { print taskId; exit }
                     ')
                     if [ -z "${'$'}TASK_ID" ]; then
-                        echo "MAIN_TASK_NOT_FOUND user=${'$'}USER_ID startExit=${'$'}START_EXIT"
-                        exit 2
-                    fi
-                    am task resize "${'$'}TASK_ID" "${'$'}LEFT,0,${'$'}RIGHT,${'$'}HEIGHT"
-                    RESIZE_EXIT=${'$'}?
-                    echo "MAIN_TASK_FREEFORM user=${'$'}USER_ID task=${'$'}TASK_ID bounds=${'$'}LEFT,0,${'$'}RIGHT,${'$'}HEIGHT startExit=${'$'}START_EXIT resizeExit=${'$'}RESIZE_EXIT"
-                    [ "${'$'}START_EXIT" -eq 0 ] && [ "${'$'}RESIZE_EXIT" -eq 0 ]
-                """.trimIndent()}0, /#[0-9]+/)) taskId = substr(${', RSTART + 1, RLENGTH - 1)
-                            if (match(${ '$' }0, /U=[0-9]+/)) taskUser = substr(${ '$' }0, RSTART + 2, RLENGTH - 2)
-                        }
-                        /MainActivity/ && taskId != "" && taskUser == wantedUser { print taskId; exit }
-                    ')
-                    if [ -z "${'$'}TASK_ID" ]; then
-                        echo "MAIN_TASK_NOT_FOUND user=${'$'}USER_ID startExit=${'$'}START_EXIT"
-                        exit 2
-                    fi
-                    am task resize "${'$'}TASK_ID" "${'$'}LEFT,0,${'$'}RIGHT,${'$'}HEIGHT"
-                    RESIZE_EXIT=${'$'}?
-                    echo "MAIN_TASK_FREEFORM user=${'$'}USER_ID task=${'$'}TASK_ID bounds=${'$'}LEFT,0,${'$'}RIGHT,${'$'}HEIGHT startExit=${'$'}START_EXIT resizeExit=${'$'}RESIZE_EXIT"
-                    [ "${'$'}START_EXIT" -eq 0 ] && [ "${'$'}RESIZE_EXIT" -eq 0 ]
-                """.trimIndent()}0, RSTART + 1, RLENGTH - 1)
-                            if (match(${', /U=[0-9]+/)) taskUser = substr(${ '$' }0, RSTART + 2, RLENGTH - 2)
-                        }
-                        /MainActivity/ && taskId != "" && taskUser == wantedUser { print taskId; exit }
-                    ')
-                    if [ -z "${'$'}TASK_ID" ]; then
-                        echo "MAIN_TASK_NOT_FOUND user=${'$'}USER_ID startExit=${'$'}START_EXIT"
-                        exit 2
-                    fi
-                    am task resize "${'$'}TASK_ID" "${'$'}LEFT,0,${'$'}RIGHT,${'$'}HEIGHT"
-                    RESIZE_EXIT=${'$'}?
-                    echo "MAIN_TASK_FREEFORM user=${'$'}USER_ID task=${'$'}TASK_ID bounds=${'$'}LEFT,0,${'$'}RIGHT,${'$'}HEIGHT startExit=${'$'}START_EXIT resizeExit=${'$'}RESIZE_EXIT"
-                    [ "${'$'}START_EXIT" -eq 0 ] && [ "${'$'}RESIZE_EXIT" -eq 0 ]
-                """.trimIndent()}0, /U=[0-9]+/)) taskUser = substr(${', RSTART + 2, RLENGTH - 2)
-                        }
-                        /MainActivity/ && taskId != "" && taskUser == wantedUser { print taskId; exit }
-                    ')
-                    if [ -z "${'$'}TASK_ID" ]; then
-                        echo "MAIN_TASK_NOT_FOUND user=${'$'}USER_ID startExit=${'$'}START_EXIT"
-                        exit 2
-                    fi
-                    am task resize "${'$'}TASK_ID" "${'$'}LEFT,0,${'$'}RIGHT,${'$'}HEIGHT"
-                    RESIZE_EXIT=${'$'}?
-                    echo "MAIN_TASK_FREEFORM user=${'$'}USER_ID task=${'$'}TASK_ID bounds=${'$'}LEFT,0,${'$'}RIGHT,${'$'}HEIGHT startExit=${'$'}START_EXIT resizeExit=${'$'}RESIZE_EXIT"
-                    [ "${'$'}START_EXIT" -eq 0 ] && [ "${'$'}RESIZE_EXIT" -eq 0 ]
-                """.trimIndent()}0, RSTART + 2, RLENGTH - 2)
-                        }
-                        /MainActivity/ && taskId != "" && taskUser == wantedUser { print taskId; exit }
-                    ')
-                    if [ -z "${'$'}TASK_ID" ]; then
-                        echo "MAIN_TASK_NOT_FOUND user=${'$'}USER_ID startExit=${'$'}START_EXIT"
+                        echo "MAIN_TASK_NOT_FOUND user=${'$'}USER_ID startExit=${'$'}START_EXIT
                         exit 2
                     fi
                     am task resize "${'$'}TASK_ID" "${'$'}LEFT,0,${'$'}RIGHT,${'$'}HEIGHT"
