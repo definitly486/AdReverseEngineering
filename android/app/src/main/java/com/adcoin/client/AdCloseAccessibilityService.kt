@@ -135,6 +135,7 @@ class AdCloseAccessibilityService : AccessibilityService() {
     } }
     private val mainHandler = Handler(Looper.getMainLooper())
     @Volatile private var blackWatchdogScheduled = false
+    @Volatile private var maxWindowScanGeneration = 0L
     private val blackWatchdog = object : Runnable {
         override fun run() {
             val prefs = getSharedPreferences(AdAutoCloser.PREFS, MODE_PRIVATE)
@@ -147,6 +148,7 @@ class AdCloseAccessibilityService : AccessibilityService() {
 
             val expectedPackage = ProfileAdWatchState.adPackage(this@AdCloseAccessibilityService) ?: observedAdPackage
             if (!expectedPackage.isNullOrBlank()) {
+                val scanGeneration = ++maxWindowScanGeneration
                 // Query privileged task state first, then snapshot AccessibilityWindowInfo
                 // on the service thread. Taking the accessibility snapshot before the
                 // task query made the two lists describe different moments; during
@@ -159,10 +161,19 @@ class AdCloseAccessibilityService : AccessibilityService() {
                             Log.d(TAG, "MAX_WINDOW_CAPTURE_SKIP reason=watchdog_inactive_after_task_query")
                             return@post
                         }
+                        if (scanGeneration != maxWindowScanGeneration) {
+                            Log.d(TAG, "MAX_WINDOW_CAPTURE_SKIP reason=stale_task_snapshot generation=$scanGeneration current=$maxWindowScanGeneration")
+                            return@post
+                        }
 
                         if (tasks.isNotEmpty()) {
                             Log.i(TAG, "MAX_TASK_WINDOWS_REFRESHED count=${tasks.size} tasks=${tasks.joinToString { "taskId=${it.taskId}/user=${it.userId}/bounds=${it.bounds}" }}")
-                            captureMaxAccessibilityWindows(tasks, expectedPackage, attempt = 0)
+                            captureMaxAccessibilityWindows(
+                                tasks,
+                                expectedPackage,
+                                attempt = 0,
+                                scanGeneration = scanGeneration
+                            )
                         } else {
                             Log.d(TAG, "BLACK_WATCHDOG_WAIT package=$expectedPackage reason=no_visible_max_task")
                         }
@@ -183,8 +194,13 @@ class AdCloseAccessibilityService : AccessibilityService() {
         tasks: List<MaxTaskWindow>,
         expectedPackage: String,
         attempt: Int,
+        scanGeneration: Long,
         accumulatedTargets: MutableMap<String, MaxWindowCaptureTarget> = LinkedHashMap()
     ) {
+        if (scanGeneration != maxWindowScanGeneration) {
+            Log.d(TAG, "MAX_WINDOW_CAPTURE_SKIP reason=stale_scan_generation generation=$scanGeneration current=$maxWindowScanGeneration")
+            return
+        }
         val accessibilityWindows = runCatching {
             val allWindows = windows
             val snapshots = allWindows.mapNotNull { window ->
@@ -243,11 +259,17 @@ class AdCloseAccessibilityService : AccessibilityService() {
                     Log.d(TAG, "MAX_WINDOW_CAPTURE_RETRY_CANCELLED reason=watchdog_inactive")
                     return@postDelayed
                 }
+                if (scanGeneration != maxWindowScanGeneration) {
+                    Log.d(TAG, "MAX_WINDOW_CAPTURE_RETRY_CANCELLED reason=stale_generation generation=$scanGeneration current=$maxWindowScanGeneration")
+                    return@postDelayed
+                }
                 Thread({
                     val refreshedTasks = queryVisibleMaxTaskWindows(expectedPackage)
                     mainHandler.post {
                         if (!blackWatchdogScheduled || !ProfileAdWatchState.isActive(this)) {
                             Log.d(TAG, "MAX_WINDOW_CAPTURE_RETRY_CANCELLED reason=watchdog_inactive_after_task_query")
+                        } else if (scanGeneration != maxWindowScanGeneration) {
+                            Log.d(TAG, "MAX_WINDOW_CAPTURE_RETRY_CANCELLED reason=stale_generation_after_task_query generation=$scanGeneration current=$maxWindowScanGeneration")
                         } else if (refreshedTasks.isEmpty()) {
                             Log.w(TAG, "MAX_WINDOW_CAPTURE_RETRY_STOP reason=no_visible_max_task attempt=${attempt + 2}")
                         } else {
@@ -261,6 +283,7 @@ class AdCloseAccessibilityService : AccessibilityService() {
                                 refreshedTasks,
                                 expectedPackage,
                                 attempt + 1,
+                                scanGeneration,
                                 accumulatedTargets
                             )
                         }
