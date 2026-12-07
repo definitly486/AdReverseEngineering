@@ -61,6 +61,9 @@ internal class MaxBlackContentDetector(
                 Executor { command -> handler.post(command) },
                 object : AccessibilityService.TakeScreenshotCallback {
                     override fun onSuccess(result: AccessibilityService.ScreenshotResult) {
+                        // Capture is complete; do not hold the shared capture gate while
+                        // sampling each window bitmap.
+                        endScreenshot()
                         val buffer = result.hardwareBuffer
                         try {
                             val hardwareBitmap = Bitmap.wrapHardwareBuffer(buffer, result.colorSpace)
@@ -93,7 +96,6 @@ internal class MaxBlackContentDetector(
                             hardwareBitmap.recycle()
                         } finally {
                             buffer.close()
-                            endScreenshot()
                         }
                     }
 
