@@ -5,6 +5,7 @@ on:
     branches:
       - feature/freeform-screen-power-modes
       - feature/full-screen-black-overlay-64bd67b
+      - restore/working-ad-detection-1880b892
   workflow_dispatch:
 
 permissions:
@@ -16,7 +17,7 @@ concurrency:
 
 jobs:
   release:
-    if: github.ref == 'refs/heads/feature/freeform-screen-power-modes' || github.ref == 'refs/heads/feature/full-screen-black-overlay-64bd67b'
+    if: github.ref == 'refs/heads/feature/freeform-screen-power-modes' || github.ref == 'refs/heads/feature/full-screen-black-overlay-64bd67b' || github.ref == 'refs/heads/restore/working-ad-detection-1880b892'
     name: Build and publish Release APK
     runs-on: ubuntu-latest
     timeout-minutes: 45
