@@ -63,6 +63,7 @@ class MainActivity : ComponentActivity() {
                         SHIZUKU_ACCESSIBILITY_REQUEST_CODE -> enableAccessibilityViaShizuku()
                     }
                 } else {
+                    if (requestCode == SHIZUKU_REQUEST_CODE) autoFreeformLaunchAttempted = false
                     showToast("Разрешение Shizuku не предоставлено")
                 }
             }
@@ -266,6 +267,7 @@ class MainActivity : ComponentActivity() {
         }
 
         if (!Shizuku.pingBinder()) {
+            autoFreeformLaunchAttempted = false
             showToast("Shizuku не запущен. Запустите сервер Shizuku и повторите попытку.")
             return
         }
@@ -582,7 +584,25 @@ class MainActivity : ComponentActivity() {
                     fi
                     BOUNDS="${'$'}LEFT,0,${'$'}RIGHT,${'$'}HEIGHT"
                     am start --user "${'$'}USER_ID" --windowingMode 5 --activity-launch-bounds "${'$'}BOUNDS" --activity-reorder-to-front --ez freeform_relaunch true -n ${packageName}/com.adcoin.client.MainActivity
-                    echo "MAIN_TASK_LAUNCH user=${'$'}USER_ID bounds=${'$'}BOUNDS"
+                    START_EXIT=${'$'}?
+                    sleep 1
+                    TASK_ID=${'$'}(dumpsys activity activities | awk -v wantedUser="${'$'}USER_ID" '
+                        /Task(Record)?[{]/ {
+                            taskId = ""
+                            taskUser = ""
+                            if (match(${'$'}0, /#[0-9]+/)) taskId = substr(${'$'}0, RSTART + 1, RLENGTH - 1)
+                            if (match(${'$'}0, /U=[0-9]+/)) taskUser = substr(${'$'}0, RSTART + 2, RLENGTH - 2)
+                        }
+                        /([/.])MainActivity([[:space:]}]|${'$'}|${'$'}$)/ && taskId != "" && taskUser == wantedUser { print taskId; exit }
+                    ')
+                    if [ -z "${'$'}TASK_ID" ]; then
+                        echo "MAIN_TASK_NOT_FOUND user=${'$'}USER_ID startExit=${'$'}START_EXIT"
+                        exit 2
+                    fi
+                    am task resize "${'$'}TASK_ID" "${'$'}BOUNDS"
+                    RESIZE_EXIT=${'$'}?
+                    echo "MAIN_TASK_FREEFORM user=${'$'}USER_ID task=${'$'}TASK_ID bounds=${'$'}BOUNDS startExit=${'$'}START_EXIT resizeExit=${'$'}RESIZE_EXIT"
+                    [ "${'$'}START_EXIT" -eq 0 ] && [ "${'$'}RESIZE_EXIT" -eq 0 ]
                 """.trimIndent()
                 val process = Shizuku.newProcess(arrayOf("sh", "-c", command), null, null)
                 val output = process.inputStream.bufferedReader().use { it.readText() }
