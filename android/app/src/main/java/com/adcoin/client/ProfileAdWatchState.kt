@@ -1,17 +1,20 @@
 package com.adcoin.client
 
 import android.content.Context
+import android.os.Process
+import android.os.SystemClock
+import android.os.UserManager
 import android.provider.Settings
 import android.util.Log
 import rikka.shizuku.Shizuku
 import java.util.concurrent.Executors
 
 /**
- * Bridges only the ad-watch control state from a managed-profile app process
- * to the AccessibilityService bound in the parent user.
+ * Bridges independent ad-watch state slots from every profile to the
+ * AccessibilityService bound in the parent user.
  *
- * Settings.Global is device-wide; writes are performed by the authorized
- * Shizuku shell. Detection results and click cooldowns remain service-local.
+ * Settings.Global is device-wide. Each Android user writes only its own
+ * namespaced slot, so stopping one profile cannot disarm another profile.
  */
 internal object ProfileAdWatchState {
     private const val TAG = "AdCoin.ProfileBridge"
@@ -21,56 +24,100 @@ internal object ProfileAdWatchState {
     private const val GLOBAL_AD_PACKAGE = "adreverse_accessibility_watch_package"
     private const val MAX_WATCH_AGE_MS = 180_000L
 
+    data class WatchState(
+        val userId: Int,
+        val active: Boolean,
+        val armedAt: Long,
+        val adPackage: String?
+    )
+
     private val writer = Executors.newSingleThreadExecutor { runnable ->
         Thread(runnable, "adreverse-profile-state").apply { isDaemon = true }
     }
 
-    fun isActive(context: Context): Boolean {
-        if (Settings.Global.getInt(context.contentResolver, GLOBAL_ACTIVE, 0) != 1) return false
-        val startedAt = armedAt(context)
-        // A killed app process cannot run AdAutoCloser's timeout callback.
-        // Expire the shared flag defensively so the service cannot stay armed forever.
-        return startedAt == 0L ||
-            android.os.SystemClock.elapsedRealtime() - startedAt < MAX_WATCH_AGE_MS
+    private fun key(base: String, userId: Int) = "${base}_u${userId}"
+
+    /**
+     * Return active watch slots for this user and its associated profiles.
+     * UserManager supplies the profile group; the service does not assume
+     * that the managed profile has a fixed user ID.
+     */
+    fun activeStates(context: Context): List<WatchState> {
+        val userIds = runCatching {
+            context.getSystemService(UserManager::class.java)
+                ?.userProfiles
+                ?.map { it.identifier }
+                ?.toMutableSet()
+                ?.apply { add(Process.myUid() / 100000) }
+                ?: mutableSetOf(Process.myUid() / 100000)
+        }.getOrElse { mutableSetOf(Process.myUid() / 100000) }
+
+        val now = SystemClock.elapsedRealtime()
+        return userIds.mapNotNull { userId ->
+            val active = Settings.Global.getInt(
+                context.contentResolver, key(GLOBAL_ACTIVE, userId), 0
+            ) == 1
+            if (!active) return@mapNotNull null
+
+            val startedAt = Settings.Global.getLong(
+                context.contentResolver, key(GLOBAL_ARMED_AT, userId), 0L
+            )
+            if (startedAt != 0L && now - startedAt >= MAX_WATCH_AGE_MS) {
+                Log.w(TAG, "watch slot expired userId=$userId armedAt=$startedAt")
+                return@mapNotNull null
+            }
+
+            val adPackage = Settings.Global.getString(
+                context.contentResolver, key(GLOBAL_AD_PACKAGE, userId)
+            )?.takeIf { it.isNotBlank() }
+
+            WatchState(userId, true, startedAt, adPackage)
+        }
     }
 
+    fun isActive(context: Context): Boolean = activeStates(context).isNotEmpty()
+
     fun armedAt(context: Context): Long =
-        Settings.Global.getLong(context.contentResolver, GLOBAL_ARMED_AT, 0L)
+        activeStates(context).minOfOrNull { it.armedAt.takeIf { value -> value > 0L } ?: Long.MAX_VALUE }
+            ?.takeIf { it != Long.MAX_VALUE } ?: 0L
 
     fun adPackage(context: Context): String? =
-        Settings.Global.getString(context.contentResolver, GLOBAL_AD_PACKAGE)
-            ?.takeIf { it.isNotBlank() }
+        activeStates(context).firstNotNullOfOrNull { it.adPackage }
 
     fun publish(active: Boolean, armedAt: Long, adPackage: String?) {
+        val userId = Process.myUid() / 100000
         val safePackage = adPackage?.takeIf { it.matches(Regex("[A-Za-z0-9_.]+")) }.orEmpty()
         writer.execute {
             try {
                 if (!Shizuku.pingBinder() ||
                     Shizuku.checkSelfPermission() != android.content.pm.PackageManager.PERMISSION_GRANTED
                 ) {
-                    Log.e(TAG, "Cannot publish ad-watch state: Shizuku unavailable or permission missing")
+                    Log.e(TAG, "Cannot publish ad-watch state: Shizuku unavailable or permission missing userId=$userId")
                     return@execute
                 }
 
                 val activeValue = if (active) "1" else "0"
                 val armedValue = armedAt.coerceAtLeast(0L).toString()
+                val activeKey = key(GLOBAL_ACTIVE, userId)
+                val armedKey = key(GLOBAL_ARMED_AT, userId)
+                val packageKey = key(GLOBAL_AD_PACKAGE, userId)
                 val command = """
-                    settings put global $GLOBAL_ACTIVE '$activeValue' || exit 10
-                    settings put global $GLOBAL_ARMED_AT '$armedValue' || exit 11
-                    settings put global $GLOBAL_AD_PACKAGE '$safePackage' || exit 12
-                    echo PROFILE_AD_WATCH_STATE_UPDATED
+                    settings put global $activeKey '$activeValue' || exit 10
+                    settings put global $armedKey '$armedValue' || exit 11
+                    settings put global $packageKey '$safePackage' || exit 12
+                    echo PROFILE_AD_WATCH_STATE_UPDATED userId=$userId
                 """.trimIndent()
 
                 val process = Shizuku.newProcess(arrayOf("sh", "-c", command), null, null)
                 val output = process.inputStream.bufferedReader().use { it.readText() }
                 val exitCode = process.waitFor()
                 if (exitCode == 0) {
-                    Log.i(TAG, "published active=$active armedAt=$armedValue package=$safePackage")
+                    Log.i(TAG, "published userId=$userId active=$active armedAt=$armedValue package=$safePackage")
                 } else {
-                    Log.e(TAG, "state publish failed exit=$exitCode output=$output")
+                    Log.e(TAG, "state publish failed userId=$userId exit=$exitCode output=$output")
                 }
             } catch (error: Exception) {
-                Log.e(TAG, "Unable to publish ad-watch state", error)
+                Log.e(TAG, "Unable to publish ad-watch state userId=$userId", error)
             }
         }
     }
