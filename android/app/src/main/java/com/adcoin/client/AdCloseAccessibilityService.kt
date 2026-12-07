@@ -543,6 +543,7 @@ class AdCloseAccessibilityService : AccessibilityService() {
                 object : TakeScreenshotCallback {
                     override fun onSuccess(result: ScreenshotResult) {
                         val buffer = result.hardwareBuffer
+                        val softwareWindows = ArrayList<Pair<Bitmap, Rect>>()
                         try {
                             val hardwareBitmap = Bitmap.wrapHardwareBuffer(buffer, result.colorSpace)
                                 ?: run {
@@ -551,9 +552,7 @@ class AdCloseAccessibilityService : AccessibilityService() {
                                 }
                             try {
                                 Log.d(TAG, "SCREENSHOT_OK source=visual-x bitmap=${hardwareBitmap.width}x${hardwareBitmap.height} windows=${windowRects.size}")
-                                var scannedWindows = 0
                                 for (windowRect in windowRects) {
-                                    scannedWindows++
                                     val bounds = Rect(
                                         windowRect.left.coerceAtLeast(0),
                                         windowRect.top.coerceAtLeast(0),
@@ -565,39 +564,58 @@ class AdCloseAccessibilityService : AccessibilityService() {
                                         continue
                                     }
 
-                                    // Convert only this ad window to a software bitmap.
+                                    // Copy pixels while the HardwareBuffer is valid. Do not run
+                                    // the expensive X matcher on screenshotHandler: it also
+                                    // delivers MAX black-content screenshot callbacks.
                                     val hardwareCrop = Bitmap.createBitmap(
                                         hardwareBitmap, bounds.left, bounds.top, bounds.width(), bounds.height()
                                     )
-                                    val bitmap = hardwareCrop.copy(Bitmap.Config.ARGB_8888, false)
-                                    if (bitmap == null) {
+                                    val bitmap = try {
+                                        hardwareCrop.copy(Bitmap.Config.ARGB_8888, false)
+                                    } finally {
                                         if (hardwareCrop !== hardwareBitmap) hardwareCrop.recycle()
+                                    }
+                                    if (bitmap == null) {
                                         Log.w(TAG, "visual X window crop conversion failed bounds=$bounds")
                                         continue
                                     }
-                                    try {
-                                        val localCenter = findGraphicX(bitmap, Rect(0, 0, bitmap.width, bitmap.height))
-                                        if (localCenter == null) {
-                                            Log.d(TAG, "VISUAL_X_NOT_FOUND window=$bounds crop=${bitmap.width}x${bitmap.height}")
-                                            continue
-                                        }
-                                        val center = (localCenter.first + bounds.left) to (localCenter.second + bounds.top)
-                                        Log.i(TAG, "VISUAL_X_FOUND center=$center window=$bounds")
-                                        dispatchTap(center.first.toFloat(), center.second.toFloat())
-                                        return
-                                    } finally {
-                                        bitmap.recycle()
-                                        if (hardwareCrop !== hardwareBitmap) hardwareCrop.recycle()
-                                    }
+                                    softwareWindows.add(bitmap to bounds)
                                 }
-                                Log.d(TAG, "VISUAL_X_SCAN_COMPLETE result=not_found scannedWindows=$scannedWindows")
                             } finally {
                                 hardwareBitmap.recycle()
                             }
                         } finally {
                             buffer.close()
+                            // The capture and buffer copy are complete. Release the shared
+                            // gate before CPU-heavy image matching starts.
                             endSharedScreenshot(screenshotToken)
                         }
+
+                        if (softwareWindows.isEmpty()) return
+                        Thread({
+                            try {
+                                for ((bitmap, bounds) in softwareWindows) {
+                                    val localCenter = findGraphicX(bitmap, Rect(0, 0, bitmap.width, bitmap.height))
+                                    if (localCenter == null) {
+                                        Log.d(TAG, "VISUAL_X_NOT_FOUND window=$bounds crop=${bitmap.width}x${bitmap.height}")
+                                        continue
+                                    }
+                                    val center = (localCenter.first + bounds.left) to (localCenter.second + bounds.top)
+                                    Log.i(TAG, "VISUAL_X_FOUND center=$center window=$bounds")
+                                    mainHandler.post {
+                                        dispatchTap(center.first.toFloat(), center.second.toFloat())
+                                    }
+                                    return@Thread
+                                }
+                                Log.d(TAG, "VISUAL_X_SCAN_COMPLETE result=not_found scannedWindows=${softwareWindows.size}")
+                            } catch (error: Throwable) {
+                                Log.w(TAG, "VISUAL_X_SCAN_FAILED source=visual-x", error)
+                            } finally {
+                                softwareWindows.forEach { (bitmap, _) ->
+                                    if (!bitmap.isRecycled) bitmap.recycle()
+                                }
+                            }
+                        }, "adcoin-visual-x-scan").start()
                     }
 
                     override fun onFailure(errorCode: Int) {
