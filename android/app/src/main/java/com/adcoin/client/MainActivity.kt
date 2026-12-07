@@ -543,7 +543,22 @@ class MainActivity : ComponentActivity() {
                     WIDTH=${'$'}{SIZE%x*}
                     HEIGHT=${'$'}{SIZE#*x}
                     LEFT=${'$'}((WIDTH / 2))
-                    TASK_ID=${'
+                    TASK_ID=${'$'}(dumpsys activity activities | awk -v targetUser="${'$'}targetUserId" '
+                        /Task(Record)?[{]/ {
+                            taskId = ""
+                            taskUser = ""
+                            if (match($0, /#[0-9]+/)) {
+                                taskId = substr($0, RSTART + 1, RLENGTH - 1)
+                            }
+                            if (match($0, /U=[0-9]+/)) {
+                                taskUser = substr($0, RSTART + 2, RLENGTH - 2)
+                            }
+                        }
+                        /com.adcoin.client.MainActivity/ && taskId != "" && taskUser == targetUser {
+                            print taskId
+                            exit
+                        }
+                    ')
                     if [ -n "${'$'}TASK_ID" ]; then
                         am task resize "${'$'}TASK_ID" "${'$'}LEFT,0,${'$'}WIDTH,${'$'}HEIGHT"
                     else
