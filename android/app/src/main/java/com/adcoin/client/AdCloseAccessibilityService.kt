@@ -3,7 +3,6 @@ package com.adcoin.client
 import android.accessibilityservice.AccessibilityService
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
-import android.graphics.BitmapFactory
 import android.graphics.Color
 import android.graphics.Rect
 import android.graphics.Path
@@ -14,8 +13,6 @@ import android.os.HandlerThread
 import android.os.Looper
 import android.os.SystemClock
 import java.util.concurrent.Executor
-import java.util.concurrent.CountDownLatch
-import java.util.concurrent.TimeUnit
 import java.util.concurrent.ConcurrentHashMap
 import android.util.Log
 import android.view.accessibility.AccessibilityEvent
@@ -39,7 +36,6 @@ class AdCloseAccessibilityService : AccessibilityService() {
     @Volatile private var observedAdPackage: String? = null
     private var lastVisualScanAt = 0L
     private var lastChooserDismissAt = 0L
-    private var lastBlackScanAt = 0L
     private var lastScreenshotRequestAt = 0L
     @Volatile private var screenshotInFlight = false
     private val screenshotLock = Any()
