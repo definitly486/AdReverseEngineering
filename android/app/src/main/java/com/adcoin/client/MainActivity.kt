@@ -2,6 +2,8 @@
 package com.adcoin.client
 
 import android.content.ComponentName
+import android.accessibilityservice.AccessibilityServiceInfo
+import android.view.accessibility.AccessibilityManager
 import android.content.Intent
 import android.provider.Settings
 import android.os.Bundle
@@ -248,14 +250,35 @@ class MainActivity : ComponentActivity() {
             this,
             AdCloseAccessibilityService::class.java
         )
-        val enabledServices = Settings.Secure.getString(
+        val manager = getSystemService(AccessibilityManager::class.java) ?: return false
+        val expectedClassName = AdCloseAccessibilityService::class.java.name
+
+        // The secure setting can contain a stale component string even when
+        // PackageManager does not expose the service to this Android user.
+        val installed = manager.installedAccessibilityServiceList.any { info ->
+            val service = info.resolveInfo.serviceInfo
+            service.packageName == packageName && service.name == expectedClassName
+        }
+        val enabledByManager = manager.getEnabledAccessibilityServiceList(
+            AccessibilityServiceInfo.FEEDBACK_ALL_MASK
+        ).any { info ->
+            val service = info.resolveInfo.serviceInfo
+            service.packageName == packageName && service.name == expectedClassName
+        }
+        val enabledInSettings = Settings.Secure.getString(
             contentResolver,
             Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES
-        ) ?: return false
-
-        return enabledServices.split(':').any { flattenedComponent ->
+        )?.split(':')?.any { flattenedComponent ->
             ComponentName.unflattenFromString(flattenedComponent) == expectedComponent
-        }
+        } == true
+
+        Log.i(
+            TAG,
+            "ACCESSIBILITY_STATE userId=${android.os.UserHandle.myUserId()} " +
+                "installed=$installed enabledByManager=$enabledByManager " +
+                "enabledInSettings=$enabledInSettings"
+        )
+        return installed && enabledByManager && enabledInSettings
     }
 
     private fun requestEnableAccessibilityViaShizuku() {
@@ -294,10 +317,15 @@ class MainActivity : ComponentActivity() {
                 }
 
                 val target = ComponentName(this, AdCloseAccessibilityService::class.java).flattenToString()
-                // Preserve every other accessibility service already enabled by the user.
+                val androidUserId = android.os.UserHandle.myUserId()
+                Log.i(TAG, "ACCESSIBILITY_ENABLE_REQUEST userId=$androidUserId component=$target")
+                // Shizuku's shell identity is not the app's profile identity.
+                // Always scope secure settings to the user that owns this Activity.
+                // Preserve every other accessibility service enabled for that user.
                 val command = """
+                    USER_ID=$androidUserId
                     TARGET='$target'
-                    CURRENT=${'$'}(settings get secure enabled_accessibility_services)
+                    CURRENT=${'$'}(settings --user "${'$'}USER_ID" get secure enabled_accessibility_services)
                     case ":${'$'}CURRENT:" in
                         *":${'$'}TARGET:"*) ;;
                         *)
@@ -306,23 +334,23 @@ class MainActivity : ComponentActivity() {
                             else
                                 UPDATED="${'$'}CURRENT:${'$'}TARGET"
                             fi
-                            settings put secure enabled_accessibility_services "${'$'}UPDATED" || exit 10
+                            settings --user "${'$'}USER_ID" put secure enabled_accessibility_services "${'$'}UPDATED" || exit 10
                             ;;
                     esac
-                    settings put secure accessibility_enabled 1 || exit 11
-                    CHECK=${'$'}(settings get secure enabled_accessibility_services)
+                    settings --user "${'$'}USER_ID" put secure accessibility_enabled 1 || exit 11
+                    CHECK=${'$'}(settings --user "${'$'}USER_ID" get secure enabled_accessibility_services)
                     case ":${'$'}CHECK:" in
-                        *":${'$'}TARGET:"*) echo ACCESSIBILITY_COMPONENT_PRESENT ;;
-                        *) echo ACCESSIBILITY_COMPONENT_MISSING; exit 12 ;;
+                        *":${'$'}TARGET:"*) echo ACCESSIBILITY_COMPONENT_PRESENT user=${'$'}USER_ID ;;
+                        *) echo ACCESSIBILITY_COMPONENT_MISSING user=${'$'}USER_ID; exit 12 ;;
                     esac
-                    ENABLED=${'$'}(settings get secure accessibility_enabled)
+                    ENABLED=${'$'}(settings --user "${'$'}USER_ID" get secure accessibility_enabled)
                     [ "${'$'}ENABLED" = "1" ] || exit 13
                 """.trimIndent()
 
                 val process = Shizuku.newProcess(arrayOf("sh", "-c", command), null, null)
                 val output = process.inputStream.bufferedReader().use { it.readText() }
                 val exitCode = process.waitFor()
-                Log.i(TAG, "Shizuku Accessibility enable exit=$exitCode output=$output")
+                Log.i(TAG, "Shizuku Accessibility enable userId=$androidUserId exit=$exitCode output=$output")
                 runOnUiThread {
                     if (exitCode == 0) {
                         window.decorView.postDelayed({
