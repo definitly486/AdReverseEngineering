@@ -141,47 +141,9 @@ class AdCloseAccessibilityService : AccessibilityService() {
                             return@post
                         }
 
-                        val accessibilityWindows = runCatching {
-                            val allWindows = windows
-                            val snapshots = allWindows.mapNotNull { window ->
-                                val bounds = Rect().also(window::getBoundsInScreen)
-                                val root = runCatching { window.root }.getOrNull()
-                                val packageName = root?.packageName?.toString()
-                                Log.i(
-                                    TAG,
-                                    "MAX_ACCESSIBILITY_WINDOW windowId=${window.id} type=${window.type} " +
-                                        "active=${window.isActive} focused=${window.isFocused} " +
-                                        "package=${packageName ?: "null"} rootAvailable=${root != null} bounds=$bounds"
-                                )
-                                if (bounds.isEmpty || (packageName != expectedPackage && root != null)) null
-                                else MaxAccessibilityWindow(
-                                    window.id,
-                                    bounds,
-                                    packageName,
-                                    window.type,
-                                    rootUnavailable = root == null
-                                )
-                            }
-                            Log.i(
-                                TAG,
-                                "MAX_ACCESSIBILITY_WINDOWS_SNAPSHOT expectedPackage=$expectedPackage " +
-                                    "total=${allWindows.size} matching=${snapshots.size}"
-                            )
-                            snapshots
-                        }.onFailure { Log.w(TAG, "BLACK_WATCHDOG_WINDOWS_FAILED package=$expectedPackage", it) }
-                            .getOrDefault(emptyList())
-
                         if (tasks.isNotEmpty()) {
                             Log.i(TAG, "MAX_TASK_WINDOWS_REFRESHED count=${tasks.size} tasks=${tasks.joinToString { "taskId=${it.taskId}/user=${it.userId}/bounds=${it.bounds}" }}")
-                            val targets = resolveMaxWindowCaptureTargets(tasks, accessibilityWindows)
-                            if (targets.isNotEmpty()) {
-                                blackContentDetector.scanWindows(
-                                    targets.map { MaxBlackContentDetector.WindowCaptureTarget(it.first, Rect(it.second)) },
-                                    expectedPackage
-                                )
-                            } else {
-                                Log.w(TAG, "MAX_WINDOW_CAPTURE_SKIP reason=no_matching_accessibility_window tasks=${tasks.size} accessibilityWindows=${accessibilityWindows.size}")
-                            }
+                            captureMaxAccessibilityWindows(tasks, expectedPackage, attempt = 0)
                         } else {
                             Log.d(TAG, "BLACK_WATCHDOG_WAIT package=$expectedPackage reason=no_visible_max_task")
                         }
@@ -189,6 +151,78 @@ class AdCloseAccessibilityService : AccessibilityService() {
                 }, "max-task-window-scan").start()
             }
             mainHandler.postDelayed(this, BLACK_WATCHDOG_INTERVAL_MS)
+        }
+    }
+
+    /**
+     * AccessibilityService.windows can briefly expose only one of two visible
+     * MAX windows while Android is updating freeform/profile window state.
+     * Retry the snapshot on the main thread before giving up on an unmatched
+     * task. Keep the strict bounds/package matching; never guess another window.
+     */
+    private fun captureMaxAccessibilityWindows(
+        tasks: List<MaxTaskWindow>,
+        expectedPackage: String,
+        attempt: Int
+    ) {
+        val accessibilityWindows = runCatching {
+            val allWindows = windows
+            val snapshots = allWindows.mapNotNull { window ->
+                val bounds = Rect().also(window::getBoundsInScreen)
+                val root = runCatching { window.root }.getOrNull()
+                val packageName = root?.packageName?.toString()
+                Log.i(
+                    TAG,
+                    "MAX_ACCESSIBILITY_WINDOW windowId=${window.id} type=${window.type} " +
+                        "active=${window.isActive} focused=${window.isFocused} " +
+                        "package=${packageName ?: "null"} rootAvailable=${root != null} bounds=$bounds"
+                )
+                if (bounds.isEmpty || (packageName != expectedPackage && root != null)) null
+                else MaxAccessibilityWindow(
+                    window.id,
+                    bounds,
+                    packageName,
+                    window.type,
+                    rootUnavailable = root == null
+                )
+            }
+            Log.i(
+                TAG,
+                "MAX_ACCESSIBILITY_WINDOWS_SNAPSHOT expectedPackage=$expectedPackage " +
+                    "attempt=${attempt + 1} total=${allWindows.size} matching=${snapshots.size}"
+            )
+            snapshots
+        }.onFailure {
+            Log.w(TAG, "BLACK_WATCHDOG_WINDOWS_FAILED package=$expectedPackage attempt=${attempt + 1}", it)
+        }.getOrDefault(emptyList())
+
+        val targets = resolveMaxWindowCaptureTargets(tasks, accessibilityWindows)
+        val mappedCount = targets.size
+        val missingCount = tasks.size - mappedCount
+        if (missingCount > 0 && attempt < MAX_ACCESSIBILITY_WINDOW_RETRIES) {
+            Log.w(
+                TAG,
+                "MAX_WINDOW_CAPTURE_RETRY package=$expectedPackage attempt=${attempt + 1} " +
+                    "mapped=$mappedCount missing=$missingCount delayMs=$ACCESSIBILITY_WINDOW_RETRY_DELAY_MS"
+            )
+            mainHandler.postDelayed(
+                { captureMaxAccessibilityWindows(tasks, expectedPackage, attempt + 1) },
+                ACCESSIBILITY_WINDOW_RETRY_DELAY_MS
+            )
+            return
+        }
+
+        if (targets.isNotEmpty()) {
+            blackContentDetector.scanWindows(
+                targets.map { MaxBlackContentDetector.WindowCaptureTarget(it.first, Rect(it.second)) },
+                expectedPackage
+            )
+        } else {
+            Log.w(
+                TAG,
+                "MAX_WINDOW_CAPTURE_SKIP reason=no_matching_accessibility_window tasks=${tasks.size} " +
+                    "accessibilityWindows=${accessibilityWindows.size} attempts=${attempt + 1}"
+            )
         }
     }
 
@@ -1185,6 +1219,8 @@ class AdCloseAccessibilityService : AccessibilityService() {
         private const val VISUAL_SCAN_INTERVAL_MS = 1200L
         private const val BLACK_SCAN_INTERVAL_MS = 5_000L
         private const val BLACK_WATCHDOG_INTERVAL_MS = 5_000L
+        private const val MAX_ACCESSIBILITY_WINDOW_RETRIES = 3
+        private const val ACCESSIBILITY_WINDOW_RETRY_DELAY_MS = 200L
         private const val SCREENSHOT_MIN_INTERVAL_MS = 5_000L
         private const val SCREENSHOT_TIMEOUT_MS = 15_000L
         private const val SYSTEM_CAPTION_SEARCH_HEIGHT_PX = 120
