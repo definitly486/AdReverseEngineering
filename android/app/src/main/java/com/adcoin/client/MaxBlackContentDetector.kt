@@ -15,6 +15,10 @@ import android.view.Display
 import android.view.accessibility.AccessibilityNodeInfo
 import java.util.Locale
 import java.util.concurrent.Executor
+import java.util.concurrent.Executors
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.TimeUnit
 
 /**
  * Detects a sustained black frame inside the MAX ad window.
@@ -28,7 +32,11 @@ internal class MaxBlackContentDetector(
     private val onBlackContent: (String, Rect) -> Unit
 ) {
     private data class WindowState(var blackSince: Long = 0L, var reported: Boolean = false)
-    private val windowStates = LinkedHashMap<String, WindowState>()
+    // Each MAX window is sampled on its own worker. State remains keyed only by bounds.
+    private val windowStates = ConcurrentHashMap<String, WindowState>()
+    private val windowAnalysisExecutor = Executors.newFixedThreadPool(2) { runnable ->
+        Thread(runnable, "max-window-analysis").apply { isDaemon = true }
+    }
 
     fun scan(roots: List<AccessibilityNodeInfo>, expectedPackage: String) {
         val windowRects = roots.asSequence()
@@ -68,31 +76,55 @@ internal class MaxBlackContentDetector(
                         try {
                             val hardwareBitmap = Bitmap.wrapHardwareBuffer(buffer, result.colorSpace)
                                 ?: run { reset("bitmap_unavailable"); return }
-                            for (windowRect in distinctRects) {
-                                val bounds = Rect(
-                                    windowRect.left.coerceAtLeast(0),
-                                    windowRect.top.coerceAtLeast(0),
-                                    windowRect.right.coerceAtMost(hardwareBitmap.width),
-                                    windowRect.bottom.coerceAtMost(hardwareBitmap.height)
-                                )
-                                if (bounds.width() < MIN_WINDOW_SIZE || bounds.height() < MIN_WINDOW_SIZE) {
-                                    resetWindow(windowRect, "window_out_of_screenshot")
-                                    continue
-                                }
-                                val hardwareCrop = Bitmap.createBitmap(hardwareBitmap, bounds.left, bounds.top, bounds.width(), bounds.height())
-                                val bitmap = hardwareCrop.copy(Bitmap.Config.ARGB_8888, false)
-                                if (bitmap == null) {
-                                    if (hardwareCrop !== hardwareBitmap) hardwareCrop.recycle()
-                                    resetWindow(windowRect, "software_bitmap_unavailable")
-                                    continue
-                                }
+                            // One full-frame capture contains every visible MAX window.
+                            // Analyze the independent crops concurrently, then release the
+                            // shared hardware buffer only after both workers have finished.
+                            val completed = CountDownLatch(distinctRects.size)
+                            distinctRects.forEach { windowRect ->
                                 try {
-                                    analyzeBitmap(bitmap, Rect(0, 0, bitmap.width, bitmap.height), expectedPackage, windowRect)
-                                } finally {
-                                    bitmap.recycle()
-                                    if (hardwareCrop !== hardwareBitmap) hardwareCrop.recycle()
+                                    windowAnalysisExecutor.execute {
+                                        try {
+                                            val bounds = Rect(
+                                                windowRect.left.coerceAtLeast(0),
+                                                windowRect.top.coerceAtLeast(0),
+                                                windowRect.right.coerceAtMost(hardwareBitmap.width),
+                                                windowRect.bottom.coerceAtMost(hardwareBitmap.height)
+                                            )
+                                            if (bounds.width() < MIN_WINDOW_SIZE || bounds.height() < MIN_WINDOW_SIZE) {
+                                                resetWindow(windowRect, "window_out_of_screenshot")
+                                                return@execute
+                                            }
+                                            val hardwareCrop = Bitmap.createBitmap(
+                                                hardwareBitmap, bounds.left, bounds.top,
+                                                bounds.width(), bounds.height()
+                                            )
+                                            val bitmap = hardwareCrop.copy(Bitmap.Config.ARGB_8888, false)
+                                            if (bitmap == null) {
+                                                if (hardwareCrop !== hardwareBitmap) hardwareCrop.recycle()
+                                                resetWindow(windowRect, "software_bitmap_unavailable")
+                                                return@execute
+                                            }
+                                            try {
+                                                analyzeBitmap(
+                                                    bitmap, Rect(0, 0, bitmap.width, bitmap.height),
+                                                    expectedPackage, windowRect
+                                                )
+                                            } finally {
+                                                bitmap.recycle()
+                                                if (hardwareCrop !== hardwareBitmap) hardwareCrop.recycle()
+                                            }
+                                        } catch (error: Throwable) {
+                                            Log.w(TAG, "MAX window analysis failed window=$windowRect", error)
+                                        } finally {
+                                            completed.countDown()
+                                        }
+                                    }
+                                } catch (error: Throwable) {
+                                    completed.countDown()
+                                    Log.w(TAG, "MAX window analysis could not be queued window=$windowRect", error)
                                 }
                             }
+                            completed.await(10, TimeUnit.SECONDS)
                             hardwareBitmap.recycle()
                         } finally {
                             buffer.close()
@@ -136,10 +168,26 @@ internal class MaxBlackContentDetector(
                     Log.w(TAG, "Android 10 screencap returned an unreadable image")
                     return@Thread
                 }
-                handler.post {
-                    try { windowRects.forEach { windowRect -> analyzeBitmap(bitmap, windowRect, expectedPackage, windowRect) } }
-                    finally { bitmap.recycle(); endScreenshot(screenshotRequestId) }
+                val completed = CountDownLatch(windowRects.size)
+                windowRects.forEach { windowRect ->
+                    try {
+                        windowAnalysisExecutor.execute {
+                            try {
+                                analyzeBitmap(bitmap, windowRect, expectedPackage, windowRect)
+                            } catch (error: Throwable) {
+                                Log.w(TAG, "MAX window analysis failed window=$windowRect", error)
+                            } finally {
+                                completed.countDown()
+                            }
+                        }
+                    } catch (error: Throwable) {
+                        completed.countDown()
+                        Log.w(TAG, "MAX window analysis could not be queued window=$windowRect", error)
+                    }
                 }
+                completed.await(10, TimeUnit.SECONDS)
+                bitmap.recycle()
+                endScreenshot(screenshotRequestId)
                 transferred = true
             } catch (error: Throwable) {
                 Log.w(TAG, "Android 10 Shizuku screenshot failed", error)
@@ -171,21 +219,43 @@ internal class MaxBlackContentDetector(
         val ratio = blackPixels.toFloat() / total
         Log.d(TAG, "SCREENSHOT_OK source=black-content-android10 bitmap=${bitmap.width}x${bitmap.height} window=$bounds sampled=${columns}x${rows} blackRatio=${String.format(Locale.US, "%.3f", ratio)}")
         val now = SystemClock.elapsedRealtime()
-        val state = windowStates.getOrPut(stateRect.flattenToString()) { WindowState() }
-        if (ratio >= BLACK_RATIO_THRESHOLD) {
-            if (state.blackSince == 0L) state.blackSince = now
-            val duration = now - state.blackSince
-            if (!state.reported && duration >= CONFIRMATION_MS) {
-                state.reported = true
-                service.getSharedPreferences(AdAutoCloser.PREFS, 0).edit().putBoolean(KEY_DETECTED, windowStates.values.any { it.reported }).putFloat(KEY_RATIO, ratio).putLong(KEY_DETECTED_AT, now).apply()
-                Log.w(TAG, "BLACK_MAX_CONTENT package=$expectedPackage ratio=${String.format(Locale.US, "%.3f", ratio)} durationMs=$duration window=$bounds")
-                onBlackContent(expectedPackage, Rect(stateRect))
-            } else if (!state.reported) Log.d(TAG, "BLACK_MAX_CANDIDATE ratio=$ratio durationMs=$duration/$CONFIRMATION_MS window=$stateRect")
-        } else {
-            if (state.blackSince != 0L || state.reported) Log.i(TAG, "BLACK_MAX_CLEARED ratio=$ratio window=$stateRect")
-            state.blackSince = 0L
-            state.reported = false
-            service.getSharedPreferences(AdAutoCloser.PREFS, 0).edit().putBoolean(KEY_DETECTED, windowStates.values.any { it.reported }).putFloat(KEY_RATIO, ratio).apply()
+        val stateKey = stateRect.flattenToString()
+        val state = windowStates.computeIfAbsent(stateKey) { WindowState() }
+        var reportBlackContent = false
+        var cleared = false
+        var detected = false
+        synchronized(state) {
+            if (ratio >= BLACK_RATIO_THRESHOLD) {
+                if (state.blackSince == 0L) state.blackSince = now
+                val duration = now - state.blackSince
+                if (!state.reported && duration >= CONFIRMATION_MS) {
+                    state.reported = true
+                    reportBlackContent = true
+                } else if (!state.reported) {
+                    Log.d(TAG, "BLACK_MAX_CANDIDATE ratio=$ratio durationMs=$duration/$CONFIRMATION_MS window=$stateRect")
+                }
+                detected = state.reported
+            } else {
+                cleared = state.blackSince != 0L || state.reported
+                state.blackSince = 0L
+                state.reported = false
+            }
+        }
+
+        if (reportBlackContent) {
+            service.getSharedPreferences(AdAutoCloser.PREFS, 0).edit()
+                .putBoolean(KEY_DETECTED, true)
+                .putFloat(KEY_RATIO, ratio)
+                .putLong(KEY_DETECTED_AT, now)
+                .apply()
+            Log.w(TAG, "BLACK_MAX_CONTENT package=$expectedPackage ratio=${String.format(Locale.US, "%.3f", ratio)} durationMs=${now - state.blackSince} window=$bounds")
+            onBlackContent(expectedPackage, Rect(stateRect))
+        } else if (cleared) {
+            Log.i(TAG, "BLACK_MAX_CLEARED ratio=$ratio window=$stateRect")
+            service.getSharedPreferences(AdAutoCloser.PREFS, 0).edit()
+                .putBoolean(KEY_DETECTED, windowStates.values.any { windowState -> synchronized(windowState) { windowState.reported } })
+                .putFloat(KEY_RATIO, ratio)
+                .apply()
         }
     }
 
@@ -195,8 +265,9 @@ internal class MaxBlackContentDetector(
 
     private fun resetWindow(rect: Rect, reason: String) {
         windowStates.remove(rect.flattenToString()) ?: return
+        val anyReported = windowStates.values.any { state -> synchronized(state) { state.reported } }
         service.getSharedPreferences(AdAutoCloser.PREFS, 0).edit()
-            .putBoolean(KEY_DETECTED, windowStates.values.any { it.reported })
+            .putBoolean(KEY_DETECTED, anyReported)
             .apply()
         Log.d(TAG, "MAX black-content window reset: reason=$reason window=$rect")
     }
