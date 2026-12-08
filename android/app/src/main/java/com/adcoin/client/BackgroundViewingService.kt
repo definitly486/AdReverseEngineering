@@ -216,12 +216,13 @@ class BackgroundViewingService : Service() {
                             if (!hiddenVideoViews.containsKey(view)) {
                                 hiddenVideoViews[view] = view.visibility to view.alpha
                             }
-                            // Hide only the renderer, never the MAX Activity,
-                            // sibling controls, or Android's Freeform caption.
-                            view.visibility = View.INVISIBLE
+                            // Keep the SurfaceView/TextureView VISIBLE so Android does
+                            // not destroy or recreate its rendering surface. Setting only
+                            // alpha hides its pixels while preserving the player surface
+                            // lifecycle and the MAX Activity/Freeform controls.
                             view.alpha = 0f
                             found++
-                            Log.i(TAG, "MAX_VIDEO_SURFACE_HIDDEN class=${view.javaClass.name} id=${view.id} size=${view.width}x${view.height}")
+                            Log.i(TAG, "MAX_VIDEO_SURFACE_MASKED class=${view.javaClass.name} id=${view.id} size=${view.width}x${view.height}")
                         }
                         if (view is ViewGroup) {
                             for (index in 0 until view.childCount) visit(view.getChildAt(index))
