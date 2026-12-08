@@ -520,7 +520,7 @@ class AdCloseAccessibilityService : AccessibilityService() {
             val exitCode = process.waitFor()
             if (exitCode != 0) return@runCatching emptyList()
             val blocks = Regex("(?=\\s*\\*?\\s*(?:Task|TaskRecord)\\{)").split(output)
-            blocks.mapNotNull { block ->
+            val discoveredTasks = blocks.mapNotNull { block ->
                 if (!block.contains(expectedPackage) || !block.contains("visible=true") || !Regex("AppLovinFullscreen(Activity|ImmersiveActivity)").containsMatchIn(block)) return@mapNotNull null
                 val taskId = Regex("#(\\d+)").find(block)?.groupValues?.get(1)?.toIntOrNull() ?: return@mapNotNull null
                 val userId = Regex("\\bU=(\\d+)").find(block)?.groupValues?.get(1)?.toIntOrNull() ?: return@mapNotNull null
@@ -538,6 +538,30 @@ class AdCloseAccessibilityService : AccessibilityService() {
                     MaxTaskWindow(taskId, userId, bounds, expectedPackage)
                 }
             }.distinctBy { it.taskId }
+
+            // AccessibilityService.windows is scoped to the Android user that
+            // owns this service instance. Never ask one profile's service to
+            // resolve another profile's task: that profile has its own enabled
+            // AdCloseAccessibilityService instance and its own scan pipeline.
+            // This prevents a permanently unmapped foreign task from delaying
+            // or suppressing scans for the local profile.
+            val serviceUserId = android.os.Process.myUid() / 100000
+            val localTasks = discoveredTasks.filter { it.userId == serviceUserId }
+            val foreignTasks = discoveredTasks.filter { it.userId != serviceUserId }
+            Log.i(
+                TAG,
+                "MAX_TASK_WINDOWS_PROFILE_SCOPE serviceUserId=$serviceUserId " +
+                    "discovered=${discoveredTasks.size} local=${localTasks.size} " +
+                    "foreignIgnored=${foreignTasks.size}"
+            )
+            if (foreignTasks.isNotEmpty()) {
+                Log.d(
+                    TAG,
+                    "MAX_TASK_WINDOWS_FOREIGN_PROFILE_OWNED_BY_OTHER_SERVICE " +
+                        foreignTasks.joinToString { "taskId=${it.taskId}/user=${it.userId}/bounds=${it.bounds}" }
+                )
+            }
+            localTasks
         }.onFailure { Log.w(TAG, "MAX_TASK_WINDOWS_QUERY_FAILED package=$expectedPackage", it) }.getOrDefault(emptyList())
     }
 
@@ -570,7 +594,20 @@ class AdCloseAccessibilityService : AccessibilityService() {
     }
     override fun onServiceConnected() {
         super.onServiceConnected()
-        Log.i(TAG, "accessibility service connected userId=${(android.os.Process.myUid() / 100000)} uid=${android.os.Process.myUid()}")
+        val serviceUserId = android.os.Process.myUid() / 100000
+        val activeStates = ProfileAdWatchState.activeStates(this)
+        Log.i(
+            TAG,
+            "ACCESSIBILITY_PROFILE_INSTANCE_CONNECTED serviceUserId=$serviceUserId " +
+                "uid=${android.os.Process.myUid()} activeProfiles=${activeStates.joinToString { it.userId.toString() }}"
+        )
+        // A profile service may bind after its ad is already on screen. Start
+        // its own watchdog immediately instead of waiting for another window
+        // event that might not arrive.
+        if (activeStates.isNotEmpty()) {
+            observedAdPackage = activeStates.firstNotNullOfOrNull { it.adPackage }
+            startBlackWatchdog()
+        }
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
