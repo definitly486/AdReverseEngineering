@@ -154,7 +154,14 @@ class AdCloseAccessibilityService : AccessibilityService() {
                 // task query made the two lists describe different moments; during
                 // window transitions this intermittently left one profile unmapped.
                 Thread({
-                    val tasks = queryVisibleMaxTaskWindows(expectedPackage)
+                    val discoveredTasks = queryVisibleMaxTaskWindows(expectedPackage)
+                    // When both profile ads are visible, keep them in a stable
+                    // vertical stack instead of allowing Android to overlap them.
+                    val tasks = if (arrangeMaxFreeformTasks(discoveredTasks)) {
+                        queryVisibleMaxTaskWindows(expectedPackage)
+                    } else {
+                        discoveredTasks
+                    }
                     visibleMaxTaskWindows = tasks
                     mainHandler.post {
                         if (!blackWatchdogScheduled || !ProfileAdWatchState.isActive(this@AdCloseAccessibilityService)) {
@@ -539,6 +546,59 @@ class AdCloseAccessibilityService : AccessibilityService() {
                 }
             }.distinctBy { it.taskId }
         }.onFailure { Log.w(TAG, "MAX_TASK_WINDOWS_QUERY_FAILED package=$expectedPackage", it) }.getOrDefault(emptyList())
+    }
+
+    /**
+     * Arrange exactly two visible MAX freeform tasks as a centered vertical
+     * stack. Keep the existing size/position untouched when only one ad is
+     * visible, and never resize a task that was not identified as MAX.
+     */
+    private fun arrangeMaxFreeformTasks(tasks: List<MaxTaskWindow>): Boolean {
+        if (tasks.size != 2 || !Shizuku.pingBinder() ||
+            Shizuku.checkSelfPermission() != PackageManager.PERMISSION_GRANTED
+        ) return false
+
+        val displayWidth = resources.displayMetrics.widthPixels
+        val displayHeight = resources.displayMetrics.heightPixels
+        if (displayWidth <= 0 || displayHeight <= 0) return false
+
+        val windowWidth = (displayWidth * 0.50f).toInt().coerceAtLeast(1)
+        val windowHeight = (displayHeight * 0.34f).toInt().coerceAtLeast(1)
+        val gap = (displayHeight * 0.025f).toInt()
+        val left = (displayWidth - windowWidth) / 2
+        val totalHeight = windowHeight * 2 + gap
+        val firstTop = ((displayHeight - totalHeight) / 2).coerceAtLeast(0)
+
+        // Stable ordering: primary profile first, then the secondary profile.
+        val ordered = tasks.sortedWith(compareBy<MaxTaskWindow> { it.userId }.thenBy { it.taskId })
+        var changed = false
+        ordered.forEachIndexed { index, task ->
+            val top = firstTop + index * (windowHeight + gap)
+            val target = Rect(left, top, left + windowWidth, top + windowHeight)
+            val delta = maxOf(
+                kotlin.math.abs(task.bounds.left - target.left),
+                kotlin.math.abs(task.bounds.top - target.top),
+                kotlin.math.abs(task.bounds.right - target.right),
+                kotlin.math.abs(task.bounds.bottom - target.bottom)
+            )
+            if (delta <= 24) return@forEachIndexed
+
+            val command = "am task resize ${task.taskId} ${target.left} ${target.top} ${target.right} ${target.bottom}"
+            runCatching {
+                val process = Shizuku.newProcess(arrayOf("sh", "-c", command), null, null)
+                val output = process.inputStream.bufferedReader().use { it.readText() }.trim()
+                val exitCode = process.waitFor()
+                Log.i(
+                    TAG,
+                    "MAX_TASK_ARRANGE_EXIT=$exitCode taskId=${task.taskId} userId=${task.userId} " +
+                        "from=${task.bounds} to=$target output=$output"
+                )
+                if (exitCode == 0) changed = true
+            }.onFailure {
+                Log.e(TAG, "MAX_TASK_ARRANGE_FAILED taskId=${task.taskId} userId=${task.userId} target=$target", it)
+            }
+        }
+        return changed
     }
 
     private fun closeMaxFreeformTask(
