@@ -22,6 +22,7 @@ internal object ProfileAdWatchState {
     private const val GLOBAL_ACTIVE = "adreverse_accessibility_watch_active"
     private const val GLOBAL_ARMED_AT = "adreverse_accessibility_watch_armed_at"
     private const val GLOBAL_AD_PACKAGE = "adreverse_accessibility_watch_package"
+    private const val GLOBAL_HEARTBEAT = "adreverse_accessibility_watch_heartbeat"
     private const val MAX_WATCH_AGE_MS = 180_000L
 
     data class WatchState(
@@ -69,8 +70,12 @@ internal object ProfileAdWatchState {
             val startedAt = Settings.Global.getLong(
                 context.contentResolver, key(GLOBAL_ARMED_AT, userId), 0L
             )
-            if (startedAt != 0L && now - startedAt >= MAX_WATCH_AGE_MS) {
-                Log.w(TAG, "watch slot expired userId=$userId armedAt=$startedAt")
+            val heartbeatAt = Settings.Global.getLong(
+                context.contentResolver, key(GLOBAL_HEARTBEAT, userId), startedAt
+            )
+            val lastSeenAt = heartbeatAt.takeIf { it > 0L } ?: startedAt
+            if (lastSeenAt != 0L && now - lastSeenAt >= MAX_WATCH_AGE_MS) {
+                Log.w(TAG, "watch slot expired userId=$userId armedAt=$startedAt heartbeatAt=$lastSeenAt")
                 return@mapNotNull null
             }
 
@@ -108,10 +113,13 @@ internal object ProfileAdWatchState {
                 val activeKey = key(GLOBAL_ACTIVE, userId)
                 val armedKey = key(GLOBAL_ARMED_AT, userId)
                 val packageKey = key(GLOBAL_AD_PACKAGE, userId)
+                val heartbeatKey = key(GLOBAL_HEARTBEAT, userId)
+                val heartbeatValue = if (active) SystemClock.elapsedRealtime().toString() else "0"
                 val command = """
                     settings put global $activeKey '$activeValue' || exit 10
                     settings put global $armedKey '$armedValue' || exit 11
                     settings put global $packageKey '$safePackage' || exit 12
+                    settings put global $heartbeatKey '$heartbeatValue' || exit 13
                     echo PROFILE_AD_WATCH_STATE_UPDATED userId=$userId
                 """.trimIndent()
 
