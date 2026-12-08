@@ -4,6 +4,7 @@ package com.adcoin.client
 import android.accessibilityservice.AccessibilityServiceInfo
 import android.content.ComponentName
 import android.content.Intent
+import android.net.Uri
 import android.provider.Settings
 import android.os.Bundle
 import android.content.pm.PackageManager
@@ -347,8 +348,22 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun requestBackgroundAd() {
-        // Video hiding is performed inside MAX's Activity; no application
-        // overlay permission is required.
+        if (!Settings.canDrawOverlays(this)) {
+            pendingBackgroundAdLaunch = true
+            showToast("Для скрытия видеослоя разрешите AdReverse отображение поверх других приложений")
+            runCatching {
+                startActivity(
+                    Intent(
+                        Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                        Uri.parse("package:$packageName")
+                    )
+                )
+            }.onFailure {
+                pendingBackgroundAdLaunch = false
+                Log.e(TAG, "Не удалось открыть настройки наложения окон", it)
+            }
+            return
+        }
         pendingBackgroundAdLaunch = false
         showBackgroundAd()
     }
@@ -362,6 +377,11 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun showBackgroundAd() {
+        if (!Settings.canDrawOverlays(this)) {
+            pendingBackgroundAdLaunch = true
+            showToast("Сначала разрешите отображение AdReverse поверх других приложений")
+            return
+        }
         if (!Shizuku.pingBinder()) {
             showToast("Для фонового просмотра нужен запущенный Shizuku")
             return
