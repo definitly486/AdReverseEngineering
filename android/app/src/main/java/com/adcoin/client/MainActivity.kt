@@ -410,7 +410,7 @@ class MainActivity : ComponentActivity() {
                                 recordUser = ""
                                 if (match(${'$'}0, /u[0-9]+/)) recordUser = substr(${'$'}0, RSTART + 1, RLENGTH - 1)
                             }
-                            /AppLovinFullscreenActivity/ && taskId != "" {
+                            /AppLovinFullscreen(Activity|ImmersiveActivity)/ && taskId != "" {
                                 owner = taskUser
                                 if (owner == "") owner = recordUser
                                 if (owner == wantedUser) { print taskId; exit }
