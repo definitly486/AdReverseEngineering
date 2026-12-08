@@ -17,6 +17,10 @@ import android.os.IBinder
 import android.os.PowerManager
 import android.view.View
 import android.view.ViewGroup
+import android.view.Gravity
+import android.view.WindowManager
+import android.graphics.Color
+import android.graphics.PixelFormat
 import android.view.SurfaceView
 import android.view.TextureView
 import android.util.Log
@@ -31,7 +35,7 @@ class BackgroundViewingService : Service() {
     private var modeWakeLock: PowerManager.WakeLock? = null
     private val watchdogHandler = Handler(Looper.getMainLooper())
     @Volatile private var maxAdActivity: Activity? = null
-    private val hiddenVideoViews = java.util.IdentityHashMap<View, Pair<Int, Float>>()
+    private val videoMaskWindows = java.util.IdentityHashMap<View, View>()
 
     private val activityLifecycle = object : Application.ActivityLifecycleCallbacks {
         override fun onActivityResumed(activity: Activity) {
@@ -192,16 +196,18 @@ class BackgroundViewingService : Service() {
     }
 
     /**
-     * Hides only the video rendering surfaces inside MAX's Activity.
-     * The Activity remains a normal Android Freeform window, so its system
-     * caption bar and controls are untouched. No application overlay is used.
+     * Covers each MAX video renderer with a small, non-touchable system overlay.
+     * This works even when SurfaceView is composed in a separate SurfaceFlinger
+     * layer and ignores View.alpha. The underlying player is never paused,
+     * detached, hidden, or resized; MAX controls and the Freeform caption stay
+     * outside the mask.
      */
     private fun hideAdVideoSurfaces(activity: Activity) {
+        if (!android.provider.Settings.canDrawOverlays(this)) {
+            Log.e(TAG, "VIDEO_MASK_UNAVAILABLE: draw-over-other-apps permission is missing")
+            return
+        }
         val content = activity.findViewById<ViewGroup>(android.R.id.content) ?: return
-
-        // MAX/mediation adapters may attach the actual video surface after
-        // Activity.onResume. Keep rescanning the view tree while it is being
-        // constructed; a one-shot scan can otherwise run before the player exists.
         content.post {
             var attempt = 0
             val scan = object : Runnable {
@@ -210,49 +216,99 @@ class BackgroundViewingService : Service() {
                         !sessionPrefs().getBoolean(KEY_HIDE_AD_VIDEO, false)
                     ) return
 
+                    val windowManager = getSystemService(WindowManager::class.java)
+                    val seen = java.util.Collections.newSetFromMap(
+                        java.util.IdentityHashMap<View, Boolean>()
+                    )
                     var found = 0
+
                     fun visit(view: View) {
-                        if (view is SurfaceView || view is TextureView) {
-                            if (!hiddenVideoViews.containsKey(view)) {
-                                hiddenVideoViews[view] = view.visibility to view.alpha
+                        if ((view is SurfaceView || view is TextureView) &&
+                            view.isAttachedToWindow && view.width > 0 && view.height > 0
+                        ) {
+                            seen.add(view)
+                            val position = IntArray(2)
+                            view.getLocationOnScreen(position)
+                            val mask = videoMaskWindows[view] ?: View(this@BackgroundViewingService).apply {
+                                setBackgroundColor(Color.BLACK)
+                                importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+                                isFocusable = false
+                                isClickable = false
+                            }.also { videoMaskWindows[view] = it }
+
+                            val type = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                                WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
+                            } else {
+                                @Suppress("DEPRECATION")
+                                WindowManager.LayoutParams.TYPE_PHONE
                             }
-                            // Keep the SurfaceView/TextureView VISIBLE so Android does
-                            // not destroy or recreate its rendering surface. Setting only
-                            // alpha hides its pixels while preserving the player surface
-                            // lifecycle and the MAX Activity/Freeform controls.
-                            view.alpha = 0f
-                            found++
-                            Log.i(TAG, "MAX_VIDEO_SURFACE_MASKED class=${view.javaClass.name} id=${view.id} size=${view.width}x${view.height}")
+                            val params = WindowManager.LayoutParams(
+                                view.width,
+                                view.height,
+                                type,
+                                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                                    WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
+                                    WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
+                                    WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+                                PixelFormat.OPAQUE
+                            ).apply {
+                                gravity = Gravity.TOP or Gravity.LEFT
+                                x = position[0]
+                                y = position[1]
+                                alpha = 1f
+                                title = "AdReverse MAX video mask"
+                            }
+
+                            runCatching {
+                                if (mask.parent == null) {
+                                    windowManager.addView(mask, params)
+                                } else {
+                                    windowManager.updateViewLayout(mask, params)
+                                }
+                                found++
+                                Log.i(
+                                    TAG,
+                                    "MAX_VIDEO_MASK_WINDOW class=\${view.javaClass.name} " +
+                                        "bounds=\${position[0]},\${position[1]} \${view.width}x\${view.height}"
+                                )
+                            }.onFailure {
+                                Log.e(TAG, "Unable to place MAX video mask", it)
+                            }
                         }
                         if (view is ViewGroup) {
                             for (index in 0 until view.childCount) visit(view.getChildAt(index))
                         }
                     }
-                    visit(content)
-                    Log.i(TAG, "MAX_VIDEO_SURFACES_SCAN attempt=$attempt found=$found tracked=${hiddenVideoViews.size}")
 
-                    // Scan frequently during player creation, then let the
-                    // regular watchdog keep newly attached surfaces hidden.
+                    visit(content)
+
+                    // Remove masks whose renderer was detached/replaced by MAX.
+                    val stale = videoMaskWindows.keys.filter { it !in seen }
+                    stale.forEach { renderer ->
+                        videoMaskWindows.remove(renderer)?.let { mask ->
+                            runCatching { windowManager.removeViewImmediate(mask) }
+                        }
+                    }
+
+                    Log.i(TAG, "MAX_VIDEO_MASK_SCAN attempt=$attempt found=$found activeMasks=\${videoMaskWindows.size}")
                     attempt++
                     if (attempt < 32) content.postDelayed(this, 250L)
                 }
             }
-            content.removeCallbacks(scan)
             content.post(scan)
         }
     }
 
     private fun restoreAdVideoSurfaces() {
-        if (hiddenVideoViews.isEmpty()) return
-        hiddenVideoViews.forEach { (view, original) ->
-            runCatching {
-                view.visibility = original.first
-                view.alpha = original.second
-            }
+        if (videoMaskWindows.isEmpty()) return
+        val windowManager = getSystemService(WindowManager::class.java)
+        val count = videoMaskWindows.size
+        videoMaskWindows.values.forEach { mask ->
+            runCatching { windowManager.removeViewImmediate(mask) }
+                .onFailure { Log.w(TAG, "Could not remove MAX video mask", it) }
         }
-        val count = hiddenVideoViews.size
-        hiddenVideoViews.clear()
-        Log.i(TAG, "MAX_VIDEO_SURFACES_RESTORED count=$count")
+        videoMaskWindows.clear()
+        Log.i(TAG, "MAX_VIDEO_MASK_WINDOWS_REMOVED count=$count")
     }
 
     /**
