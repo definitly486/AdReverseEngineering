@@ -27,7 +27,7 @@ internal class MaxBlackContentDetector(
     private val endScreenshot: (Long) -> Unit,
     private val onBlackContent: (String, Rect) -> Unit
 ) {
-    private data class WindowState(var blackSince: Long = 0L, var reported: Boolean = false)
+    private data class WindowState(var blackSince: Long = 0L, var reported: Boolean = false, var reportedAt: Long = 0L)
     private val windowStates = LinkedHashMap<String, WindowState>()
 
     fun scan(roots: List<AccessibilityNodeInfo>, expectedPackage: String) {
@@ -149,6 +149,7 @@ internal class MaxBlackContentDetector(
         }, "max-black-screenshot").start()
     }
 
+    @Synchronized
     private fun analyzeBitmap(bitmap: Bitmap, windowRect: Rect, expectedPackage: String, stateRect: Rect) {
         val bounds = Rect(windowRect.left.coerceAtLeast(0), windowRect.top.coerceAtLeast(0),
             windowRect.right.coerceAtMost(bitmap.width), windowRect.bottom.coerceAtMost(bitmap.height))
@@ -177,18 +178,27 @@ internal class MaxBlackContentDetector(
             val duration = now - state.blackSince
             if (!state.reported && duration >= CONFIRMATION_MS) {
                 state.reported = true
+                state.reportedAt = now
                 service.getSharedPreferences(AdAutoCloser.PREFS, 0).edit().putBoolean(KEY_DETECTED, windowStates.values.any { it.reported }).putFloat(KEY_RATIO, ratio).putLong(KEY_DETECTED_AT, now).apply()
                 Log.w(TAG, "BLACK_MAX_CONTENT package=$expectedPackage ratio=${String.format(Locale.US, "%.3f", ratio)} durationMs=$duration window=$bounds")
-                onBlackContent(expectedPackage, Rect(stateRect))
+                onBlackContent(expectedPackage, Rect(stateRect), now)
             } else if (!state.reported) Log.d(TAG, "BLACK_MAX_CANDIDATE ratio=$ratio durationMs=$duration/$CONFIRMATION_MS window=$stateRect")
         } else {
             if (state.blackSince != 0L || state.reported) Log.i(TAG, "BLACK_MAX_CLEARED ratio=$ratio window=$stateRect")
             state.blackSince = 0L
             state.reported = false
+            state.reportedAt = 0L
             service.getSharedPreferences(AdAutoCloser.PREFS, 0).edit().putBoolean(KEY_DETECTED, windowStates.values.any { it.reported }).putFloat(KEY_RATIO, ratio).apply()
         }
     }
 
+    @Synchronized
+    fun isWindowStillReported(rect: Rect, detectionTimestamp: Long): Boolean {
+        val state = windowStates[rect.flattenToString()]
+        return state?.reported == true && state.reportedAt == detectionTimestamp
+    }
+
+    @Synchronized
     private fun resetWindow(rect: Rect, reason: String) {
         windowStates.remove(rect.flattenToString()) ?: return
         service.getSharedPreferences(AdAutoCloser.PREFS, 0).edit()
@@ -197,6 +207,7 @@ internal class MaxBlackContentDetector(
         Log.d(TAG, "MAX black-content window reset: reason=$reason window=$rect")
     }
 
+    @Synchronized
     fun reset(reason: String) {
         if (windowStates.isEmpty()) return
         windowStates.clear()
