@@ -177,7 +177,10 @@ class MainActivity : ComponentActivity() {
                 },
 
                 onAdLoaded = {
-                    runOnUiThread { adCoinViewModel?.onMaxAdLoaded() }
+                    runOnUiThread {
+                        adCoinViewModel?.onMaxAdLoaded()
+                        tryLaunchPendingBackgroundAd()
+                    }
                 },
 
                 onAdHidden = {
@@ -356,11 +359,14 @@ class MainActivity : ComponentActivity() {
             }
             return
         }
+        pendingBackgroundAdLaunch = false
         showBackgroundAd()
     }
 
     private fun tryLaunchPendingBackgroundAd() {
         if (!pendingBackgroundAdLaunch || !Settings.canDrawOverlays(this)) return
+        val activeController = controllerState.value ?: return
+        if (!activeController.isReady()) return
         pendingBackgroundAdLaunch = false
         window.decorView.post { showBackgroundAd() }
     }
