@@ -93,6 +93,8 @@
         <!-- MAX activities share the host task so they inherit its Freeform window bounds. -->
         <activity
             android:name="com.applovin.adview.AppLovinFullscreenActivity"
+            tools:replace="android:launchMode"
+            android:launchMode="standard"
             android:resizeableActivity="true">
             <layout
                 android:defaultWidth="280dp"
@@ -102,6 +104,8 @@
         </activity>
         <activity
             android:name="com.applovin.adview.AppLovinFullscreenImmersiveActivity"
+            tools:replace="android:launchMode"
+            android:launchMode="standard"
             android:resizeableActivity="true">
             <layout
                 android:defaultWidth="280dp"
