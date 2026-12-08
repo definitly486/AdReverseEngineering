@@ -48,7 +48,10 @@ class BackgroundViewingService : Service() {
         }
 
         override fun onActivityDestroyed(activity: Activity) {
-            if (activity === maxAdActivity) maxAdActivity = null
+            if (activity === maxAdActivity) {
+                maxAdActivity = null
+                removeAdContentCover()
+            }
         }
 
         override fun onActivityCreated(activity: Activity, state: Bundle?) {}
@@ -63,6 +66,11 @@ class BackgroundViewingService : Service() {
             val prefs = sessionPrefs()
             val adActive = prefs.getBoolean(KEY_AD_ACTIVE, false)
             val adPending = prefs.getBoolean(KEY_AD_PENDING, false)
+            if (adActive && prefs.getBoolean(KEY_HIDE_AD_VIDEO, false)) {
+                maxAdActivity?.let(::attachAdContentCover)
+            } else if (!prefs.getBoolean(KEY_HIDE_AD_VIDEO, false)) {
+                removeAdContentCover()
+            }
             if (!prefs.getBoolean(KEY_INFINITE_MODE, false) && !adActive && !adPending) {
                 removeAdContentCover()
                 Log.i(TAG, "Watchdog idle: no active ad and infinite mode is disabled")
