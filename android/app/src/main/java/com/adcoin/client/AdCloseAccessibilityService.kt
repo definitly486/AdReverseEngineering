@@ -1150,14 +1150,12 @@ class AdCloseAccessibilityService : AccessibilityService() {
      * Pair(node, isGooglePlay)
      */
     /**
-     * Select targets in priority order, not traversal order:
-     * 1) explicit Google Play CTA;
-     * 2) a standalone Install CTA (some creatives expose only "Установить");
-     * 3) an explicit close label/glyph;
-     * 4) a structurally plausible graphic close control.
+     * Search the entire tree for a close control independently from install
+     * CTA detection. A visible X must not be skipped just because an Install
+     * button appears earlier in the accessibility traversal.
      *
-     * This prevents an early top-right mute button from hiding a CTA that
-     * appears later in the Accessibility tree.
+     * Close controls are evaluated first; Google Play / Install is only a
+     * fallback when no close control is found.
      */
     private fun findFirstTarget(root: AccessibilityNodeInfo): Pair<AccessibilityNodeInfo, Boolean>? {
         val queue = ArrayDeque<AccessibilityNodeInfo>()
@@ -1172,66 +1170,62 @@ class AdCloseAccessibilityService : AccessibilityService() {
             }
         }
 
-        var installCandidate: AccessibilityNodeInfo? = null
-        var fallbackTopRight: AccessibilityNodeInfo? = null
         val now = SystemClock.elapsedRealtime()
         val aggressive = (now - armedAt) > AGGRESSIVE_AFTER_MS
+        var fallbackTopRight: AccessibilityNodeInfo? = null
 
-        // Pass 1: look through the entire tree for an explicit Google Play CTA.
-        for (node in nodes) {
-            if (!node.isVisibleToUser || !node.isEnabled) continue
-            val label = describe(node)
-            if (!(node.isClickable || hasClickableParent(node))) continue
-            if (GOOGLE_PLAY_WORDS.any { label.contains(it) }) {
-                Log.i(TAG, "TARGET_SELECTED kind=GOOGLE_PLAY label=$label")
-                return node to true
-            }
-            if (installCandidate == null && isInstallLabel(label) &&
-                !isAudioOrPlaybackControl(node)
-            ) {
-                installCandidate = node
-            }
-        }
-
-        // Some ad providers expose only the localized Install button, without
-        // mentioning Google Play in text, description, or resource ID.
-        if (installCandidate != null) {
-            Log.i(TAG, "TARGET_SELECTED kind=INSTALL_CTA label=${describe(installCandidate)}")
-            return installCandidate to true
-        }
-
-        // Pass 2: search for genuine close controls. Audio/video controls are
-        // excluded before any geometric heuristic is allowed to classify them.
+        // Pass 1: scan every node for an explicit or graphic X. Do not return
+        // early on an Install / Google Play label found elsewhere in the tree.
         for (node in nodes) {
             if (!node.isVisibleToUser || !node.isEnabled) continue
             val label = describe(node)
             val clickable = node.isClickable || hasClickableParent(node)
             if (!clickable || isInstallLabel(label) || isAudioOrPlaybackControl(node)) continue
 
-            val isClose = CLOSE_WORDS.any { label.contains(it) } || hasXGlyph(node)
-            if (isClose) {
+            if (CLOSE_WORDS.any { label.contains(it) } || hasXGlyph(node)) {
                 Log.i(TAG, "TARGET_SELECTED kind=EXPLICIT_CLOSE label=$label")
                 return node to false
             }
 
             if (node.isClickable &&
                 matchesTopRightCloseShape(node, root) &&
-                (hasCloseImageChild(node, root) || looksLikeCloseControl(node, root))
+                hasCloseImageChild(node, root)
             ) {
                 Log.i(TAG, "TARGET_SELECTED kind=GRAPHIC_CLOSE label=$label")
                 return node to false
             }
 
+            // Keep the delayed heuristic as a last resort only. It is not
+            // allowed to classify known audio controls as the close button.
             if (aggressive && node.isClickable && isSmallTopRight(node, root) &&
-                !isAudioOrPlaybackControl(node) && fallbackTopRight == null
+                fallbackTopRight == null
             ) {
                 fallbackTopRight = node
             }
         }
 
         if (aggressive && fallbackTopRight != null) {
-            Log.w(TAG, "aggressive mode: clicking small top-right control label=${describe(fallbackTopRight)}")
+            Log.w(TAG, "TARGET_SELECTED kind=AGGRESSIVE_TOP_RIGHT label=${describe(fallbackTopRight)}")
             return fallbackTopRight to false
+        }
+
+        // Pass 2: only after the independent close scan has completed do we
+        // look for Google Play / Install. This prevents CTA traversal order
+        // from hiding an X later in the tree.
+        for (node in nodes) {
+            if (!node.isVisibleToUser || !node.isEnabled) continue
+            val label = describe(node)
+            if (!(node.isClickable || hasClickableParent(node))) continue
+            if (isAudioOrPlaybackControl(node)) continue
+
+            if (GOOGLE_PLAY_WORDS.any { label.contains(it) }) {
+                Log.i(TAG, "TARGET_SELECTED kind=GOOGLE_PLAY label=$label")
+                return node to true
+            }
+            if (isInstallLabel(label)) {
+                Log.i(TAG, "TARGET_SELECTED kind=INSTALL_CTA label=$label")
+                return node to true
+            }
         }
 
         return null
@@ -1281,14 +1275,16 @@ class AdCloseAccessibilityService : AccessibilityService() {
         while (queue.isNotEmpty()) {
             val (child, depth) = queue.removeFirst()
             val className = child.className?.toString().orEmpty()
-            if (child.isVisibleToUser && className.contains("Image", ignoreCase = true)) {
+            if (child.isVisibleToUser) {
                 val imageRect = Rect().also(child::getBoundsInScreen)
-                if (imageRect.width() in 5..parentRect.width() &&
+                val smallCenteredGlyph =
+                    imageRect.width() in 5..parentRect.width() &&
                     imageRect.height() in 5..parentRect.height() &&
-                    imageRect.width() <= rootRect.width() * 0.30f &&
-                    imageRect.height() <= rootRect.height() * 0.30f &&
+                    imageRect.width() <= parentRect.width() * 0.55f &&
+                    imageRect.height() <= parentRect.height() * 0.55f &&
                     parentRect.contains(imageRect.centerX(), imageRect.centerY())
-                ) {
+                val imageNode = className.contains("Image", ignoreCase = true)
+                if (smallCenteredGlyph && (imageNode || className.contains("View", ignoreCase = true))) {
                     return true
                 }
             }
