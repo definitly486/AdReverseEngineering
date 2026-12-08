@@ -50,7 +50,7 @@ class AdCloseAccessibilityService : AccessibilityService() {
     private val screenshotThread = HandlerThread("adcoin-screenshot").apply { start() }
     private val screenshotHandler = Handler(screenshotThread.looper)
     private val blackContentDetector by lazy {
-        MaxBlackContentDetector(this, screenshotHandler, { beginSharedScreenshot("black-content") }, { requestId -> endSharedScreenshot(requestId) }) { expectedPackage, detectedWindow ->
+        MaxBlackContentDetector(this, screenshotHandler, { beginSharedScreenshot("black-content") }, { requestId -> endSharedScreenshot(requestId) }) { expectedPackage, detectedWindow, detectionTimestamp ->
         val prefs = getSharedPreferences(AdAutoCloser.PREFS, MODE_PRIVATE)
         if (!ProfileAdWatchState.isActive(this)) {
             Log.w(TAG, "MAX_CLOSE_ABORT reason=watch_inactive package=$expectedPackage")
@@ -58,30 +58,28 @@ class AdCloseAccessibilityService : AccessibilityService() {
         }
 
         Log.i(TAG, "MAX_CLOSE_DETECTED package=$expectedPackage detectedWindow=$detectedWindow; delaying close by ${BLACK_CONTENT_CLOSE_DELAY_MS}ms")
-        mainHandler.post { scheduleBlackContentClose(expectedPackage, detectedWindow) }
+        mainHandler.post { scheduleBlackContentClose(expectedPackage, detectedWindow, detectionTimestamp) }
     } }
     private val mainHandler = Handler(Looper.getMainLooper())
-    private var pendingBlackClose: Runnable? = null
+    private val pendingBlackCloses = LinkedHashMap<String, Runnable>()
 
     /**
      * Give the black screen 20 seconds to recover before dismissing the MAX window.
      * The detector's timestamp acts as a lease: if the screen clears and is detected
      * again, or the watch is stopped, this pending close must not affect that window.
      */
-    private fun scheduleBlackContentClose(expectedPackage: String, detectedWindow: Rect) {
+    private fun scheduleBlackContentClose(expectedPackage: String, detectedWindow: Rect, detectionTimestamp: Long) {
         val prefs = getSharedPreferences(AdAutoCloser.PREFS, MODE_PRIVATE)
-        val detectionTimestamp = prefs.getLong(MaxBlackContentDetector.KEY_DETECTED_AT, 0L)
-        if (!prefs.getBoolean(MaxBlackContentDetector.KEY_DETECTED, false) || detectionTimestamp == 0L) {
+        val pendingKey = "$expectedPackage:${detectedWindow.flattenToString()}"
+        if (!blackContentDetector.isWindowStillReported(detectedWindow, detectionTimestamp)) {
             Log.i(TAG, "MAX_CLOSE_DELAY_ABORT reason=detection_no_longer_active package=$expectedPackage")
             return
         }
 
-        pendingBlackClose?.let(mainHandler::removeCallbacks)
+        pendingBlackCloses.remove(pendingKey)?.let(mainHandler::removeCallbacks)
         val closeRunnable = Runnable {
-            pendingBlackClose = null
-            val stillSameDetection =
-                prefs.getBoolean(MaxBlackContentDetector.KEY_DETECTED, false) &&
-                prefs.getLong(MaxBlackContentDetector.KEY_DETECTED_AT, 0L) == detectionTimestamp
+            pendingBlackCloses.remove(pendingKey)
+            val stillSameDetection = blackContentDetector.isWindowStillReported(detectedWindow, detectionTimestamp)
             if (!ProfileAdWatchState.isActive(this) || !stillSameDetection) {
                 Log.i(
                     TAG,
@@ -111,8 +109,7 @@ class AdCloseAccessibilityService : AccessibilityService() {
                     }
                     val stillSameDetectionBeforeFallback =
                         ProfileAdWatchState.isActive(this) &&
-                        prefs.getBoolean(MaxBlackContentDetector.KEY_DETECTED, false) &&
-                        prefs.getLong(MaxBlackContentDetector.KEY_DETECTED_AT, 0L) == detectionTimestamp
+                        blackContentDetector.isWindowStillReported(detectedWindow, detectionTimestamp)
                     val closed = if (stillSameDetectionBeforeFallback && targetTask != null) {
                         closeMaxFreeformTask(expectedPackage, targetTask.taskId, targetTask.userId, targetTask.bounds)
                     } else {
@@ -130,7 +127,7 @@ class AdCloseAccessibilityService : AccessibilityService() {
                 }, "max-task-close-fallback").start()
             }
         }
-        pendingBlackClose = closeRunnable
+        pendingBlackCloses[pendingKey] = closeRunnable
         mainHandler.postDelayed(closeRunnable, BLACK_CONTENT_CLOSE_DELAY_MS)
         Log.i(TAG, "MAX_CLOSE_SCHEDULED package=$expectedPackage delayMs=$BLACK_CONTENT_CLOSE_DELAY_MS detectionAt=$detectionTimestamp")
     }
@@ -1174,8 +1171,8 @@ class AdCloseAccessibilityService : AccessibilityService() {
     }
 
     override fun onDestroy() {
-        pendingBlackClose?.let(mainHandler::removeCallbacks)
-        pendingBlackClose = null
+        pendingBlackCloses.values.forEach(mainHandler::removeCallbacks)
+        pendingBlackCloses.clear()
         mainHandler.removeCallbacks(blackWatchdog)
         blackWatchdogScheduled = false
         synchronized(screenshotLock) {
