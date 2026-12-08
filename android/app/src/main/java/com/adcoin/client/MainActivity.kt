@@ -45,6 +45,7 @@ class MainActivity : ComponentActivity() {
 
     private var adCoinViewModel: AdCoinViewModel? = null
     private var autoFreeformLaunchAttempted = false
+    private var freeformRecoveryPending = false
 
     private val currentProfileId: Int
         get() = android.os.Process.myUid() / 100000
@@ -610,6 +611,36 @@ am start --user "${'$'}USER_ID" --windowingMode 5 --activity-reorder-to-front --
 
     private fun showToast(message: String) {
         Toast.makeText(this, message, Toast.LENGTH_LONG).show()
+    }
+
+    override fun onMultiWindowModeChanged(
+        isInMultiWindowMode: Boolean,
+        newConfig: android.content.res.Configuration
+    ) {
+        super.onMultiWindowModeChanged(isInMultiWindowMode, newConfig)
+
+        if (isInMultiWindowMode) {
+            freeformRecoveryPending = false
+            return
+        }
+
+        // Some phone firmware promotes the task to fullscreen after a window
+        // transition. Recover only on an actual multi-window -> fullscreen
+        // transition; do not create a relaunch loop during initial startup.
+        if (!autoFreeformLaunchAttempted || freeformRecoveryPending ||
+            isFinishing || isDestroyed
+        ) return
+
+        freeformRecoveryPending = true
+        window.decorView.postDelayed({
+            freeformRecoveryPending = false
+            if (!isInMultiWindowMode && !isFinishing && !isDestroyed &&
+                !this@MainActivity.isInMultiWindowMode
+            ) {
+                Log.w(TAG, "MainActivity left Freeform; requesting Freeform recovery")
+                requestFreeformLaunch()
+            }
+        }, 500L)
     }
 
     override fun onPause() {
