@@ -719,14 +719,14 @@ class AdCloseAccessibilityService : AccessibilityService() {
         if (width < 80 || height < 80) return null
 
         val minRadius = 7
-        val maxRadius = (minOf(width, height) * 0.12f).toInt().coerceAtMost(34)
+        val maxRadius = (minOf(width, height) * 0.14f).toInt().coerceAtMost(48)
         if (maxRadius < minRadius) return null
 
         // Search only the upper-right portion of this MAX window, not the display.
-        val startX = left + (width * 0.55f).toInt()
+        val startX = left + (width * 0.50f).toInt()
         val endX = right - maxRadius - 2
         val startY = top + maxRadius + 2
-        val endY = top + (height * 0.40f).toInt()
+        val endY = top + (height * 0.46f).toInt()
         if (endX <= startX || endY <= startY) return null
 
         // Coarse radius pass cuts expensive pixel scoring calls.
@@ -735,7 +735,7 @@ class AdCloseAccessibilityService : AccessibilityService() {
         var bestPoint: Pair<Int, Int>? = null
         var bestRadius = minRadius
         var bestScore = 0
-        for (radius in minRadius..maxRadius step 4) {
+        for (radius in minRadius..maxRadius step 3) {
             var cy = startY
             while (cy <= endY) {
                 var cx = startX
@@ -746,9 +746,9 @@ class AdCloseAccessibilityService : AccessibilityService() {
                         bestPoint = cx to cy
                         bestRadius = radius
                     }
-                    cx += 3
+                    cx += 2
                 }
-                cy += 3
+                cy += 2
             }
         }
 
@@ -804,7 +804,7 @@ class AdCloseAccessibilityService : AccessibilityService() {
         }
 
         // Both diagonals must be present. A single bright line is not a close X.
-        if (diagA < 6 || diagB < 6) return 0
+        if (diagA < 5 || diagB < 5) return 0
 
         // A thin X has darker space beside its strokes; reject bright blobs/icons.
         val offset = (radius * 0.68f).toInt().coerceAtLeast(3)
@@ -814,7 +814,7 @@ class AdCloseAccessibilityService : AccessibilityService() {
             bitmap.getPixel(cx, cy - offset),
             bitmap.getPixel(cx, cy + offset)
         ).count { !isBright(it) }
-        if (darkPoints < 3) return 0
+        if (darkPoints < 2) return 0
 
         // Prefer continuous, brighter diagonals and a clean X-shaped center.
         return (diagA + diagB) * 10 + darkPoints * 4 +
@@ -846,7 +846,7 @@ class AdCloseAccessibilityService : AccessibilityService() {
         val g = Color.green(pixel)
         val b = Color.blue(pixel)
         // White close glyphs can be anti-aliased or slightly tinted by the ad overlay.
-        return r > 145 && g > 145 && b > 145 && minOf(r, g, b) > 135
+        return r > 125 && g > 125 && b > 125 && minOf(r, g, b) > 112 && (r + g + b) / 3 > 158
     }
 
     private fun dispatchTap(x: Float, y: Float) {
