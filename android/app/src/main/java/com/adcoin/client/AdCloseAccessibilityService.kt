@@ -57,44 +57,84 @@ class AdCloseAccessibilityService : AccessibilityService() {
             return@MaxBlackContentDetector
         }
 
-        // Do not apply CLICK_COOLDOWN_MS here. A normal X click may have just
-        // updated KEY_LAST_CLICK, but black-content task removal is independent
-        // and must still run. The old guard discarded this callback and the
-        // detector's reported latch prevented another attempt.
-        Log.i(TAG, "MAX_CLOSE_REQUEST package=$expectedPackage detectedWindow=$detectedWindow")
-        mainHandler.post {
-            if (!ProfileAdWatchState.isActive(this)) {
-                Log.w(TAG, "MAX_CLOSE_ABORT reason=watch_inactive_before_system_close package=$expectedPackage")
-                return@post
+        Log.i(TAG, "MAX_CLOSE_DETECTED package=$expectedPackage detectedWindow=$detectedWindow; delaying close by ${BLACK_CONTENT_CLOSE_DELAY_MS}ms")
+        mainHandler.post { scheduleBlackContentClose(expectedPackage, detectedWindow) }
+    } }
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private var pendingBlackClose: Runnable? = null
+
+    /**
+     * Give the black screen 20 seconds to recover before dismissing the MAX window.
+     * The detector's timestamp acts as a lease: if the screen clears and is detected
+     * again, or the watch is stopped, this pending close must not affect that window.
+     */
+    private fun scheduleBlackContentClose(expectedPackage: String, detectedWindow: Rect) {
+        val prefs = getSharedPreferences(AdAutoCloser.PREFS, MODE_PRIVATE)
+        val detectionTimestamp = prefs.getLong(MaxBlackContentDetector.KEY_DETECTED_AT, 0L)
+        if (!prefs.getBoolean(MaxBlackContentDetector.KEY_DETECTED, false) || detectionTimestamp == 0L) {
+            Log.i(TAG, "MAX_CLOSE_DELAY_ABORT reason=detection_no_longer_active package=$expectedPackage")
+            return
+        }
+
+        pendingBlackClose?.let(mainHandler::removeCallbacks)
+        val closeRunnable = Runnable {
+            pendingBlackClose = null
+            val stillSameDetection =
+                prefs.getBoolean(MaxBlackContentDetector.KEY_DETECTED, false) &&
+                prefs.getLong(MaxBlackContentDetector.KEY_DETECTED_AT, 0L) == detectionTimestamp
+            if (!ProfileAdWatchState.isActive(this) || !stillSameDetection) {
+                Log.i(
+                    TAG,
+                    "MAX_CLOSE_DELAY_CANCELLED package=$expectedPackage active=${ProfileAdWatchState.isActive(this)} " +
+                        "sameDetection=$stillSameDetection"
+                )
+                return@Runnable
             }
+
+            Log.i(TAG, "MAX_CLOSE_DELAY_ELAPSED package=$expectedPackage; attempting close")
             val systemCloseClicked = clickSystemWindowCloseButton(expectedPackage, detectedWindow)
             if (systemCloseClicked) {
                 val now = SystemClock.elapsedRealtime()
                 prefs.edit()
                     .putLong(AdAutoCloser.KEY_LAST_CLICK, now)
-                    .putBoolean(MaxBlackContentDetector.KEY_DETECTED, true)
-                    .putLong(MaxBlackContentDetector.KEY_DETECTED_AT, now)
-                    .putString(AdAutoCloser.KEY_LAST_RESULT, "type=BLACK_MAX_CONTENT package=$expectedPackage window=$detectedWindow systemWindowClose=true")
+                    .putString(
+                        AdAutoCloser.KEY_LAST_RESULT,
+                        "type=BLACK_MAX_CONTENT package=$expectedPackage window=$detectedWindow systemWindowClose=true delayedMs=$BLACK_CONTENT_CLOSE_DELAY_MS"
+                    )
                     .apply()
-                Log.w(TAG, "MAX black content dismissed with system window close button package=$expectedPackage")
+                Log.w(TAG, "MAX black content dismissed after delay with system window close button package=$expectedPackage")
             } else {
                 Log.w(TAG, "SYSTEM_WINDOW_CLOSE_NOT_FOUND package=$expectedPackage; trying task-removal fallback")
                 Thread({
-                    val targetTask = visibleMaxTaskWindows.firstOrNull { it.packageName == expectedPackage && it.bounds == detectedWindow }
-                    val closed = if (ProfileAdWatchState.isActive(this) && targetTask != null) closeMaxFreeformTask(expectedPackage, targetTask.taskId, targetTask.userId, targetTask.bounds) else false
+                    val targetTask = visibleMaxTaskWindows.firstOrNull {
+                        it.packageName == expectedPackage && it.bounds == detectedWindow
+                    }
+                    val stillSameDetectionBeforeFallback =
+                        ProfileAdWatchState.isActive(this) &&
+                        prefs.getBoolean(MaxBlackContentDetector.KEY_DETECTED, false) &&
+                        prefs.getLong(MaxBlackContentDetector.KEY_DETECTED_AT, 0L) == detectionTimestamp
+                    val closed = if (stillSameDetectionBeforeFallback && targetTask != null) {
+                        closeMaxFreeformTask(expectedPackage, targetTask.taskId, targetTask.userId, targetTask.bounds)
+                    } else {
+                        false
+                    }
                     val now = SystemClock.elapsedRealtime()
                     prefs.edit()
                         .putLong(AdAutoCloser.KEY_LAST_CLICK, now)
-                        .putBoolean(MaxBlackContentDetector.KEY_DETECTED, true)
-                        .putLong(MaxBlackContentDetector.KEY_DETECTED_AT, now)
-                        .putString(AdAutoCloser.KEY_LAST_RESULT, "type=BLACK_MAX_CONTENT package=$expectedPackage window=$detectedWindow taskClosed=$closed")
+                        .putString(
+                            AdAutoCloser.KEY_LAST_RESULT,
+                            "type=BLACK_MAX_CONTENT package=$expectedPackage window=$detectedWindow taskClosed=$closed delayedMs=$BLACK_CONTENT_CLOSE_DELAY_MS"
+                        )
                         .apply()
-                    Log.w(TAG, "MAX black content task-removal fallback package=$expectedPackage success=$closed")
+                    Log.w(TAG, "MAX black content task-removal fallback after delay package=$expectedPackage success=$closed")
                 }, "max-task-close-fallback").start()
             }
         }
-    } }
-    private val mainHandler = Handler(Looper.getMainLooper())
+        pendingBlackClose = closeRunnable
+        mainHandler.postDelayed(closeRunnable, BLACK_CONTENT_CLOSE_DELAY_MS)
+        Log.i(TAG, "MAX_CLOSE_SCHEDULED package=$expectedPackage delayMs=$BLACK_CONTENT_CLOSE_DELAY_MS detectionAt=$detectionTimestamp")
+    }
+
     @Volatile private var blackWatchdogScheduled = false
     private val blackWatchdog = object : Runnable {
         override fun run() {
@@ -1134,6 +1174,8 @@ class AdCloseAccessibilityService : AccessibilityService() {
     }
 
     override fun onDestroy() {
+        pendingBlackClose?.let(mainHandler::removeCallbacks)
+        pendingBlackClose = null
         mainHandler.removeCallbacks(blackWatchdog)
         blackWatchdogScheduled = false
         synchronized(screenshotLock) {
@@ -1155,6 +1197,7 @@ class AdCloseAccessibilityService : AccessibilityService() {
         private const val VISUAL_SCAN_INTERVAL_MS = 1200L
         private const val BLACK_SCAN_INTERVAL_MS = 5_000L
         private const val BLACK_WATCHDOG_INTERVAL_MS = 5_000L
+        private const val BLACK_CONTENT_CLOSE_DELAY_MS = 20_000L
         private const val SCREENSHOT_MIN_INTERVAL_MS = 5_000L
         private const val SCREENSHOT_TIMEOUT_MS = 15_000L
         private const val SYSTEM_CAPTION_SEARCH_HEIGHT_PX = 120
