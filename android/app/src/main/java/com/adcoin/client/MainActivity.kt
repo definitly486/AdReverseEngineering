@@ -765,6 +765,13 @@ am start --user "${'$'}USER_ID" --windowingMode 5 --activity-reorder-to-front --
         Toast.makeText(this, message, Toast.LENGTH_LONG).show()
     }
 
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus) {
+            BackgroundViewingService.onMainActivityForegrounded(this)
+        }
+    }
+
     override fun onPause() {
         isActivityResumed.value = false
         super.onPause()
