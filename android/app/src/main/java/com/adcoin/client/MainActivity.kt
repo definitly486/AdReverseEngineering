@@ -185,6 +185,9 @@ class MainActivity : ComponentActivity() {
                 onAdHidden = {
                     Log.i(TAG, "Реклама закрыта")
                     runOnUiThread {
+                        // Clear the service's active/pending flags and restore any
+                        // video surfaces masked for the background-view request.
+                        BackgroundViewingService.onAdHidden(this@MainActivity)
                         backgroundAdRequested = false
                         adCoinViewModel?.onMaxAdHidden()
                     }
@@ -193,6 +196,9 @@ class MainActivity : ComponentActivity() {
                 onAdDisplayed = {
                     Log.i(TAG, "Реклама показана")
                     runOnUiThread {
+                        // Record the real MAX display callback. This starts the
+                        // service watchdog only after MAX confirms that the ad is visible.
+                        BackgroundViewingService.onAdDisplayed(this@MainActivity)
                         adCoinViewModel?.onMaxAdDisplayed()
                         if (backgroundAdRequested) {
                             backgroundAdRequested = false
