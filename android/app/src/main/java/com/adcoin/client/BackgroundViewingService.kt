@@ -130,6 +130,15 @@ class BackgroundViewingService : Service() {
         super.onCreate()
         createNotificationChannel()
         application.registerActivityLifecycleCallbacks(activityLifecycle)
+        // The Application tracker is registered before any Activity, so recover
+        // a MAX Activity that resumed just before this service was created.
+        val currentAd = (application as? AdCoinApplication)?.currentMaxAdActivity
+        if (currentAd != null) {
+            maxAdActivity = currentAd
+            if (sessionPrefs().getBoolean(KEY_HIDE_AD_VIDEO, false)) {
+                attachAdContentCover(currentAd)
+            }
+        }
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
