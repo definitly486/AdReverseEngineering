@@ -446,28 +446,28 @@ class MainActivity : ComponentActivity() {
                         [ -n "${'$'}TASKS" ] || sleep 0.3
                         ATTEMPT=${'$'}((ATTEMPT + 1))
                     done
-                    TASK_COUNT=$(printf '%s\n' "$TASKS" | sed '/^$/d' | wc -l | tr -d ' ')
-                    if [ "$TASK_COUNT" -eq 0 ]; then
-                        echo "MAX_TASK_NOT_FOUND user=$USER_ID"
+                    TASK_COUNT=$(printf '%s\n' "${'$'}TASKS" | sed '/^$/d' | wc -l | tr -d ' ')
+                    if [ "${'$'}TASK_COUNT" -eq 0 ]; then
+                        echo "MAX_TASK_NOT_FOUND user=${'$'}USER_ID"
                         exit 2
                     fi
-                    if [ "$TASK_COUNT" -gt 1 ]; then
-                        echo "MULTIPLE_MAX_TASKS user=$USER_ID count=$TASK_COUNT; keep coordinated profile layout"
+                    if [ "${'$'}TASK_COUNT" -gt 1 ]; then
+                        echo "MULTIPLE_MAX_TASKS user=${'$'}USER_ID count=${'$'}TASK_COUNT; keep coordinated profile layout"
                         exit 0
                     fi
-                    TASK_ID=$(printf '%s\n' "$TASKS" | head -n 1)
+                    TASK_ID=$(printf '%s\n' "${'$'}TASKS" | head -n 1)
                     WINDOW_WIDTH=473
                     WINDOW_HEIGHT=630
                     LEFT=$(((WIDTH - WINDOW_WIDTH) / 2))
                     TOP=$(((HEIGHT - WINDOW_HEIGHT) / 2))
-                    [ "$LEFT" -lt 0 ] && LEFT=0
-                    [ "$TOP" -lt 0 ] && TOP=0
+                    [ "${'$'}LEFT" -lt 0 ] && LEFT=0
+                    [ "${'$'}TOP" -lt 0 ] && TOP=0
                     RIGHT=$((LEFT + WINDOW_WIDTH))
                     BOTTOM=$((TOP + WINDOW_HEIGHT))
-                    am task resize "$TASK_ID" "$LEFT,$TOP,$RIGHT,$BOTTOM"
+                    am task resize "${'$'}TASK_ID" "${'$'}LEFT,${'$'}TOP,${'$'}RIGHT,${'$'}BOTTOM"
                     EXIT_CODE=$?
-                    echo "MAX_FREEFORM_RESIZE user=$USER_ID task=$TASK_ID bounds=$LEFT,$TOP,$RIGHT,$BOTTOM exit=$EXIT_CODE"
-                    exit "$EXIT_CODE"
+                    echo "MAX_FREEFORM_RESIZE user=${'$'}USER_ID task=${'$'}TASK_ID bounds=${'$'}LEFT,${'$'}TOP,${'$'}RIGHT,${'$'}BOTTOM exit=${'$'}EXIT_CODE"
+                    exit "${'$'}EXIT_CODE"
                 """.trimIndent()
                 val process = Shizuku.newProcess(arrayOf("sh", "-c", command), null, null)
                 val output = process.inputStream.bufferedReader().use { it.readText() }
