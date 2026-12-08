@@ -5,6 +5,7 @@ import android.accessibilityservice.AccessibilityServiceInfo
 import android.content.ComponentName
 import android.content.Intent
 import android.provider.Settings
+import android.net.Uri
 import android.os.Bundle
 import android.content.pm.PackageManager
 import android.widget.Toast
@@ -45,6 +46,7 @@ class MainActivity : ComponentActivity() {
 
     private var adCoinViewModel: AdCoinViewModel? = null
     private var autoFreeformLaunchAttempted = false
+    private var pendingBackgroundAdLaunch = false
 
     private val currentProfileId: Int
         get() = android.os.Process.myUid() / 100000
@@ -91,6 +93,7 @@ class MainActivity : ComponentActivity() {
                 onEnableAccessibilityViaShizuku = ::requestEnableAccessibilityViaShizuku,
                 onDismissAccessibilityWarning = { showAccessibilityWarning.value = false },
                 onLaunchFreeform = ::requestFreeformLaunch,
+                onWatchAdInBackground = ::requestBackgroundAd,
                 onOpenStatsWindow = ::requestStatsWindow,
                 onOpenTimerWindow = ::requestTimerWindow,
                 onOpenLogcatWindow = ::requestLogcatWindow,
@@ -211,6 +214,7 @@ class MainActivity : ComponentActivity() {
             autoFreeformLaunchAttempted = true
             window.decorView.post { requestFreeformLaunch() }
         }
+        tryLaunchPendingBackgroundAd()
     }
 
     private fun isAdCloseAccessibilityServiceEnabled(): Boolean {
@@ -246,8 +250,7 @@ class MainActivity : ComponentActivity() {
             when (Shizuku.checkSelfPermission()) {
                 PackageManager.PERMISSION_GRANTED -> enableAccessibilityViaShizuku()
                 else -> Shizuku.requestPermission(SHIZUKU_ACCESSIBILITY_REQUEST_CODE)
-            }
-        } catch (e: Exception) {
+            }        } catch (e: Exception) {
             Log.e(TAG, "Не удалось запросить Shizuku для включения Accessibility", e)
             showToast("Ошибка Shizuku: ${e.message ?: "неизвестная ошибка"}")
         }
@@ -320,6 +323,49 @@ class MainActivity : ComponentActivity() {
         } catch (e: Exception) {
             Log.e(TAG, "Не удалось открыть настройки специальных возможностей", e)
             showToast("Не удалось открыть настройки специальных возможностей")
+        }
+    }
+
+    private fun requestBackgroundAd() {
+        if (!Settings.canDrawOverlays(this)) {
+            pendingBackgroundAdLaunch = true
+            showToast("Разрешите AdReverse показывать поверх окон, чтобы скрывать видео рекламы")
+            try {
+                startActivity(
+                    Intent(
+                        Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                        Uri.parse("package:$packageName")
+                    )
+                )
+            } catch (error: Exception) {
+                pendingBackgroundAdLaunch = false
+                Log.e(TAG, "Не удалось открыть настройки наложения окон", error)
+                showToast("Не удалось открыть разрешение отображения поверх окон")
+            }
+            return
+        }
+        showBackgroundAd()
+    }
+
+    private fun tryLaunchPendingBackgroundAd() {
+        if (!pendingBackgroundAdLaunch || !Settings.canDrawOverlays(this)) return
+        pendingBackgroundAdLaunch = false
+        window.decorView.post { showBackgroundAd() }
+    }
+
+    private fun showBackgroundAd() {
+        val activeController = controllerState.value
+        if (activeController == null) {
+            showToast("Контроллер рекламы ещё не готов")
+            return
+        }
+        val blockedBy = activeController.showBlockReason()
+        if (blockedBy != null) {
+            showToast("Нельзя запустить рекламу в фоне: $blockedBy")
+            return
+        }
+        if (!activeController.show(hideVideo = true)) {
+            showToast("Не удалось запустить рекламное окно")
         }
     }
 
@@ -517,8 +563,7 @@ class MainActivity : ComponentActivity() {
                         }
                     ')
                     if [ -n "${'$'}TASK_ID" ]; then
-                        am task resize "${'$'}TASK_ID" "${'$'}LEFT,0,${'$'}WIDTH,260"
-                    else
+                        am task resize "${'$'}TASK_ID" "${'$'}LEFT,0,${'$'}WIDTH,260"                    else
                         echo "Не удалось определить TASK_ID для StatsActivity"
                         exit 1
                     fi
@@ -635,6 +680,7 @@ private fun AdCoinApp(
     onEnableAccessibilityViaShizuku: () -> Unit,
     onDismissAccessibilityWarning: () -> Unit,
     onLaunchFreeform: () -> Unit,
+    onWatchAdInBackground: () -> Unit,
     onOpenStatsWindow: () -> Unit,
     onOpenTimerWindow: () -> Unit,
     onOpenLogcatWindow: () -> Unit,
@@ -679,6 +725,7 @@ private fun AdCoinApp(
             controller = controller,
             isActivityResumed = isActivityResumed,
             onLaunchFreeform = onLaunchFreeform,
+            onWatchAdInBackground = onWatchAdInBackground,
             onOpenStatsWindow = onOpenStatsWindow,
             onOpenTimerWindow = onOpenTimerWindow,
             onOpenLogcatWindow = onOpenLogcatWindow
@@ -776,6 +823,7 @@ private fun DashboardScreen(
     controller: MaxRewardedController?,
     isActivityResumed: Boolean,
     onLaunchFreeform: () -> Unit,
+    onWatchAdInBackground: () -> Unit,
     onOpenStatsWindow: () -> Unit,
     onOpenTimerWindow: () -> Unit,
     onOpenLogcatWindow: () -> Unit
@@ -844,6 +892,15 @@ private fun DashboardScreen(
                     "Смотреть рекламу"
                 }
             )
+        }
+
+        Spacer(modifier = Modifier.height(8.dp))
+        OutlinedButton(
+            onClick = onWatchAdInBackground,
+            enabled = controller?.showBlockReason(state.checkingReward) == null && isActivityResumed,
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Text("Смотреть рекламу в фоне")
         }
 
         Spacer(modifier = Modifier.height(8.dp))
