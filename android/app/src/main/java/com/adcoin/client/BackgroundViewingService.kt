@@ -198,29 +198,46 @@ class BackgroundViewingService : Service() {
      */
     private fun hideAdVideoSurfaces(activity: Activity) {
         val content = activity.findViewById<ViewGroup>(android.R.id.content) ?: return
-        content.post {
-            if (activity.isFinishing || activity.isDestroyed ||
-                !sessionPrefs().getBoolean(KEY_HIDE_AD_VIDEO, false)
-            ) return@post
 
-            var hiddenCount = 0
-            fun visit(view: View) {
-                if (view is SurfaceView || view is TextureView) {
-                    if (!hiddenVideoViews.containsKey(view)) {
-                        hiddenVideoViews[view] = view.visibility to view.alpha
+        // MAX/mediation adapters may attach the actual video surface after
+        // Activity.onResume. Keep rescanning the view tree while it is being
+        // constructed; a one-shot scan can otherwise run before the player exists.
+        content.post {
+            var attempt = 0
+            val scan = object : Runnable {
+                override fun run() {
+                    if (activity.isFinishing || activity.isDestroyed ||
+                        !sessionPrefs().getBoolean(KEY_HIDE_AD_VIDEO, false)
+                    ) return
+
+                    var found = 0
+                    fun visit(view: View) {
+                        if (view is SurfaceView || view is TextureView) {
+                            if (!hiddenVideoViews.containsKey(view)) {
+                                hiddenVideoViews[view] = view.visibility to view.alpha
+                            }
+                            // Hide only the renderer, never the MAX Activity,
+                            // sibling controls, or Android's Freeform caption.
+                            view.visibility = View.INVISIBLE
+                            view.alpha = 0f
+                            found++
+                            Log.i(TAG, "MAX_VIDEO_SURFACE_HIDDEN class=${view.javaClass.name} id=${view.id} size=${view.width}x${view.height}")
+                        }
+                        if (view is ViewGroup) {
+                            for (index in 0 until view.childCount) visit(view.getChildAt(index))
+                        }
                     }
-                    // INVISIBLE suppresses the video surface without covering
-                    // sibling MAX controls or the system Freeform caption.
-                    view.visibility = View.INVISIBLE
-                    hiddenCount++
-                    Log.i(TAG, "MAX_VIDEO_SURFACE_HIDDEN class=${view.javaClass.name} id=${view.id}")
-                }
-                if (view is ViewGroup) {
-                    for (index in 0 until view.childCount) visit(view.getChildAt(index))
+                    visit(content)
+                    Log.i(TAG, "MAX_VIDEO_SURFACES_SCAN attempt=$attempt found=$found tracked=${hiddenVideoViews.size}")
+
+                    // Scan frequently during player creation, then let the
+                    // regular watchdog keep newly attached surfaces hidden.
+                    attempt++
+                    if (attempt < 32) content.postDelayed(this, 250L)
                 }
             }
-            visit(content)
-            Log.i(TAG, "MAX_VIDEO_SURFACES_SCAN hidden=$hiddenCount tracked=${hiddenVideoViews.size}")
+            content.removeCallbacks(scan)
+            content.post(scan)
         }
     }
 
