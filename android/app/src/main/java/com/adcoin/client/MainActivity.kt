@@ -33,6 +33,7 @@ private const val SHIZUKU_STATS_REQUEST_CODE = 4108
 private const val SHIZUKU_LOGCAT_REQUEST_CODE = 4109
 private const val SHIZUKU_TIMER_REQUEST_CODE = 4110
 private const val SHIZUKU_ACCESSIBILITY_REQUEST_CODE = 4111
+private const val SHIZUKU_BACKGROUND_AD_REQUEST_CODE = 4112
 
 class MainActivity : ComponentActivity() {
 
@@ -45,6 +46,7 @@ class MainActivity : ComponentActivity() {
 
     private var adCoinViewModel: AdCoinViewModel? = null
     private var autoFreeformLaunchAttempted = false
+    @Volatile private var backgroundAdRequested = false
 
     private val currentProfileId: Int
         get() = android.os.Process.myUid() / 100000
@@ -64,6 +66,7 @@ class MainActivity : ComponentActivity() {
                         SHIZUKU_LOGCAT_REQUEST_CODE -> launchLogcatInFreeform()
                         SHIZUKU_TIMER_REQUEST_CODE -> launchTimerInFreeform()
                     SHIZUKU_ACCESSIBILITY_REQUEST_CODE -> enableAccessibilityViaShizuku()
+                    SHIZUKU_BACKGROUND_AD_REQUEST_CODE -> startBackgroundAd()
                     }
                 } else {
                     showToast("Разрешение Shizuku не предоставлено")
@@ -91,6 +94,7 @@ class MainActivity : ComponentActivity() {
                 onEnableAccessibilityViaShizuku = ::requestEnableAccessibilityViaShizuku,
                 onDismissAccessibilityWarning = { showAccessibilityWarning.value = false },
                 onLaunchFreeform = ::requestFreeformLaunch,
+                onWatchAdInBackground = ::requestBackgroundAd,
                 onOpenStatsWindow = ::requestStatsWindow,
                 onOpenTimerWindow = ::requestTimerWindow,
                 onOpenLogcatWindow = ::requestLogcatWindow,
@@ -180,7 +184,13 @@ class MainActivity : ComponentActivity() {
 
                 onAdDisplayed = {
                     Log.i(TAG, "Реклама показана")
-                    runOnUiThread { adCoinViewModel?.onMaxAdDisplayed() }
+                    runOnUiThread {
+                        adCoinViewModel?.onMaxAdDisplayed()
+                        if (backgroundAdRequested) {
+                            backgroundAdRequested = false
+                            collapseMaxAdWindow()
+                        }
+                    }
                 },
 
                 autoCloser = closer
@@ -321,6 +331,127 @@ class MainActivity : ComponentActivity() {
             Log.e(TAG, "Не удалось открыть настройки специальных возможностей", e)
             showToast("Не удалось открыть настройки специальных возможностей")
         }
+    }
+
+
+    /**
+     * Start a normal MAX impression, then collapse only its Activity task after
+     * MAX confirms display. The Activity is never finished or paused intentionally.
+     */
+    private fun requestBackgroundAd() {
+        if (!Shizuku.pingBinder()) {
+            showToast("Для фонового просмотра нужен запущенный Shizuku")
+            return
+        }
+        try {
+            when (Shizuku.checkSelfPermission()) {
+                PackageManager.PERMISSION_GRANTED -> startBackgroundAd()
+                else -> Shizuku.requestPermission(SHIZUKU_BACKGROUND_AD_REQUEST_CODE)
+            }
+        } catch (e: Exception) {
+            Log.e(TAG, "Не удалось запросить Shizuku для фонового просмотра", e)
+            showToast("Ошибка Shizuku: ${e.message ?: "неизвестная ошибка"}")
+        }
+    }
+
+    private fun startBackgroundAd() {
+        val activeController = controllerState.value
+        if (activeController == null) {
+            showToast("Реклама ещё инициализируется")
+            return
+        }
+        val blockedBy = activeController.showBlockReason(
+            adCoinViewModel?.state?.value?.checkingReward == true
+        )
+        if (blockedBy != null) {
+            Log.i(TAG, "Background watch blocked: $blockedBy")
+            showToast("Нельзя запустить рекламу: $blockedBy")
+            return
+        }
+
+        backgroundAdRequested = true
+        if (!activeController.show()) {
+            backgroundAdRequested = false
+            showToast("Не удалось запустить рекламное окно")
+        } else {
+            Log.i(TAG, "Background ad requested; waiting for MAX onAdDisplayed")
+        }
+    }
+
+    private fun collapseMaxAdWindow() {
+        if (!Shizuku.pingBinder() ||
+            Shizuku.checkSelfPermission() != PackageManager.PERMISSION_GRANTED
+        ) {
+            Log.e(TAG, "Cannot collapse MAX window: Shizuku permission is unavailable")
+            showToast("Реклама запущена, но Shizuku недоступен для сворачивания окна")
+            return
+        }
+
+        Thread {
+            try {
+                val userId = currentProfileId
+                val command = """
+                    settings put global enable_freeform_support 1
+                    settings put global force_resizable_activities 1
+                    USER_ID=$userId
+                    SIZE=$(wm size | tail -n 1 | sed 's/.*: //')
+                    WIDTH=${'$'}{SIZE%x*}
+                    HEIGHT=${'$'}{SIZE#*x}
+                    TASK_ID=""
+                    ATTEMPT=0
+                    while [ -z "${'$'}TASK_ID" ] && [ "${'$'}ATTEMPT" -lt 10 ]; do
+                        TASK_ID=${'$'}(dumpsys activity activities | awk -v wantedUser="${'$'}USER_ID" '
+                            /Task(Record)?[{]/ {
+                                taskId = ""; taskUser = ""; recordUser = ""
+                                if (match(${'$'}0, /#[0-9]+/)) taskId = substr(${'$'}0, RSTART + 1, RLENGTH - 1)
+                                if (match(${'$'}0, /U=[0-9]+/)) taskUser = substr(${'$'}0, RSTART + 2, RLENGTH - 2)
+                            }
+                            /ActivityRecord[{]/ {
+                                recordUser = ""
+                                if (match(${'$'}0, /u[0-9]+/)) recordUser = substr(${'$'}0, RSTART + 1, RLENGTH - 1)
+                            }
+                            /AppLovinFullscreenActivity/ && taskId != "" {
+                                owner = taskUser
+                                if (owner == "") owner = recordUser
+                                if (owner == wantedUser) { print taskId; exit }
+                            }
+                        ')
+                        [ -n "${'$'}TASK_ID" ] || sleep 0.3
+                        ATTEMPT=${'$'}((ATTEMPT + 1))
+                    done
+                    if [ -z "${'$'}TASK_ID" ]; then
+                        echo "MAX_TASK_NOT_FOUND user=${'$'}USER_ID"
+                        exit 2
+                    fi
+                    # Keep MAX alive at its declared minimum size, mostly beyond
+                    # the lower-right display edge so the video is not visible.
+                    LEFT=${'$'}((WIDTH - 24))
+                    TOP=${'$'}((HEIGHT - 24))
+                    RIGHT=${'$'}((LEFT + 473))
+                    BOTTOM=${'$'}((TOP + 630))
+                    am task resize "${'$'}TASK_ID" "${'$'}LEFT" "${'$'}TOP" "${'$'}RIGHT" "${'$'}BOTTOM"
+                    RESIZE_EXIT=${'$'}?
+                    echo "MAX_FREEFORM_COLLAPSED user=${'$'}USER_ID task=${'$'}TASK_ID bounds=${'$'}LEFT,${'$'}TOP,${'$'}RIGHT,${'$'}BOTTOM exit=${'$'}RESIZE_EXIT"
+                    exit "${'$'}RESIZE_EXIT"
+                """.trimIndent()
+                val process = Shizuku.newProcess(arrayOf("sh", "-c", command), null, null)
+                val output = process.inputStream.bufferedReader().use { it.readText() }
+                val exitCode = process.waitFor()
+                Log.i(TAG, "Background MAX Freeform exit=$exitCode output=$output")
+                runOnUiThread {
+                    if (exitCode == 0) {
+                        showToast("Реклама свёрнута в Freeform и продолжает воспроизводиться")
+                    } else {
+                        showToast("Реклама запущена, но свернуть окно не удалось: $output")
+                    }
+                }
+            } catch (e: Exception) {
+                Log.e(TAG, "Ошибка сворачивания MAX в Freeform", e)
+                runOnUiThread {
+                    showToast("Ошибка сворачивания рекламы: ${e.message ?: "неизвестная ошибка"}")
+                }
+            }
+        }.start()
     }
 
     private fun requestFreeformLaunch() {
@@ -635,6 +766,7 @@ private fun AdCoinApp(
     onEnableAccessibilityViaShizuku: () -> Unit,
     onDismissAccessibilityWarning: () -> Unit,
     onLaunchFreeform: () -> Unit,
+    onWatchAdInBackground: () -> Unit,
     onOpenStatsWindow: () -> Unit,
     onOpenTimerWindow: () -> Unit,
     onOpenLogcatWindow: () -> Unit,
@@ -679,6 +811,7 @@ private fun AdCoinApp(
             controller = controller,
             isActivityResumed = isActivityResumed,
             onLaunchFreeform = onLaunchFreeform,
+            onWatchAdInBackground = onWatchAdInBackground,
             onOpenStatsWindow = onOpenStatsWindow,
             onOpenTimerWindow = onOpenTimerWindow,
             onOpenLogcatWindow = onOpenLogcatWindow
@@ -776,6 +909,7 @@ private fun DashboardScreen(
     controller: MaxRewardedController?,
     isActivityResumed: Boolean,
     onLaunchFreeform: () -> Unit,
+    onWatchAdInBackground: () -> Unit,
     onOpenStatsWindow: () -> Unit,
     onOpenTimerWindow: () -> Unit,
     onOpenLogcatWindow: () -> Unit
@@ -844,6 +978,17 @@ private fun DashboardScreen(
                     "Смотреть рекламу"
                 }
             )
+        }
+
+        Spacer(modifier = Modifier.height(8.dp))
+
+        OutlinedButton(
+            onClick = onWatchAdInBackground,
+            enabled = controller?.showBlockReason(state.checkingReward) == null &&
+                isActivityResumed,
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Text("Смотреть рекламу в фоне")
         }
 
         Spacer(modifier = Modifier.height(8.dp))
