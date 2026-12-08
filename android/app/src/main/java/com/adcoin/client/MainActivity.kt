@@ -34,6 +34,7 @@ private const val SHIZUKU_STATS_REQUEST_CODE = 4108
 private const val SHIZUKU_LOGCAT_REQUEST_CODE = 4109
 private const val SHIZUKU_TIMER_REQUEST_CODE = 4110
 private const val SHIZUKU_ACCESSIBILITY_REQUEST_CODE = 4111
+private const val SHIZUKU_BACKGROUND_AD_REQUEST_CODE = 4112
 
 class MainActivity : ComponentActivity() {
 
@@ -57,7 +58,8 @@ class MainActivity : ComponentActivity() {
                 requestCode == SHIZUKU_STATS_REQUEST_CODE ||
                 requestCode == SHIZUKU_LOGCAT_REQUEST_CODE ||
                 requestCode == SHIZUKU_TIMER_REQUEST_CODE ||
-                requestCode == SHIZUKU_ACCESSIBILITY_REQUEST_CODE
+                requestCode == SHIZUKU_ACCESSIBILITY_REQUEST_CODE ||
+                requestCode == SHIZUKU_BACKGROUND_AD_REQUEST_CODE
             ) {
                 if (grantResult == PackageManager.PERMISSION_GRANTED) {
                     when (requestCode) {
@@ -66,6 +68,7 @@ class MainActivity : ComponentActivity() {
                         SHIZUKU_LOGCAT_REQUEST_CODE -> launchLogcatInFreeform()
                         SHIZUKU_TIMER_REQUEST_CODE -> launchTimerInFreeform()
                     SHIZUKU_ACCESSIBILITY_REQUEST_CODE -> enableAccessibilityViaShizuku()
+                    SHIZUKU_BACKGROUND_AD_REQUEST_CODE -> showBackgroundAd()
                     }
                 } else {
                     showToast("Разрешение Shizuku не предоставлено")
@@ -246,8 +249,7 @@ class MainActivity : ComponentActivity() {
             return
         }
 
-        try {
-            when (Shizuku.checkSelfPermission()) {
+        try {            when (Shizuku.checkSelfPermission()) {
                 PackageManager.PERMISSION_GRANTED -> enableAccessibilityViaShizuku()
                 else -> Shizuku.requestPermission(SHIZUKU_ACCESSIBILITY_REQUEST_CODE)
             }        } catch (e: Exception) {
@@ -354,6 +356,21 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun showBackgroundAd() {
+        if (!Shizuku.pingBinder()) {
+            showToast("Для фонового просмотра нужен запущенный Shizuku")
+            return
+        }
+        try {
+            if (Shizuku.checkSelfPermission() != PackageManager.PERMISSION_GRANTED) {
+                Shizuku.requestPermission(SHIZUKU_BACKGROUND_AD_REQUEST_CODE)
+                return
+            }
+        } catch (error: Exception) {
+            Log.e(TAG, "Не удалось проверить разрешение Shizuku для фонового просмотра", error)
+            showToast("Ошибка Shizuku: ${error.message ?: "неизвестная ошибка"}")
+            return
+        }
+
         val activeController = controllerState.value
         if (activeController == null) {
             showToast("Контроллер рекламы ещё не готов")
@@ -366,7 +383,85 @@ class MainActivity : ComponentActivity() {
         }
         if (!activeController.show(hideVideo = true)) {
             showToast("Не удалось запустить рекламное окно")
+        } else {
+            Log.i(TAG, "Background MAX ad requested; waiting to resize its task")
+            collapseMaxAdWindow()
         }
+    }
+
+    private fun collapseMaxAdWindow() {
+        Thread {
+            try {
+                Thread.sleep(1_200L)
+                if (!Shizuku.pingBinder() ||
+                    Shizuku.checkSelfPermission() != PackageManager.PERMISSION_GRANTED
+                ) {
+                    Log.e(TAG, "Cannot resize MAX task: Shizuku permission unavailable")
+                    return@Thread
+                }
+                val userId = currentProfileId
+                val command = """
+                    settings put global enable_freeform_support 1
+                    settings put global force_resizable_activities 1
+                    USER_ID=$userId
+                    SIZE=$(wm size | tail -n 1 | sed 's/.*: //')
+                    WIDTH=${'$'}{SIZE%x*}
+                    HEIGHT=${'$'}{SIZE#*x}
+                    TASKS=$(dumpsys activity activities | awk -v wantedUser="${'$'}USER_ID" '
+                        /Task(Record)?[{]/ {
+                            taskId = ""; taskUser = ""; recordUser = ""
+                            if (match(${'$'}0, /#[0-9]+/)) taskId = substr(${'$'}0, RSTART + 1, RLENGTH - 1)
+                            if (match(${'$'}0, /U=[0-9]+/)) taskUser = substr(${'$'}0, RSTART + 2, RLENGTH - 2)
+                        }
+                        /ActivityRecord[{]/ {
+                            recordUser = ""
+                            if (match(${'$'}0, /u[0-9]+/)) recordUser = substr(${'$'}0, RSTART + 1, RLENGTH - 1)
+                        }
+                        /AppLovinFullscreen(Activity|ImmersiveActivity)/ && taskId != "" {
+                            owner = taskUser
+                            if (owner == "") owner = recordUser
+                            if (owner == wantedUser) print taskId
+                        }
+                    ')
+                    TASK_COUNT=$(printf '%s\n' "$TASKS" | sed '/^$/d' | wc -l | tr -d ' ')
+                    if [ "$TASK_COUNT" -eq 0 ]; then
+                        echo "MAX_TASK_NOT_FOUND user=$USER_ID"
+                        exit 2
+                    fi
+                    if [ "$TASK_COUNT" -gt 1 ]; then
+                        echo "MULTIPLE_MAX_TASKS user=$USER_ID count=$TASK_COUNT; keep coordinated profile layout"
+                        exit 0
+                    fi
+                    TASK_ID=$(printf '%s\n' "$TASKS" | head -n 1)
+                    WINDOW_WIDTH=473
+                    WINDOW_HEIGHT=630
+                    LEFT=$(((WIDTH - WINDOW_WIDTH) / 2))
+                    TOP=$(((HEIGHT - WINDOW_HEIGHT) / 2))
+                    [ "$LEFT" -lt 0 ] && LEFT=0
+                    [ "$TOP" -lt 0 ] && TOP=0
+                    RIGHT=$((LEFT + WINDOW_WIDTH))
+                    BOTTOM=$((TOP + WINDOW_HEIGHT))
+                    am task resize "$TASK_ID" "$LEFT,$TOP,$RIGHT,$BOTTOM"
+                    EXIT_CODE=$?
+                    echo "MAX_FREEFORM_RESIZE user=$USER_ID task=$TASK_ID bounds=$LEFT,$TOP,$RIGHT,$BOTTOM exit=$EXIT_CODE"
+                    exit "$EXIT_CODE"
+                """.trimIndent()
+                val process = Shizuku.newProcess(arrayOf("sh", "-c", command), null, null)
+                val output = process.inputStream.bufferedReader().use { it.readText() }
+                val exitCode = process.waitFor()
+                Log.i(TAG, "Background MAX Freeform resize exit=$exitCode output=$output")
+                runOnUiThread {
+                    if (exitCode == 0) {
+                        showToast("Реклама открыта в Freeform; видео скрыто, системные кнопки окна сохранены")
+                    } else {
+                        showToast("Реклама запущена, но Freeform не настроен: $output")
+                    }
+                }
+            } catch (error: Exception) {
+                Log.e(TAG, "Ошибка перевода MAX в Freeform", error)
+                runOnUiThread { showToast("Ошибка Freeform: ${error.message ?: "неизвестная ошибка"}") }
+            }
+        }.start()
     }
 
     private fun requestFreeformLaunch() {
@@ -517,8 +612,7 @@ class MainActivity : ComponentActivity() {
                     else showToast("Не удалось открыть ADB Logcat: $output")
                 }
             } catch (e: Exception) {
-                Log.e(TAG, "Ошибка запуска окна ADB Logcat", e)
-                runOnUiThread {
+                Log.e(TAG, "Ошибка запуска окна ADB Logcat", e)                runOnUiThread {
                     showToast("Ошибка запуска ADB Logcat: ${e.message ?: "неизвестная ошибка"}")
                 }
             }
@@ -847,7 +941,6 @@ private fun DashboardScreen(
             "Просмотрено роликов: ${state.videosCompleted}",
             style = MaterialTheme.typography.bodyLarge
         )
-
         Spacer(modifier = Modifier.height(10.dp))
 
         Spacer(modifier = Modifier.height(10.dp))
