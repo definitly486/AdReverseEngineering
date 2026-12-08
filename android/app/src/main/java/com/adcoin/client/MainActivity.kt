@@ -407,22 +407,28 @@ class MainActivity : ComponentActivity() {
                     SIZE=$(wm size | tail -n 1 | sed 's/.*: //')
                     WIDTH=${'$'}{SIZE%x*}
                     HEIGHT=${'$'}{SIZE#*x}
-                    TASKS=$(dumpsys activity activities | awk -v wantedUser="${'$'}USER_ID" '
-                        /Task(Record)?[{]/ {
-                            taskId = ""; taskUser = ""; recordUser = ""
-                            if (match(${'$'}0, /#[0-9]+/)) taskId = substr(${'$'}0, RSTART + 1, RLENGTH - 1)
-                            if (match(${'$'}0, /U=[0-9]+/)) taskUser = substr(${'$'}0, RSTART + 2, RLENGTH - 2)
-                        }
-                        /ActivityRecord[{]/ {
-                            recordUser = ""
-                            if (match(${'$'}0, /u[0-9]+/)) recordUser = substr(${'$'}0, RSTART + 1, RLENGTH - 1)
-                        }
-                        /AppLovinFullscreen(Activity|ImmersiveActivity)/ && taskId != "" {
-                            owner = taskUser
-                            if (owner == "") owner = recordUser
-                            if (owner == wantedUser) print taskId
-                        }
-                    ')
+                    TASKS=""
+                    ATTEMPT=0
+                    while [ -z "${'$'}TASKS" ] && [ "${'$'}ATTEMPT" -lt 10 ]; do
+                        TASKS=${'$'}(dumpsys activity activities | awk -v wantedUser="${'$'}USER_ID" '
+                            /Task(Record)?[{]/ {
+                                taskId = ""; taskUser = ""; recordUser = ""
+                                if (match(${'$'}0, /#[0-9]+/)) taskId = substr(${'$'}0, RSTART + 1, RLENGTH - 1)
+                                if (match(${'$'}0, /U=[0-9]+/)) taskUser = substr(${'$'}0, RSTART + 2, RLENGTH - 2)
+                            }
+                            /ActivityRecord[{]/ {
+                                recordUser = ""
+                                if (match(${'$'}0, /u[0-9]+/)) recordUser = substr(${'$'}0, RSTART + 1, RLENGTH - 1)
+                            }
+                            /AppLovinFullscreen(Activity|ImmersiveActivity)/ && taskId != "" {
+                                owner = taskUser
+                                if (owner == "") owner = recordUser
+                                if (owner == wantedUser) print taskId
+                            }
+                        ')
+                        [ -n "${'$'}TASKS" ] || sleep 0.3
+                        ATTEMPT=${'$'}((ATTEMPT + 1))
+                    done
                     TASK_COUNT=$(printf '%s\n' "$TASKS" | sed '/^$/d' | wc -l | tr -d ' ')
                     if [ "$TASK_COUNT" -eq 0 ]; then
                         echo "MAX_TASK_NOT_FOUND user=$USER_ID"
