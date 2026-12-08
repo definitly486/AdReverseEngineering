@@ -15,6 +15,12 @@ import android.content.pm.ServiceInfo
 import android.os.Build
 import android.os.IBinder
 import android.os.PowerManager
+import android.graphics.Color
+import android.graphics.PixelFormat
+import android.provider.Settings
+import android.view.Gravity
+import android.view.View
+import android.view.WindowManager
 import android.util.Log
 
 /**
@@ -27,12 +33,17 @@ class BackgroundViewingService : Service() {
     private var modeWakeLock: PowerManager.WakeLock? = null
     private val watchdogHandler = Handler(Looper.getMainLooper())
     @Volatile private var maxAdActivity: Activity? = null
+    private var adCoverView: View? = null
+    private var adCoverWindowManager: WindowManager? = null
 
     private val activityLifecycle = object : Application.ActivityLifecycleCallbacks {
         override fun onActivityResumed(activity: Activity) {
             if (activity.javaClass.name.startsWith("com.applovin.adview.AppLovinFullscreen")) {
                 maxAdActivity = activity
                 Log.i(TAG, "Watchdog tracked MAX Activity: ${activity.javaClass.name}")
+                if (sessionPrefs().getBoolean(KEY_HIDE_AD_VIDEO, false)) {
+                    attachAdContentCover(activity)
+                }
             }
         }
 
@@ -53,6 +64,7 @@ class BackgroundViewingService : Service() {
             val adActive = prefs.getBoolean(KEY_AD_ACTIVE, false)
             val adPending = prefs.getBoolean(KEY_AD_PENDING, false)
             if (!prefs.getBoolean(KEY_INFINITE_MODE, false) && !adActive && !adPending) {
+                removeAdContentCover()
                 Log.i(TAG, "Watchdog idle: no active ad and infinite mode is disabled")
                 stopSelf()
                 return
@@ -64,7 +76,9 @@ class BackgroundViewingService : Service() {
                 prefs.edit()
                 .putBoolean(KEY_AD_ACTIVE, false)
                 .putBoolean(KEY_AD_PENDING, false)
+                .putBoolean(KEY_HIDE_AD_VIDEO, false)
                 .apply()
+                removeAdContentCover()
                 Log.e(TAG, "AD_DISPLAY_TIMEOUT: elapsed=${elapsed}ms; forcing MAX Activity close")
 
                 val ad = maxAdActivity ?: (application as? AdCoinApplication)?.currentMaxAdActivity
@@ -156,10 +170,101 @@ class BackgroundViewingService : Service() {
     override fun onDestroy() {
         watchdogHandler.removeCallbacks(watchdog)
         application.unregisterActivityLifecycleCallbacks(activityLifecycle)
+        removeAdContentCover()
         maxAdActivity = null
         releaseModeWakeLock()
         super.onDestroy()
         Log.i(TAG, "background session service stopped")
+    }
+
+    /**
+     * Covers only the MAX Activity content rectangle. The Freeform caption bar
+     * is outside decorView's bounds, so Android's minimize/close controls remain
+     * visible and usable. A light opaque cover avoids triggering the black-frame
+     * watchdog while the underlying rewarded video continues playing.
+     */
+    private fun attachAdContentCover(activity: Activity) {
+        if (!Settings.canDrawOverlays(this)) {
+            Log.w(TAG, "Cannot hide MAX video: SYSTEM_ALERT_WINDOW permission is missing")
+            return
+        }
+        val decor = activity.window?.decorView ?: return
+        decor.post {
+            if (activity.isFinishing || activity.isDestroyed ||
+                !sessionPrefs().getBoolean(KEY_HIDE_AD_VIDEO, false)
+            ) return@post
+
+            val width = decor.width
+            val height = decor.height
+            if (width <= 0 || height <= 0) {
+                Log.w(TAG, "Cannot cover MAX content: decor bounds are not ready")
+                return@post
+            }
+
+            val location = IntArray(2)
+            decor.getLocationOnScreen(location)
+            val manager = getSystemService(WINDOW_SERVICE) as WindowManager
+            val existing = adCoverView
+            if (existing != null && existing.parent != null) {
+                val params = existing.layoutParams as? WindowManager.LayoutParams
+                if (params != null) {
+                    params.width = width
+                    params.height = height
+                    params.x = location[0]
+                    params.y = location[1]
+                    runCatching { manager.updateViewLayout(existing, params) }
+                    Log.i(TAG, "MAX_VIDEO_COVER_UPDATED x=" + location[0] + " y=" + location[1] + " width=" + width + " height=" + height)
+                    return@post
+                }
+            }
+
+            val cover = View(this).apply {
+                setBackgroundColor(Color.rgb(246, 246, 246))
+                isClickable = true
+                isFocusable = false
+                importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+            }
+            val windowType = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
+            } else {
+                @Suppress("DEPRECATION")
+                WindowManager.LayoutParams.TYPE_SYSTEM_ALERT
+            }
+            val params = WindowManager.LayoutParams(
+                width,
+                height,
+                windowType,
+                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                    WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+                PixelFormat.OPAQUE
+            ).apply {
+                gravity = Gravity.TOP or Gravity.LEFT
+                x = location[0]
+                y = location[1]
+                title = "AdReverse hidden MAX video"
+            }
+            try {
+                manager.addView(cover, params)
+                adCoverView = cover
+                adCoverWindowManager = manager
+                Log.i(TAG, "MAX_VIDEO_COVER_ATTACHED x=" + location[0] + " y=" + location[1] + " width=" + width + " height=" + height)
+            } catch (error: Exception) {
+                Log.e(TAG, "Unable to cover MAX ad content", error)
+            }
+        }
+    }
+
+    private fun removeAdContentCover() {
+        val cover = adCoverView ?: return
+        val manager = adCoverWindowManager
+            ?: (getSystemService(WINDOW_SERVICE) as? WindowManager)
+        adCoverView = null
+        adCoverWindowManager = null
+        if (manager != null) {
+            runCatching { manager.removeView(cover) }
+                .onFailure { Log.w(TAG, "Unable to remove MAX video cover", it) }
+        }
+        Log.i(TAG, "MAX_VIDEO_COVER_REMOVED")
     }
 
     /**
@@ -250,6 +355,7 @@ class BackgroundViewingService : Service() {
         const val KEY_LAST_REWARD_AT = "last_reward_at"
         const val KEY_AD_ACTIVE = "ad_active"
         const val KEY_AD_PENDING = "ad_pending"
+        const val KEY_HIDE_AD_VIDEO = "hide_ad_video"
         private const val AD_DISPLAY_TIMEOUT_MS = 90_000L
         private const val WATCHDOG_INTERVAL_MS = 1_000L
 
@@ -266,9 +372,12 @@ class BackgroundViewingService : Service() {
             }
         }
 
-        fun onAdShowRequested(context: android.content.Context) {
+        fun onAdShowRequested(context: android.content.Context, hideVideo: Boolean = false) {
             val prefs = context.getSharedPreferences(PREFS_NAME, android.content.Context.MODE_PRIVATE)
-            prefs.edit().putBoolean(KEY_AD_PENDING, true).apply()
+            prefs.edit()
+                .putBoolean(KEY_AD_PENDING, true)
+                .putBoolean(KEY_HIDE_AD_VIDEO, hideVideo)
+                .apply()
             Log.i(TAG, "MAX show requested; starting watchdog before fullscreen Activity launch")
             start(context)
         }
@@ -290,6 +399,7 @@ class BackgroundViewingService : Service() {
             prefs.edit()
                 .putBoolean(KEY_AD_ACTIVE, false)
                 .putBoolean(KEY_AD_PENDING, false)
+                .putBoolean(KEY_HIDE_AD_VIDEO, false)
                 .apply()
             Log.i(TAG, "MAX ad hidden; active display timer cleared")
             if (!prefs.getBoolean(KEY_INFINITE_MODE, false)) stop(context)
