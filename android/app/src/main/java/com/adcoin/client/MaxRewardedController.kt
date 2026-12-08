@@ -244,7 +244,7 @@ class MaxRewardedController(
         else -> null
     }
 
-    fun show(): Boolean {
+    fun show(hideVideo: Boolean = false): Boolean {
         val blockedBy = showBlockReason()
         if (blockedBy != null) {
             Log.i("AdCoin.MaxRewarded", "show() blocked: $blockedBy")
@@ -264,7 +264,7 @@ class MaxRewardedController(
             autoCloser?.startWatchingForClose()
             // Register the watchdog before MAX launches its fullscreen Activity,
             // so the service can observe that Activity's onResume callback.
-            BackgroundViewingService.onAdShowRequested(activity)
+            BackgroundViewingService.onAdShowRequested(activity, hideVideo)
             rewardedAd.showAd()
             Log.i("AdCoin.MaxRewarded", "showAd() accepted; waiting for onAdDisplayed()")
             true
