@@ -97,18 +97,16 @@ jobs:
           retention-days: 30
 
       - name: Publish GitHub Release
-        if: github.ref_name != 'fix/work-profile-accessibility-bridge'
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: black-overlay-${{ github.run_number }}
-          name: Latest build #${{ github.run_number }} — black overlay (${{ github.sha }})
+          tag_name: ${{ github.ref_name == 'fix/work-profile-accessibility-bridge' && format('profile-bridge-{0}', github.run_number) || format('black-overlay-{0}', github.run_number) }}
+          name: ${{ github.ref_name == 'fix/work-profile-accessibility-bridge' && format('Profile bridge build #{0} ({1})', github.run_number, github.sha) || format('Latest build #{0} — black overlay ({1})', github.run_number, github.sha) }}
           body: |
-            Автоматическая сборка ветки `feature/full-screen-black-overlay-64bd67b`.
+            Автоматическая сборка ветки `${{ github.ref_name }}`.
 
-            Исходный коммит: 64bd67bbb44a86308476f1ec49f6f0ee299eb33a
             Commit сборки: ${{ github.sha }}
-          target_commitish: feature/full-screen-black-overlay-64bd67b
-          files: android/app/build/outputs/apk/release/AdCoin-black-overlay-*.apk
+          target_commitish: ${{ github.ref_name }}
+          files: android/app/build/outputs/apk/release/AdCoin-*.apk
           fail_on_unmatched_files: true
-          make_latest: true
+          make_latest: ${{ github.ref_name != 'fix/work-profile-accessibility-bridge' }}
           generate_release_notes: true
