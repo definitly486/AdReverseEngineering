@@ -393,6 +393,24 @@ class BackgroundViewingService : Service() {
             if (!prefs.getBoolean(KEY_INFINITE_MODE, false)) stop(context)
         }
 
+        /**
+         * Called when the user brings AdReverse's own window to the foreground.
+         * Stop masking MAX's renderer without closing the ad or changing its
+         * playback/callback lifecycle.
+         */
+        fun onMainActivityForegrounded(context: android.content.Context) {
+            val prefs = context.getSharedPreferences(PREFS_NAME, android.content.Context.MODE_PRIVATE)
+            if (!prefs.getBoolean(KEY_HIDE_AD_VIDEO, false)) return
+            prefs.edit().putBoolean(KEY_HIDE_AD_VIDEO, false).apply()
+            Log.i(TAG, "AdReverse window focused; MAX video masking disabled")
+            if (prefs.getBoolean(KEY_AD_ACTIVE, false) ||
+                prefs.getBoolean(KEY_AD_PENDING, false) ||
+                prefs.getBoolean(KEY_INFINITE_MODE, false)
+            ) {
+                start(context)
+            }
+        }
+
         fun stop(context: android.content.Context) {
             val prefs = context.getSharedPreferences(PREFS_NAME, android.content.Context.MODE_PRIVATE)
             if (prefs.getBoolean(KEY_AD_ACTIVE, false) ||
