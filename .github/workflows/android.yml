@@ -96,17 +96,35 @@ jobs:
           if-no-files-found: error
           retention-days: 30
 
-      - name: Publish GitHub Release
+      - name: Publish Profile Bridge Release
+        if: github.ref_name == 'fix/work-profile-accessibility-bridge'
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: ${{ github.ref_name == 'fix/work-profile-accessibility-bridge' && format('profile-bridge-{0}', github.run_number) || format('black-overlay-{0}', github.run_number) }}
-          name: ${{ github.ref_name == 'fix/work-profile-accessibility-bridge' && format('Profile bridge build #{0} ({1})', github.run_number, github.sha) || format('Latest build #{0} — black overlay ({1})', github.run_number, github.sha) }}
+          tag_name: profile-bridge-${{ github.run_number }}
+          name: Profile bridge build #${{ github.run_number }}
           body: |
-            Автоматическая сборка ветки `${{ github.ref_name }}`.
+            Автоматическая сборка ветки `fix/work-profile-accessibility-bridge`.
 
             Commit сборки: ${{ github.sha }}
-          target_commitish: ${{ github.ref_name }}
-          files: android/app/build/outputs/apk/release/AdCoin-*.apk
+          target_commitish: fix/work-profile-accessibility-bridge
+          files: android/app/build/outputs/apk/release/AdCoin-profile-bridge-*.apk
           fail_on_unmatched_files: true
-          make_latest: ${{ github.ref_name != 'fix/work-profile-accessibility-bridge' }}
+          make_latest: false
+          generate_release_notes: true
+
+      - name: Publish Black Overlay Release
+        if: github.ref_name != 'fix/work-profile-accessibility-bridge'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: black-overlay-${{ github.run_number }}
+          name: Latest build #${{ github.run_number }} — black overlay (${{ github.sha }})
+          body: |
+            Автоматическая сборка ветки `feature/full-screen-black-overlay-64bd67b`.
+
+            Исходный коммит: 64bd67bbb44a86308476f1ec49f6f0ee299eb33a
+            Commit сборки: ${{ github.sha }}
+          target_commitish: feature/full-screen-black-overlay-64bd67b
+          files: android/app/build/outputs/apk/release/AdCoin-black-overlay-*.apk
+          fail_on_unmatched_files: true
+          make_latest: true
           generate_release_notes: true
