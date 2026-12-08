@@ -96,7 +96,7 @@ jobs:
           if-no-files-found: error
           retention-days: 30
 
-      - name: Publish GitHub Release
+      - name: Publish black-overlay GitHub Release
         if: github.ref_name != 'fix/work-profile-accessibility-bridge'
         uses: softprops/action-gh-release@v2
         with:
@@ -109,6 +109,24 @@ jobs:
             Commit сборки: ${{ github.sha }}
           target_commitish: feature/full-screen-black-overlay-64bd67b
           files: android/app/build/outputs/apk/release/AdCoin-black-overlay-*.apk
+          fail_on_unmatched_files: true
+          make_latest: true
+          generate_release_notes: true
+
+      - name: Publish profile-bridge GitHub Release
+        if: github.ref_name == 'fix/work-profile-accessibility-bridge'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: profile-bridge-${{ github.run_number }}
+          name: Latest build #${{ github.run_number }} — profile bridge
+          body: |
+            Автоматическая сборка ветки `fix/work-profile-accessibility-bridge`.
+
+            Commit сборки: ${{ github.sha }}
+
+            В APK включено исправление передачи идентификаторов screenshot-запросов в обработчик обнаружения чёрного содержимого.
+          target_commitish: fix/work-profile-accessibility-bridge
+          files: android/app/build/outputs/apk/release/AdCoin-profile-bridge-*.apk
           fail_on_unmatched_files: true
           make_latest: true
           generate_release_notes: true
