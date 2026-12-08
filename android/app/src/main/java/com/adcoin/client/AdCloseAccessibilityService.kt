@@ -52,6 +52,7 @@ class AdCloseAccessibilityService : AccessibilityService() {
     )
     @Volatile private var visibleMaxTaskWindows: List<MaxTaskWindow> = emptyList()
     private val blackWindowCloseInFlight = ConcurrentHashMap.newKeySet<String>()
+    private val profileDisplayCaptureInFlight = java.util.concurrent.atomic.AtomicBoolean(false)
     // Screenshot callbacks and full-frame bitmap conversion must never run on the UI thread.
     private val screenshotThread = HandlerThread("adcoin-screenshot").apply { start() }
     private val screenshotHandler = Handler(screenshotThread.looper)
@@ -327,7 +328,10 @@ class AdCloseAccessibilityService : AccessibilityService() {
      */
     private fun captureUnmappedMaxTasks(tasks: List<MaxTaskWindow>, expectedPackage: String) {
         if (tasks.isEmpty()) return
-        val requestId = beginSharedScreenshot("profile-display-fallback") ?: return
+        if (!profileDisplayCaptureInFlight.compareAndSet(false, true)) {
+            Log.d(TAG, "MAX_PROFILE_SCREENSHOT_SKIP reason=in_flight tasks=${tasks.size}")
+            return
+        }
         Thread({
             try {
                 val command = "screencap -p"
@@ -377,7 +381,7 @@ class AdCloseAccessibilityService : AccessibilityService() {
             } catch (error: Throwable) {
                 Log.e(TAG, "MAX_PROFILE_SCREENSHOT_ERROR package=$expectedPackage", error)
             } finally {
-                endSharedScreenshot(requestId)
+                profileDisplayCaptureInFlight.set(false)
             }
         }, "max-profile-display-screenshot").start()
     }
