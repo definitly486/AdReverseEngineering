@@ -586,17 +586,33 @@ class AdCloseAccessibilityService : AccessibilityService() {
             )
             if (delta <= 24) return@forEachIndexed
 
-            val command = "am task resize ${task.taskId} ${target.left} ${target.top} ${target.right} ${target.bottom}"
+            // ActivityManagerShellCommand parses task bounds as ONE comma-separated
+            // argument. Passing four separate coordinates makes "am task resize"
+            // reject the request, leaving the original MAX window dimensions intact.
+            val boundsArg = "${target.left},${target.top},${target.right},${target.bottom}"
+            val command = "am task resize ${task.taskId} $boundsArg"
             runCatching {
                 val process = Shizuku.newProcess(arrayOf("sh", "-c", command), null, null)
                 val output = process.inputStream.bufferedReader().use { it.readText() }.trim()
+                val error = process.errorStream.bufferedReader().use { it.readText() }.trim()
                 val exitCode = process.waitFor()
                 Log.i(
                     TAG,
                     "MAX_TASK_ARRANGE_EXIT=$exitCode taskId=${task.taskId} userId=${task.userId} " +
-                        "from=${task.bounds} to=$target output=$output"
+                        "from=${task.bounds} requested=$target output=$output error=$error"
                 )
-                if (exitCode == 0) changed = true
+
+                // A zero exit code only means the shell command was accepted.
+                // Verify the actual task bounds before reporting a successful resize.
+                val verified = queryVisibleMaxTaskWindows(task.packageName)
+                    .firstOrNull { it.taskId == task.taskId && it.userId == task.userId }
+                val applied = verified?.bounds == target
+                Log.i(
+                    TAG,
+                    "MAX_TASK_ARRANGE_VERIFY taskId=${task.taskId} userId=${task.userId} " +
+                        "expected=$target actual=${verified?.bounds} applied=$applied"
+                )
+                if (exitCode == 0 && applied) changed = true
             }.onFailure {
                 Log.e(TAG, "MAX_TASK_ARRANGE_FAILED taskId=${task.taskId} userId=${task.userId} target=$target", it)
             }
