@@ -562,8 +562,11 @@ class AdCloseAccessibilityService : AccessibilityService() {
         val displayHeight = resources.displayMetrics.heightPixels
         if (displayWidth <= 0 || displayHeight <= 0) return false
 
-        val windowWidth = (displayWidth * 0.50f).toInt().coerceAtLeast(1)
-        val windowHeight = (displayHeight * 0.34f).toInt().coerceAtLeast(1)
+        // Keep the full horizontal layout so MAX CTA/close controls remain
+        // exposed to Accessibility, but reduce the video viewport vertically.
+        // The detector still captures the complete resized task window.
+        val windowWidth = (displayWidth * 0.50f).toInt().coerceAtLeast(320)
+        val windowHeight = (displayHeight * 0.20f).toInt().coerceAtLeast(320)
         val gap = (displayHeight * 0.025f).toInt()
         val left = (displayWidth - windowWidth) / 2
         val totalHeight = windowHeight * 2 + gap
