@@ -186,8 +186,8 @@ class BackgroundViewingService : Service() {
     }
 
     /**
-     * Covers only the MAX Activity content rectangle. The Freeform caption bar
-     * is outside decorView's bounds, so Android's minimize/close controls remain
+     * Covers only android.R.id.content, not the DecorCaptionView. The Freeform
+     * caption controls therefore remain visible and usable.
      * visible and usable. A light opaque cover avoids triggering the black-frame
      * watchdog while the underlying rewarded video continues playing.
      */
@@ -196,21 +196,21 @@ class BackgroundViewingService : Service() {
             Log.w(TAG, "Cannot hide MAX video: SYSTEM_ALERT_WINDOW permission is missing")
             return
         }
-        val decor = activity.window?.decorView ?: return
-        decor.post {
+        val contentView = activity.findViewById<View>(android.R.id.content) ?: return
+        contentView.post {
             if (activity.isFinishing || activity.isDestroyed ||
                 !sessionPrefs().getBoolean(KEY_HIDE_AD_VIDEO, false)
             ) return@post
 
-            val width = decor.width
-            val height = decor.height
+            val width = contentView.width
+            val height = contentView.height
             if (width <= 0 || height <= 0) {
                 Log.w(TAG, "Cannot cover MAX content: decor bounds are not ready")
                 return@post
             }
 
             val location = IntArray(2)
-            decor.getLocationOnScreen(location)
+            contentView.getLocationOnScreen(location)
             val manager = getSystemService(WINDOW_SERVICE) as WindowManager
             val existing = adCoverView
             if (existing != null && existing.parent != null) {
