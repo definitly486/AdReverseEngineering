@@ -533,15 +533,12 @@ class AdCloseAccessibilityService : AccessibilityService() {
                 val userId = Regex("\\bU=(\\d+)").find(block)?.groupValues?.get(1)?.toIntOrNull() ?: return@mapNotNull null
                 val b = Regex("bounds=\\[(\\d+),(\\d+)\\]\\[(\\d+),(\\d+)\\]").find(block) ?: return@mapNotNull null
                 val bounds = Rect(b.groupValues[1].toInt(), b.groupValues[2].toInt(), b.groupValues[3].toInt(), b.groupValues[4].toInt())
-                val display = resources.displayMetrics
-                val isFullDisplayTask = bounds.left <= 0 && bounds.top <= 0 &&
-                    bounds.right >= display.widthPixels && bounds.bottom >= display.heightPixels
-                if (bounds.isEmpty || isFullDisplayTask) {
-                    if (isFullDisplayTask) {
-                        Log.w(TAG, "MAX_TASK_REJECTED reason=full_display_task taskId=$taskId userId=$userId bounds=$bounds")
-                    }
+                if (bounds.isEmpty) {
                     null
                 } else {
+                    // Keep fullscreen MAX tasks in the snapshot too. Excluding them
+                    // here made the Freeform repair path blind to the exact failure
+                    // state we need to recover from.
                     MaxTaskWindow(taskId, userId, bounds, expectedPackage)
                 }
             }.distinctBy { it.taskId }
@@ -554,7 +551,7 @@ class AdCloseAccessibilityService : AccessibilityService() {
      * visible, and never resize a task that was not identified as MAX.
      */
     private fun arrangeMaxFreeformTasks(tasks: List<MaxTaskWindow>): Boolean {
-        if (tasks.size != 2 || !Shizuku.pingBinder() ||
+        if (tasks.isEmpty() || tasks.size > 2 || !Shizuku.pingBinder() ||
             Shizuku.checkSelfPermission() != PackageManager.PERMISSION_GRANTED
         ) return false
 
@@ -564,24 +561,40 @@ class AdCloseAccessibilityService : AccessibilityService() {
 
         val windowWidth = (displayWidth * 0.50f).toInt().coerceAtLeast(1)
         val windowHeight = (displayHeight * 0.34f).toInt().coerceAtLeast(1)
-        val gap = (displayHeight * 0.025f).toInt()
         val left = (displayWidth - windowWidth) / 2
-        val totalHeight = windowHeight * 2 + gap
-        val firstTop = ((displayHeight - totalHeight) / 2).coerceAtLeast(0)
 
-        // Stable ordering: primary profile first, then the secondary profile.
-        val ordered = tasks.sortedWith(compareBy<MaxTaskWindow> { it.userId }.thenBy { it.taskId })
+        // With two profile ads keep the established vertical stack. If only one
+        // MAX task exists, leave a valid Freeform window untouched, but recover
+        // it if Android/OEM has expanded that task to almost the whole display.
+        val targets: List<Pair<MaxTaskWindow, Rect>> = if (tasks.size == 2) {
+            val gap = (displayHeight * 0.025f).toInt()
+            val totalHeight = windowHeight * 2 + gap
+            val firstTop = ((displayHeight - totalHeight) / 2).coerceAtLeast(0)
+            tasks.sortedWith(compareBy<MaxTaskWindow> { it.userId }.thenBy { it.taskId })
+                .mapIndexed { index, task ->
+                    val top = firstTop + index * (windowHeight + gap)
+                    task to Rect(left, top, left + windowWidth, top + windowHeight)
+                }
+        } else {
+            val task = tasks.single()
+            val isExpandedToFullscreen =
+                task.bounds.left <= 24 && task.bounds.top <= 24 &&
+                    task.bounds.width() >= displayWidth * 0.90f &&
+                    task.bounds.height() >= displayHeight * 0.90f
+            if (!isExpandedToFullscreen) return false
+            val top = ((displayHeight - windowHeight) / 2).coerceAtLeast(0)
+            listOf(task to Rect(left, top, left + windowWidth, top + windowHeight))
+        }
+
         var changed = false
-        ordered.forEachIndexed { index, task ->
-            val top = firstTop + index * (windowHeight + gap)
-            val target = Rect(left, top, left + windowWidth, top + windowHeight)
+        targets.forEach { (task, target) ->
             val delta = maxOf(
                 kotlin.math.abs(task.bounds.left - target.left),
                 kotlin.math.abs(task.bounds.top - target.top),
                 kotlin.math.abs(task.bounds.right - target.right),
                 kotlin.math.abs(task.bounds.bottom - target.bottom)
             )
-            if (delta <= 24) return@forEachIndexed
+            if (delta <= 24) return@forEach
 
             val command = "am task resize ${task.taskId} ${target.left} ${target.top} ${target.right} ${target.bottom}"
             runCatching {
