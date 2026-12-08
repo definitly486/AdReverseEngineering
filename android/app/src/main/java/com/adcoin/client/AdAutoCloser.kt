@@ -81,11 +81,21 @@ class AdAutoCloser(
         val watcher = object : Runnable {
             override fun run() {
                 if (!prefs.getBoolean(KEY_ACTIVE, false)) return
-                if (SystemClock.elapsedRealtime() - startedAt >= timeoutMs) {
-                    onLog("MAX Activity не появилась до таймаута; наблюдение остановлено.")
+
+                val elapsed = SystemClock.elapsedRealtime() - startedAt
+                val currentAd = adActivity
+                val liveAdObserved = currentAd != null &&
+                    !currentAd.isFinishing && !currentAd.isDestroyed
+
+                // timeoutMs is a no-show timeout, not a maximum ad-viewing
+                // duration. A live MAX window must remain watched until MAX
+                // reports onAdHidden (or the Activity is actually gone).
+                if (elapsed >= timeoutMs && !liveAdObserved) {
+                    onLog("MAX Activity не появилась или уже закрыта; наблюдение остановлено.")
                     stop()
                     return
                 }
+
                 main.postDelayed(this, WATCH_INTERVAL_MS)
             }
         }
