@@ -549,12 +549,14 @@ class AdCloseAccessibilityService : AccessibilityService() {
     }
 
     /**
-     * Arrange exactly two visible MAX freeform tasks as a centered vertical
-     * stack. Keep the existing size/position untouched when only one ad is
-     * visible, and never resize a task that was not identified as MAX.
+     * Place each visible MAX task as soon as it is discovered:
+     * primary user (0) in the lower slot, work profile (non-zero) in the upper.
+     * If only one profile has launched an ad yet, place that task in its
+     * assigned slot immediately; the next scan fills the other slot.
      */
     private fun arrangeMaxFreeformTasks(tasks: List<MaxTaskWindow>): Boolean {
-        if (tasks.size != 2 || !Shizuku.pingBinder() ||
+        if (tasks.isEmpty() || tasks.size > 2 || tasks.map { it.userId }.distinct().size != tasks.size ||
+            !Shizuku.pingBinder() ||
             Shizuku.checkSelfPermission() != PackageManager.PERMISSION_GRANTED
         ) return false
 
@@ -568,12 +570,13 @@ class AdCloseAccessibilityService : AccessibilityService() {
         val left = (displayWidth - windowWidth) / 2
         val totalHeight = windowHeight * 2 + gap
         val firstTop = ((displayHeight - totalHeight) / 2).coerceAtLeast(0)
+        val lowerTop = firstTop + windowHeight + gap
 
-        // Stable ordering: primary profile first, then the secondary profile.
-        val ordered = tasks.sortedWith(compareBy<MaxTaskWindow> { it.userId }.thenBy { it.taskId })
         var changed = false
-        ordered.forEachIndexed { index, task ->
-            val top = firstTop + index * (windowHeight + gap)
+        tasks.forEach { task ->
+            // Android user 0 is the main profile; the managed/work profile
+            // (for example user 11) always occupies the upper slot.
+            val top = if (task.userId == 0) lowerTop else firstTop
             val target = Rect(left, top, left + windowWidth, top + windowHeight)
             val delta = maxOf(
                 kotlin.math.abs(task.bounds.left - target.left),
@@ -581,7 +584,7 @@ class AdCloseAccessibilityService : AccessibilityService() {
                 kotlin.math.abs(task.bounds.right - target.right),
                 kotlin.math.abs(task.bounds.bottom - target.bottom)
             )
-            if (delta <= 24) return@forEachIndexed
+            if (delta <= 24) return@forEach
 
             val command = "am task resize ${task.taskId} ${target.left} ${target.top} ${target.right} ${target.bottom}"
             runCatching {
@@ -591,6 +594,7 @@ class AdCloseAccessibilityService : AccessibilityService() {
                 Log.i(
                     TAG,
                     "MAX_TASK_ARRANGE_EXIT=$exitCode taskId=${task.taskId} userId=${task.userId} " +
+                        "slot=${if (task.userId == 0) "main-bottom" else "work-top"} " +
                         "from=${task.bounds} to=$target output=$output"
                 )
                 if (exitCode == 0) changed = true
