@@ -109,7 +109,7 @@ jobs:
           target_commitish: fix/work-profile-accessibility-bridge
           files: android/app/build/outputs/apk/release/AdCoin-profile-bridge-*.apk
           fail_on_unmatched_files: true
-          make_latest: false
+          make_latest: true
           generate_release_notes: true
 
       - name: Publish Black Overlay Release
