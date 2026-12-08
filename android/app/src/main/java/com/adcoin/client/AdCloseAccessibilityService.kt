@@ -511,9 +511,19 @@ class AdCloseAccessibilityService : AccessibilityService() {
      * Use the already-authorized Shizuku shell and remove only the MAX task.
      */
     private fun queryVisibleMaxTaskWindows(expectedPackage: String): List<MaxTaskWindow> {
-        if (!expectedPackage.matches(Regex("[A-Za-z0-9_.]+")) || !Shizuku.pingBinder() ||
-            Shizuku.checkSelfPermission() != PackageManager.PERMISSION_GRANTED
-        ) return emptyList()
+        val serviceUserId = android.os.Process.myUid() / 100000
+        if (!expectedPackage.matches(Regex("[A-Za-z0-9_.]+"))) {
+            Log.w(TAG, "MAX_TASK_WINDOWS_QUERY_SKIP reason=invalid_package serviceUserId=$serviceUserId")
+            return emptyList()
+        }
+        if (!Shizuku.pingBinder()) {
+            Log.w(TAG, "MAX_TASK_WINDOWS_QUERY_SKIP reason=shizuku_unavailable serviceUserId=$serviceUserId")
+            return emptyList()
+        }
+        if (Shizuku.checkSelfPermission() != PackageManager.PERMISSION_GRANTED) {
+            Log.w(TAG, "MAX_TASK_WINDOWS_QUERY_SKIP reason=shizuku_permission_missing serviceUserId=$serviceUserId")
+            return emptyList()
+        }
         return runCatching {
             val process = Shizuku.newProcess(arrayOf("sh", "-c", "dumpsys activity activities"), null, null)
             val output = process.inputStream.bufferedReader().use { it.readText() }
