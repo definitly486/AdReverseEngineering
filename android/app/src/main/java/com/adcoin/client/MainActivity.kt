@@ -5,7 +5,6 @@ import android.accessibilityservice.AccessibilityServiceInfo
 import android.content.ComponentName
 import android.content.Intent
 import android.provider.Settings
-import android.net.Uri
 import android.os.Bundle
 import android.content.pm.PackageManager
 import android.widget.Toast
@@ -342,29 +341,14 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun requestBackgroundAd() {
-        if (!Settings.canDrawOverlays(this)) {
-            pendingBackgroundAdLaunch = true
-            showToast("Разрешите AdReverse показывать поверх окон, чтобы скрывать видео рекламы")
-            try {
-                startActivity(
-                    Intent(
-                        Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
-                        Uri.parse("package:$packageName")
-                    )
-                )
-            } catch (error: Exception) {
-                pendingBackgroundAdLaunch = false
-                Log.e(TAG, "Не удалось открыть настройки наложения окон", error)
-                showToast("Не удалось открыть разрешение отображения поверх окон")
-            }
-            return
-        }
+        // Video hiding is performed inside MAX's Activity; no application
+        // overlay permission is required.
         pendingBackgroundAdLaunch = false
         showBackgroundAd()
     }
 
     private fun tryLaunchPendingBackgroundAd() {
-        if (!pendingBackgroundAdLaunch || !Settings.canDrawOverlays(this)) return
+        if (!pendingBackgroundAdLaunch) return
         val activeController = controllerState.value ?: return
         if (!activeController.isReady()) return
         pendingBackgroundAdLaunch = false
