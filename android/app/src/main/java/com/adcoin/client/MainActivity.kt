@@ -48,6 +48,7 @@ class MainActivity : ComponentActivity() {
     private var adCoinViewModel: AdCoinViewModel? = null
     private var autoFreeformLaunchAttempted = false
     private var pendingBackgroundAdLaunch = false
+    @Volatile private var backgroundAdRequested = false
 
     private val currentProfileId: Int
         get() = android.os.Process.myUid() / 100000
@@ -181,12 +182,21 @@ class MainActivity : ComponentActivity() {
 
                 onAdHidden = {
                     Log.i(TAG, "Реклама закрыта")
-                    runOnUiThread { adCoinViewModel?.onMaxAdHidden() }
+                    runOnUiThread {
+                        backgroundAdRequested = false
+                        adCoinViewModel?.onMaxAdHidden()
+                    }
                 },
 
                 onAdDisplayed = {
                     Log.i(TAG, "Реклама показана")
-                    runOnUiThread { adCoinViewModel?.onMaxAdDisplayed() }
+                    runOnUiThread {
+                        adCoinViewModel?.onMaxAdDisplayed()
+                        if (backgroundAdRequested) {
+                            backgroundAdRequested = false
+                            collapseMaxAdWindow()
+                        }
+                    }
                 },
 
                 autoCloser = closer
@@ -381,11 +391,12 @@ class MainActivity : ComponentActivity() {
             showToast("Нельзя запустить рекламу в фоне: $blockedBy")
             return
         }
+        backgroundAdRequested = true
         if (!activeController.show(hideVideo = true)) {
+            backgroundAdRequested = false
             showToast("Не удалось запустить рекламное окно")
         } else {
-            Log.i(TAG, "Background MAX ad requested; waiting to resize its task")
-            collapseMaxAdWindow()
+            Log.i(TAG, "Background MAX ad requested; waiting for MAX onAdDisplayed")
         }
     }
 
