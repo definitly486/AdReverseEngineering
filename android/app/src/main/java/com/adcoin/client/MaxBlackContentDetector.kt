@@ -124,6 +124,31 @@ internal class MaxBlackContentDetector(
         handler.post { captureNext(0) }
     }
 
+    data class DisplayCaptureTarget(
+        val target: WindowCaptureTarget,
+        val screenshotBounds: Rect
+    )
+
+    /**
+     * Analyze cropped regions from a single display screenshot. The original
+     * task bounds remain the detector identity and close-validation metadata;
+     * userId is never added to the detector state key.
+     */
+    fun scanDisplayScreenshot(
+        bitmap: Bitmap,
+        targets: List<DisplayCaptureTarget>,
+        expectedPackage: String
+    ) {
+        targets.forEach { item ->
+            val bounds = Rect(item.screenshotBounds)
+            if (bounds.isEmpty || !Rect(0, 0, bitmap.width, bitmap.height).contains(bounds)) {
+                Log.w(TAG, "PROFILE_DISPLAY_REGION_INVALID taskId=${item.target.taskId} userId=${item.target.userId} bounds=$bounds")
+            } else {
+                analyzeBitmap(bitmap, bounds, expectedPackage, item.target)
+            }
+        }
+    }
+
     private fun analyzeBitmap(
         bitmap: Bitmap,
         windowRect: Rect,
