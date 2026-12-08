@@ -3,6 +3,7 @@ package com.adcoin.client
 import android.accessibilityservice.AccessibilityService
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.graphics.Color
 import android.graphics.Rect
 import android.graphics.Path
@@ -293,11 +294,13 @@ class AdCloseAccessibilityService : AccessibilityService() {
             return
         }
 
+        val mappedTaskKeys = targets.map { "${it.taskId}:${it.userId}" }.toSet()
+        val unmappedTasks = tasks.filter { "${it.taskId}:${it.userId}" !in mappedTaskKeys }
         if (targets.isNotEmpty()) {
             Log.i(
                 TAG,
                 "MAX_WINDOW_CAPTURE_BATCH package=$expectedPackage tasks=${tasks.size} " +
-                    "mapped=${targets.size} snapshots=${attempt + 1}"
+                    "mapped=${targets.size} unmapped=${unmappedTasks.size} snapshots=${attempt + 1}"
             )
             blackContentDetector.scanWindows(
                 targets.map {
@@ -310,13 +313,73 @@ class AdCloseAccessibilityService : AccessibilityService() {
                 },
                 expectedPackage
             )
-        } else {
-            Log.w(
-                TAG,
-                "MAX_WINDOW_CAPTURE_SKIP reason=no_matching_accessibility_window tasks=${tasks.size} " +
-                    "mappedTaskWindows=${accumulatedTargets.size} attempts=${attempt + 1}"
-            )
         }
+        if (unmappedTasks.isNotEmpty()) {
+            captureUnmappedMaxTasks(unmappedTasks, expectedPackage)
+        }
+    }
+
+    /**
+     * AccessibilityService.windows is scoped to one Android user. For a real
+     * MAX task owned by another profile, capture the composed display through
+     * the already-authorized Shizuku shell and analyze only that task's bounds.
+     * This is a fallback, not a guessed Accessibility-window association.
+     */
+    private fun captureUnmappedMaxTasks(tasks: List<MaxTaskWindow>, expectedPackage: String) {
+        if (tasks.isEmpty()) return
+        val requestId = beginSharedScreenshot("profile-display-fallback") ?: return
+        Thread({
+            try {
+                val command = "screencap -p"
+                val process = Shizuku.newProcess(arrayOf("sh", "-c", command), null, null)
+                val png = process.inputStream.use { it.readBytes() }
+                val exitCode = process.waitFor()
+                if (exitCode != 0 || png.isEmpty()) {
+                    Log.w(TAG, "MAX_PROFILE_SCREENSHOT_FAILED exit=$exitCode bytes=${png.size}")
+                    return@Thread
+                }
+                val bitmap = BitmapFactory.decodeByteArray(png, 0, png.size)
+                if (bitmap == null) {
+                    Log.w(TAG, "MAX_PROFILE_SCREENSHOT_DECODE_FAILED bytes=${png.size}")
+                    return@Thread
+                }
+                try {
+                    val display = resources.displayMetrics
+                    val scaleX = bitmap.width.toFloat() / display.widthPixels.coerceAtLeast(1)
+                    val scaleY = bitmap.height.toFloat() / display.heightPixels.coerceAtLeast(1)
+                    val targets = tasks.mapNotNull { task ->
+                        val scaled = Rect(
+                            (task.bounds.left * scaleX).toInt(),
+                            (task.bounds.top * scaleY).toInt(),
+                            (task.bounds.right * scaleX).toInt(),
+                            (task.bounds.bottom * scaleY).toInt()
+                        )
+                        if (scaled.isEmpty || !Rect(0, 0, bitmap.width, bitmap.height).contains(scaled)) {
+                            Log.w(TAG, "MAX_PROFILE_SCREENSHOT_TARGET_INVALID taskId=${task.taskId} userId=${task.userId} bounds=${task.bounds} screenshot=${bitmap.width}x${bitmap.height}")
+                            null
+                        } else {
+                            MaxBlackContentDetector.WindowCaptureTarget(
+                                -1, Rect(task.bounds), task.taskId, task.userId
+                            ) to scaled
+                        }
+                    }
+                    Log.i(TAG, "MAX_PROFILE_SCREENSHOT_OK package=$expectedPackage tasks=${targets.size} bitmap=${bitmap.width}x${bitmap.height}")
+                    blackContentDetector.scanDisplayScreenshot(
+                        bitmap,
+                        targets.map { (target, scaledBounds) ->
+                            MaxBlackContentDetector.DisplayCaptureTarget(target, scaledBounds)
+                        },
+                        expectedPackage
+                    )
+                } finally {
+                    bitmap.recycle()
+                }
+            } catch (error: Throwable) {
+                Log.e(TAG, "MAX_PROFILE_SCREENSHOT_ERROR package=$expectedPackage", error)
+            } finally {
+                endSharedScreenshot(requestId)
+            }
+        }, "max-profile-display-screenshot").start()
     }
 
     private fun resolveMaxWindowCaptureTargets(
@@ -549,29 +612,22 @@ class AdCloseAccessibilityService : AccessibilityService() {
                 }
             }.distinctBy { it.taskId }
 
-            // AccessibilityService.windows is scoped to the Android user that
-            // owns this service instance. Never ask one profile's service to
-            // resolve another profile's task: that profile has its own enabled
-            // AdCloseAccessibilityService instance and its own scan pipeline.
-            // This prevents a permanently unmapped foreign task from delaying
-            // or suppressing scans for the local profile.
+            // The privileged task list is device-wide. Accessibility windows are
+            // user-scoped, so a task from another profile may have no matching
+            // AccessibilityWindowInfo in this service. Keep every real MAX task:
+            // local windows use takeScreenshotOfWindow(), while unmatched profile
+            // tasks are checked against their exact screen rectangle using a
+            // Shizuku screencap fallback below.
             val serviceUserId = android.os.Process.myUid() / 100000
-            val localTasks = discoveredTasks.filter { it.userId == serviceUserId }
-            val foreignTasks = discoveredTasks.filter { it.userId != serviceUserId }
+            val localCount = discoveredTasks.count { it.userId == serviceUserId }
+            val foreignCount = discoveredTasks.size - localCount
             Log.i(
                 TAG,
                 "MAX_TASK_WINDOWS_PROFILE_SCOPE serviceUserId=$serviceUserId " +
-                    "discovered=${discoveredTasks.size} local=${localTasks.size} " +
-                    "foreignIgnored=${foreignTasks.size}"
+                    "discovered=${discoveredTasks.size} local=$localCount " +
+                    "foreignFallback=$foreignCount"
             )
-            if (foreignTasks.isNotEmpty()) {
-                Log.d(
-                    TAG,
-                    "MAX_TASK_WINDOWS_FOREIGN_PROFILE_OWNED_BY_OTHER_SERVICE " +
-                        foreignTasks.joinToString { "taskId=${it.taskId}/user=${it.userId}/bounds=${it.bounds}" }
-                )
-            }
-            localTasks
+            discoveredTasks
         }.onFailure { Log.w(TAG, "MAX_TASK_WINDOWS_QUERY_FAILED package=$expectedPackage", it) }.getOrDefault(emptyList())
     }
 
