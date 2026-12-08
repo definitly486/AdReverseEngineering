@@ -20,6 +20,7 @@ class AdAutoCloser(
     private val main = Handler(Looper.getMainLooper())
     @Volatile private var adActivity: Activity? = null
     private var tick: Runnable? = null
+    private var lastHeartbeatAt: Long = 0L
     @Volatile private var adPackageName: String? = null
     @Volatile private var armedAtElapsed: Long = 0L
 
@@ -96,9 +97,15 @@ class AdAutoCloser(
                     return
                 }
 
+                val now = SystemClock.elapsedRealtime()
+                if (now - lastHeartbeatAt >= PROFILE_HEARTBEAT_INTERVAL_MS) {
+                    lastHeartbeatAt = now
+                    ProfileAdWatchState.publish(true, armedAtElapsed, adPackageName)
+                }
                 main.postDelayed(this, WATCH_INTERVAL_MS)
             }
         }
+        lastHeartbeatAt = startedAt
         tick = watcher
         main.postDelayed(watcher, WATCH_INTERVAL_MS)
     }
@@ -142,6 +149,7 @@ class AdAutoCloser(
             .putString(KEY_LAST_RESULT, "diagnostics stopped; no input was sent")
             .apply()
         armedAtElapsed = 0L
+        lastHeartbeatAt = 0L
         adPackageName = null
         ProfileAdWatchState.publish(false, 0L, null)
         // Keep the last Activity reference until Android reports destruction.
@@ -160,6 +168,7 @@ class AdAutoCloser(
         const val KEY_LAST_RESULT = "last_result"
         const val KEY_AD_PACKAGE = "ad_package"
         private const val WATCH_INTERVAL_MS = 1_000L
+        private const val PROFILE_HEARTBEAT_INTERVAL_MS = 30_000L
         private const val TAG = "AdCoin.AutoClose"
     }
 }
