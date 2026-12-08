@@ -90,7 +90,7 @@
                 android:minHeight="80dp" />
         </activity>
 
-        <!-- Keep MAX fullscreen ads in their own task so AdReverse stays visible. -->
+        <!-- MAX activities share the host task so they inherit its Freeform window bounds. -->
         <activity
             android:name="com.applovin.adview.AppLovinFullscreenActivity"
             android:resizeableActivity="true">
