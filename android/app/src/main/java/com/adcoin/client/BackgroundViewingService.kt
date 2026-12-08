@@ -268,8 +268,8 @@ class BackgroundViewingService : Service() {
                                 found++
                                 Log.i(
                                     TAG,
-                                    "MAX_VIDEO_MASK_WINDOW class=\${view.javaClass.name} " +
-                                        "bounds=\${position[0]},\${position[1]} \${view.width}x\${view.height}"
+                                    "MAX_VIDEO_MASK_WINDOW class=${view.javaClass.name} " +
+                                        "bounds=${position[0]},${position[1]} ${view.width}x${view.height}"
                                 )
                             }.onFailure {
                                 Log.e(TAG, "Unable to place MAX video mask", it)
@@ -290,7 +290,7 @@ class BackgroundViewingService : Service() {
                         }
                     }
 
-                    Log.i(TAG, "MAX_VIDEO_MASK_SCAN attempt=$attempt found=$found activeMasks=\${videoMaskWindows.size}")
+                    Log.i(TAG, "MAX_VIDEO_MASK_SCAN attempt=$attempt found=$found activeMasks=${videoMaskWindows.size}")
                     attempt++
                     if (attempt < 32) content.postDelayed(this, 250L)
                 }
