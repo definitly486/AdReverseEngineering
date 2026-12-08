@@ -25,7 +25,7 @@ internal class MaxBlackContentDetector(
     private val handler: Handler,
     private val beginScreenshot: () -> Long?,
     private val endScreenshot: (Long) -> Unit,
-    private val onBlackContent: (String, Rect) -> Unit
+    private val onBlackContent: (String, Rect, Long) -> Unit
 ) {
     private data class WindowState(var blackSince: Long = 0L, var reported: Boolean = false, var reportedAt: Long = 0L)
     private val windowStates = LinkedHashMap<String, WindowState>()
