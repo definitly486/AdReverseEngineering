@@ -635,7 +635,8 @@ class MainActivity : ComponentActivity() {
                     else showToast("Не удалось открыть ADB Logcat: $output")
                 }
             } catch (e: Exception) {
-                Log.e(TAG, "Ошибка запуска окна ADB Logcat", e)                runOnUiThread {
+                Log.e(TAG, "Ошибка запуска окна ADB Logcat", e)
+                this@MainActivity.runOnUiThread {
                     showToast("Ошибка запуска ADB Logcat: ${e.message ?: "неизвестная ошибка"}")
                 }
             }
