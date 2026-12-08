@@ -101,7 +101,7 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: profile-bridge-${{ github.run_number }}
-          name: Profile bridge build #${{ github.run_number }}
+          name: 'Profile bridge build #${{ github.run_number }}'
           body: |
             Автоматическая сборка ветки `fix/work-profile-accessibility-bridge`.
 
@@ -117,7 +117,7 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: black-overlay-${{ github.run_number }}
-          name: Latest build #${{ github.run_number }} — black overlay (${{ github.sha }})
+          name: 'Latest build #${{ github.run_number }} — black overlay (${{ github.sha }})'
           body: |
             Автоматическая сборка ветки `feature/full-screen-black-overlay-64bd67b`.
 
