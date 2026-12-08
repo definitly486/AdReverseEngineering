@@ -1149,68 +1149,114 @@ class AdCloseAccessibilityService : AccessibilityService() {
      * Возвращает первую найденную кнопку (без приоритета).
      * Pair(node, isGooglePlay)
      */
+    /**
+     * Select targets in priority order, not traversal order:
+     * 1) explicit Google Play CTA;
+     * 2) a standalone Install CTA (some creatives expose only "Установить");
+     * 3) an explicit close label/glyph;
+     * 4) a structurally plausible graphic close control.
+     *
+     * This prevents an early top-right mute button from hiding a CTA that
+     * appears later in the Accessibility tree.
+     */
     private fun findFirstTarget(root: AccessibilityNodeInfo): Pair<AccessibilityNodeInfo, Boolean>? {
         val queue = ArrayDeque<AccessibilityNodeInfo>()
+        val nodes = ArrayList<AccessibilityNodeInfo>()
         queue.add(root)
-
-        val now = SystemClock.elapsedRealtime()
-        val aggressive = (now - armedAt) > AGGRESSIVE_AFTER_MS
-        var fallbackTopRight: AccessibilityNodeInfo? = null
 
         while (queue.isNotEmpty()) {
             val node = queue.removeFirst()
+            nodes.add(node)
+            for (i in 0 until node.childCount) {
+                node.getChild(i)?.let(queue::add)
+            }
+        }
 
-            if (node.isVisibleToUser && node.isEnabled) {
-                val label = describe(node)
-                val clickable = node.isClickable || hasClickableParent(node)
+        var installCandidate: AccessibilityNodeInfo? = null
+        var fallbackTopRight: AccessibilityNodeInfo? = null
+        val now = SystemClock.elapsedRealtime()
+        val aggressive = (now - armedAt) > AGGRESSIVE_AFTER_MS
 
-                if (clickable) {
-                    // Google Play must be checked before the generic Install exclusion:
-                    // CTA labels often combine both, e.g. "Install on Google Play".
-                    if (GOOGLE_PLAY_WORDS.any { label.contains(it) }) {
-                        return node to true
-                    }
+        // Pass 1: look through the entire tree for an explicit Google Play CTA.
+        for (node in nodes) {
+            if (!node.isVisibleToUser || !node.isEnabled) continue
+            val label = describe(node)
+            if (!(node.isClickable || hasClickableParent(node))) continue
+            if (GOOGLE_PLAY_WORDS.any { label.contains(it) }) {
+                Log.i(TAG, "TARGET_SELECTED kind=GOOGLE_PLAY label=$label")
+                return node to true
+            }
+            if (installCandidate == null && isInstallLabel(label) &&
+                !isAudioOrPlaybackControl(node)
+            ) {
+                installCandidate = node
+            }
+        }
 
-                    // A standalone Install CTA is not a close target.
-                    val isInstall = isInstallLabel(label)
-                    if (isInstall) {
-                        Log.v(TAG, "skipping Install CTA: $label")
-                    } else {
-                        // Explicit close text / glyph
-                        val isClose = CLOSE_WORDS.any { label.contains(it) } || hasXGlyph(node)
-                        if (isClose) {
-                            return node to false
-                        }
+        // Some ad providers expose only the localized Install button, without
+        // mentioning Google Play in text, description, or resource ID.
+        if (installCandidate != null) {
+            Log.i(TAG, "TARGET_SELECTED kind=INSTALL_CTA label=${describe(installCandidate)}")
+            return installCandidate to true
+        }
 
-                        // Graphic X: top-right shape + small image
-                        if (node.isClickable &&
-                            matchesTopRightCloseShape(node, root) &&
-                            (hasCloseImageChild(node, root) || looksLikeCloseControl(node, root))
-                        ) {
-                            return node to false
-                        }
+        // Pass 2: search for genuine close controls. Audio/video controls are
+        // excluded before any geometric heuristic is allowed to classify them.
+        for (node in nodes) {
+            if (!node.isVisibleToUser || !node.isEnabled) continue
+            val label = describe(node)
+            val clickable = node.isClickable || hasClickableParent(node)
+            if (!clickable || isInstallLabel(label) || isAudioOrPlaybackControl(node)) continue
 
-                        // Aggressive fallback
-                        if (aggressive && node.isClickable && isSmallTopRight(node, root)) {
-                            if (fallbackTopRight == null) {
-                                fallbackTopRight = node
-                            }
-                        }
-                    }
-                }
+            val isClose = CLOSE_WORDS.any { label.contains(it) } || hasXGlyph(node)
+            if (isClose) {
+                Log.i(TAG, "TARGET_SELECTED kind=EXPLICIT_CLOSE label=$label")
+                return node to false
             }
 
-            for (i in 0 until node.childCount) {
-                node.getChild(i)?.let { queue.add(it) }
+            if (node.isClickable &&
+                matchesTopRightCloseShape(node, root) &&
+                (hasCloseImageChild(node, root) || looksLikeCloseControl(node, root))
+            ) {
+                Log.i(TAG, "TARGET_SELECTED kind=GRAPHIC_CLOSE label=$label")
+                return node to false
+            }
+
+            if (aggressive && node.isClickable && isSmallTopRight(node, root) &&
+                !isAudioOrPlaybackControl(node) && fallbackTopRight == null
+            ) {
+                fallbackTopRight = node
             }
         }
 
         if (aggressive && fallbackTopRight != null) {
-            Log.w(TAG, "aggressive mode: clicking small top-right control")
+            Log.w(TAG, "aggressive mode: clicking small top-right control label=${describe(fallbackTopRight)}")
             return fallbackTopRight to false
         }
 
         return null
+    }
+
+    /**
+     * Audio and playback controls can occupy the same top-right area as an ad
+     * close button. Never let geometric close heuristics select these controls.
+     */
+    private fun isAudioOrPlaybackControl(node: AccessibilityNodeInfo): Boolean {
+        val identity = listOfNotNull(
+            node.viewIdResourceName,
+            node.text?.toString(),
+            node.contentDescription?.toString()
+        ).joinToString(" ").lowercase()
+            .replace('_', ' ')
+            .replace('-', ' ')
+        val controlWords = listOf(
+            "mute", "mutetoggle", "unmute", "volume", "sound",
+            "audio", "speaker", "playback", "player", "pause"
+        )
+        return controlWords.any { word ->
+            Regex("(^|[^a-z0-9])${Regex.escape(word)}([^a-z0-9]|$)", RegexOption.IGNORE_CASE)
+                .containsMatchIn(identity)
+        } || identity.contains("🔊") || identity.contains("🔇")
     }
 
     private fun hasCloseImageChild(
@@ -1290,12 +1336,13 @@ class AdCloseAccessibilityService : AccessibilityService() {
     }
 
     private fun isInstallLabel(label: String): Boolean = INSTALL_WORDS.any { word ->
-        Regex("(^|\\W)${Regex.escape(word)}(\\W|$)", RegexOption.IGNORE_CASE)
+        Regex("(?<![\\p{L}\\p{N}])${Regex.escape(word)}(?![\\p{L}\\p{N}])", RegexOption.IGNORE_CASE)
             .containsMatchIn(label)
     }
 
     /** A fallback hint for close controls whose icon is not exposed as ImageView. */
     private fun looksLikeCloseControl(node: AccessibilityNodeInfo, root: AccessibilityNodeInfo): Boolean {
+        if (isAudioOrPlaybackControl(node)) return false
         val rect = Rect().also(node::getBoundsInScreen)
         val rootRect = Rect().also(root::getBoundsInScreen)
         if (rootRect.isEmpty || rect.isEmpty) return false
@@ -1389,7 +1436,7 @@ class AdCloseAccessibilityService : AccessibilityService() {
         private const val KEY_ARMED_AT = "armed_at"
 
         private val INSTALL_WORDS = listOf(
-            "install", "установить"
+            "install", "установить", "download", "скачать", "загрузить"
         )
 
         private val GOOGLE_PLAY_WORDS = listOf(
