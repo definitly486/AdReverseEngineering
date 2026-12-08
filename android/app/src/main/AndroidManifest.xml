@@ -93,9 +93,6 @@
         <!-- Keep MAX fullscreen ads in their own task so AdReverse stays visible. -->
         <activity
             android:name="com.applovin.adview.AppLovinFullscreenActivity"
-            tools:replace="android:launchMode"
-            android:launchMode="singleTask"
-            android:taskAffinity="com.pavloffmedev.dcn.max"
             android:resizeableActivity="true">
             <layout
                 android:defaultWidth="280dp"
@@ -105,9 +102,6 @@
         </activity>
         <activity
             android:name="com.applovin.adview.AppLovinFullscreenImmersiveActivity"
-            tools:replace="android:launchMode"
-            android:launchMode="singleTask"
-            android:taskAffinity="com.pavloffmedev.dcn.max.immersive"
             android:resizeableActivity="true">
             <layout
                 android:defaultWidth="280dp"
