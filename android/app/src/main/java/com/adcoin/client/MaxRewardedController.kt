@@ -44,7 +44,6 @@ class MaxRewardedController(
             // Ask MAX for a fresh placement through the same guarded loader,
             // so its missing-callback watchdog also remains active.
             requestLoad("DISPLAY_TIMEOUT")
-            scheduleLoadRetry("DISPLAY_TIMEOUT")
         }
     }
 
