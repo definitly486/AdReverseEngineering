@@ -491,53 +491,12 @@ class AdCloseAccessibilityService : AccessibilityService() {
             roots.forEach { dumpTree(it) }
         }
 
-        for (root in roots) {
-            val result = findFirstTarget(root) ?: continue
-            val (node, isGooglePlay) = result
-            val rect = Rect().also(node::getBoundsInScreen)
-            val label = describe(node)
+        // Do not tap the creative's own close icon. Rewarded ads must remain
+        // visible until MAX reports completion/black content. Once black content
+        // is confirmed, scheduleBlackContentClose() clicks the Android Freeform
+        // caption close control (and uses the task-scoped fallback if unavailable).
+        Log.v(TAG, "armed; creative close controls intentionally ignored; waiting for system Freeform close trigger")
 
-            val clicked = clickNodeOrParent(node)
-            Log.i(
-                TAG,
-                "clicked first available: type=${if (isGooglePlay) "GOOGLE_PLAY" else "CLOSE"} " +
-                        "label=$label bounds=$rect success=$clicked"
-            )
-
-            prefs.edit()
-                .putLong(AdAutoCloser.KEY_LAST_CLICK, now)
-                .putString(
-                    AdAutoCloser.KEY_LAST_RESULT,
-                    "type=${if (isGooglePlay) "GP" else "X"} label=$label clicked=$clicked"
-                )
-                .apply()
-
-            if (clicked) {
-                if (isGooglePlay) {
-                    // Не даём уйти в магазин
-                    mainHandler.postDelayed({
-                        performGlobalAction(GLOBAL_ACTION_BACK)
-                        Log.i(TAG, "pressed BACK after Google Play click")
-                    }, 350)
-                }
-                return
-            }
-        }
-
-        // Keep the existing Accessibility-node search above. If it cannot see
-        // the graphic X, add a screenshot-based scan as a second independent path.
-        if (now - lastVisualScanAt >= VISUAL_SCAN_INTERVAL_MS) {
-            lastVisualScanAt = now
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                // Keep Android 11+ on the native Accessibility screenshot API.
-                scanForGraphicCloseX(roots)
-            } else {
-                // Android 10 has no AccessibilityService.takeScreenshot().
-                scanForGraphicCloseXAndroid10(roots)
-            }
-        }
-
-        Log.v(TAG, "armed; no Accessibility target; visual X scan requested")
     }
 
     /**
