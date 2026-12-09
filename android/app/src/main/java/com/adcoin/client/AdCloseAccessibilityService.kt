@@ -602,8 +602,12 @@ class AdCloseAccessibilityService : AccessibilityService() {
                                             continue
                                         }
                                         val center = (localCenter.first + bounds.left) to (localCenter.second + bounds.top)
+                                        if (!bounds.contains(center.first, center.second)) {
+                                            Log.w(TAG, "VISUAL_X_REJECT reason=center_outside_window center=$center window=$bounds")
+                                            continue
+                                        }
                                         Log.i(TAG, "VISUAL_X_FOUND center=$center window=$bounds")
-                                        dispatchTap(center.first.toFloat(), center.second.toFloat())
+                                        dispatchTap(center.first.toFloat(), center.second.toFloat(), bounds)
                                         return
                                     } finally {
                                         bitmap.recycle()
@@ -688,7 +692,7 @@ class AdCloseAccessibilityService : AccessibilityService() {
                     if (center != null) {
                         Log.i(TAG, "VISUAL_X_FOUND source=android10 center=$center window=$windowRect")
                         mainHandler.post {
-                            dispatchTap(center.first.toFloat(), center.second.toFloat())
+                            dispatchTap(center.first.toFloat(), center.second.toFloat(), windowRect)
                         }
                         return@Thread
                     }
@@ -775,7 +779,12 @@ class AdCloseAccessibilityService : AccessibilityService() {
             }
         }
 
-        Log.d(TAG, "VISUAL_X_BEST candidate=$bestPoint score=$bestScore coarseRadius=$bestRadius window=$window")
+        val minimumAcceptedScore = MIN_VISUAL_X_SCORE
+        if (bestPoint == null || bestScore < minimumAcceptedScore) {
+            Log.d(TAG, "VISUAL_X_REJECT reason=weak_match candidate=$bestPoint score=$bestScore minScore=$minimumAcceptedScore window=$window")
+            return null
+        }
+        Log.d(TAG, "VISUAL_X_BEST candidate=$bestPoint score=$bestScore minScore=$minimumAcceptedScore coarseRadius=$bestRadius window=$window")
         return bestPoint
     }
 
@@ -804,7 +813,7 @@ class AdCloseAccessibilityService : AccessibilityService() {
         }
 
         // Both diagonals must be present. A single bright line is not a close X.
-        if (diagA < 5 || diagB < 5) return 0
+        if (diagA < 7 || diagB < 7) return 0
 
         // A thin X has darker space beside its strokes; reject bright blobs/icons.
         val offset = (radius * 0.68f).toInt().coerceAtLeast(3)
@@ -814,7 +823,7 @@ class AdCloseAccessibilityService : AccessibilityService() {
             bitmap.getPixel(cx, cy - offset),
             bitmap.getPixel(cx, cy + offset)
         ).count { !isBright(it) }
-        if (darkPoints < 2) return 0
+        if (darkPoints < 3) return 0
 
         // Prefer continuous, brighter diagonals and a clean X-shaped center.
         return (diagA + diagB) * 10 + darkPoints * 4 +
@@ -849,9 +858,18 @@ class AdCloseAccessibilityService : AccessibilityService() {
         return r > 125 && g > 125 && b > 125 && minOf(r, g, b) > 112 && (r + g + b) / 3 > 158
     }
 
-    private fun dispatchTap(x: Float, y: Float) {
+    private fun dispatchTap(x: Float, y: Float, targetWindow: Rect) {
+        val safeWindow = Rect(targetWindow)
         if (Looper.myLooper() != Looper.getMainLooper()) {
-            mainHandler.post { dispatchTap(x, y) }
+            mainHandler.post { dispatchTap(x, y, safeWindow) }
+            return
+        }
+        val display = resources.displayMetrics
+        if (safeWindow.isEmpty || x < safeWindow.left || x >= safeWindow.right ||
+            y < safeWindow.top || y >= safeWindow.bottom ||
+            x < 0f || y < 0f || x >= display.widthPixels || y >= display.heightPixels
+        ) {
+            Log.w(TAG, "VISUAL_X_TAP_REJECT reason=coordinate_out_of_bounds x=$x y=$y window=$safeWindow display=" + display.widthPixels + "x" + display.heightPixels)
             return
         }
         val path = Path().apply {
@@ -1005,8 +1023,9 @@ class AdCloseAccessibilityService : AccessibilityService() {
                             return node to false
                         }
 
-                        // Aggressive fallback
-                        if (aggressive && node.isClickable && isSmallTopRight(node, root)) {
+                        // Aggressive fallback is intentionally strict. A generic small control
+                        // in the corner is not enough evidence that it is a close button.
+                        if (aggressive && node.isClickable && isSafeAggressiveCloseCandidate(node, root)) {
                             if (fallbackTopRight == null) {
                                 fallbackTopRight = node
                             }
@@ -1102,6 +1121,28 @@ class AdCloseAccessibilityService : AccessibilityService() {
         val nearRight = nodeRect.right >= rootRect.right - (rootRect.width() * 0.32f)
         val nearTop = nodeRect.top <= rootRect.top + (rootRect.height() * 0.32f)
         return nearRight && nearTop
+    }
+
+    private fun isSafeAggressiveCloseCandidate(node: AccessibilityNodeInfo, root: AccessibilityNodeInfo): Boolean {
+        val rect = Rect().also(node::getBoundsInScreen)
+        val rootRect = Rect().also(root::getBoundsInScreen)
+        if (rootRect.isEmpty || rect.isEmpty) return false
+        if (rect.width() < 10 || rect.height() < 10 ||
+            rect.width() > rootRect.width() * 0.24f ||
+            rect.height() > rootRect.height() * 0.24f
+        ) return false
+        val inTightTopRight =
+            rect.left >= rootRect.left + rootRect.width() * 0.76f &&
+            rect.top <= rootRect.top + rootRect.height() * 0.20f
+        if (!inTightTopRight) return false
+
+        val className = node.className?.toString().orEmpty().lowercase()
+        val resourceId = node.viewIdResourceName.orEmpty().lowercase()
+        val semanticCloseHint = listOf("close", "dismiss", "skip", "cancel", "exit")
+            .any { resourceId.contains(it) || className.contains(it) }
+        val imageButtonWithGlyph = className.contains("imagebutton") &&
+            hasCloseImageChild(node, root)
+        return semanticCloseHint || imageButtonWithGlyph
     }
 
     private fun isInstallLabel(label: String): Boolean = INSTALL_WORDS.any { word ->
@@ -1202,6 +1243,7 @@ class AdCloseAccessibilityService : AccessibilityService() {
         private const val CHOOSER_DISMISS_COOLDOWN_MS = 1200L
         private const val MAX_DIAGNOSTIC_NODES = 80
         private const val AGGRESSIVE_AFTER_MS = 12_000L
+        private const val MIN_VISUAL_X_SCORE = 250
         private const val KEY_ARMED_AT = "armed_at"
 
         private val INSTALL_WORDS = listOf(
