@@ -162,11 +162,11 @@ class AdCloseAccessibilityService : AccessibilityService() {
                         Log.i(TAG, "MAX_TASK_WINDOWS_REFRESHED count=${tasks.size} tasks=${tasks.joinToString { "taskId=${it.taskId}/user=${it.userId}/bounds=${it.bounds}" }}")
                         // Scan every visible MAX task, including tasks without an Accessibility root.
                         blackContentDetector.scanWindowRects(tasks.map { Rect(it.bounds) }, expectedPackage)
-                    } else if (roots.isNotEmpty()) {
-                        Log.w(TAG, "MAX_TASK_WINDOWS_EMPTY; falling back to Accessibility roots package=$expectedPackage")
-                        blackContentDetector.scan(roots, expectedPackage)
                     } else {
-                        Log.d(TAG, "BLACK_WATCHDOG_WAIT package=$expectedPackage reason=no_task_or_accessibility_window")
+                        // Fail closed: package name alone is not enough because MainActivity
+                        // and AppLovinFullscreenActivity share the same application package.
+                        visibleMaxTaskWindows = emptyList()
+                        Log.w(TAG, "BLACK_WATCHDOG_WAIT package=$expectedPackage reason=no_verified_max_task; refusing unscoped Accessibility roots")
                     }
                 }, "max-task-window-scan").start()
             }
@@ -234,6 +234,22 @@ class AdCloseAccessibilityService : AccessibilityService() {
      * accessibility window and sits immediately above the MAX content bounds.
      */
     private fun clickSystemWindowCloseButton(expectedPackage: String, targetBounds: Rect): Boolean {
+        val adTasks = visibleMaxTaskWindows.filter { it.packageName == expectedPackage }
+        if (adTasks.none { task ->
+                val intersection = Rect(targetBounds)
+                if (task.bounds.isEmpty || !intersection.intersect(task.bounds)) false
+                else {
+                    val overlap = intersection.width().toLong() * intersection.height().toLong()
+                    val targetArea = targetBounds.width().toLong() * targetBounds.height().toLong()
+                    val taskArea = task.bounds.width().toLong() * task.bounds.height().toLong()
+                    val smallerArea = minOf(targetArea, taskArea)
+                    smallerArea > 0L && overlap * 100L >= smallerArea * 80L
+                }
+            }
+        ) {
+            Log.w(TAG, "SYSTEM_WINDOW_CLOSE_REJECTED package=$expectedPackage reason=target_not_verified_ad_task bounds=$targetBounds")
+            return false
+        }
         val maxRoot = runCatching {
             windows.asSequence().mapNotNull { it.root }
                 .firstOrNull {
@@ -322,6 +338,32 @@ class AdCloseAccessibilityService : AccessibilityService() {
      * while MAX's fullscreen Activity is hosted in the target application.
      * Use the already-authorized Shizuku shell and remove only the MAX task.
      */
+    /**
+     * Match an Accessibility root to a task already verified as an AppLovin
+     * fullscreen task. MainActivity has the same package name, so package-only
+     * filtering is unsafe. Allow small caption/inset differences, but require
+     * at least 80% overlap of the smaller rectangle.
+     */
+    private fun isVerifiedAdWindowRoot(
+        root: AccessibilityNodeInfo,
+        expectedPackage: String,
+        adTasks: List<MaxTaskWindow>
+    ): Boolean {
+        if (root.packageName?.toString() != expectedPackage || adTasks.isEmpty()) return false
+        val rootBounds = Rect().also(root::getBoundsInScreen)
+        if (rootBounds.isEmpty) return false
+        return adTasks.any { task ->
+            if (task.packageName != expectedPackage || task.bounds.isEmpty) return@any false
+            val intersection = Rect(rootBounds)
+            if (!intersection.intersect(task.bounds)) return@any false
+            val overlapArea = intersection.width().toLong() * intersection.height().toLong()
+            val rootArea = rootBounds.width().toLong() * rootBounds.height().toLong()
+            val taskArea = task.bounds.width().toLong() * task.bounds.height().toLong()
+            val smallerArea = minOf(rootArea, taskArea)
+            smallerArea > 0L && overlapArea * 100L >= smallerArea * 80L
+        }
+    }
+
     private fun queryVisibleMaxTaskWindows(expectedPackage: String): List<MaxTaskWindow> {
         if (!expectedPackage.matches(Regex("[A-Za-z0-9_.]+")) || !Shizuku.pingBinder() ||
             Shizuku.checkSelfPermission() != PackageManager.PERMISSION_GRANTED
@@ -426,12 +468,14 @@ class AdCloseAccessibilityService : AccessibilityService() {
             }
         }
 
-        // The visual matcher must only receive roots owned by the active MAX ad package.
-        // Deduplicate roots by their screen bounds (rootInActiveWindow can also be in windows).
+        // Package name is shared by MainActivity and AppLovinFullscreenActivity.
+        // A root is eligible only when its bounds match a task independently
+        // identified by dumpsys as a visible AppLovin fullscreen ad task.
+        val verifiedAdTasks = visibleMaxTaskWindows.filter { it.packageName == expectedPackage }
         val rootsByBounds = LinkedHashMap<String, AccessibilityNodeInfo>()
-        if (!expectedPackage.isNullOrBlank()) {
+        if (!expectedPackage.isNullOrBlank() && verifiedAdTasks.isNotEmpty()) {
             rootInActiveWindow?.let { root ->
-                if (root.packageName?.toString() == expectedPackage) {
+                if (isVerifiedAdWindowRoot(root, expectedPackage, verifiedAdTasks)) {
                     val bounds = Rect().also(root::getBoundsInScreen)
                     if (!bounds.isEmpty) rootsByBounds.putIfAbsent(bounds.flattenToString(), root)
                 }
@@ -439,11 +483,13 @@ class AdCloseAccessibilityService : AccessibilityService() {
             runCatching {
                 windows.forEach { window ->
                     val candidate = window.root ?: return@forEach
-                    if (candidate.packageName?.toString() != expectedPackage) return@forEach
+                    if (!isVerifiedAdWindowRoot(candidate, expectedPackage, verifiedAdTasks)) return@forEach
                     val bounds = Rect().also(candidate::getBoundsInScreen)
                     if (!bounds.isEmpty) rootsByBounds.putIfAbsent(bounds.flattenToString(), candidate)
                 }
-            }.onFailure { Log.w(TAG, "cannot enumerate MAX windows package=$expectedPackage", it) }
+            }.onFailure { Log.w(TAG, "cannot enumerate verified MAX ad windows package=$expectedPackage", it) }
+        } else if (!expectedPackage.isNullOrBlank()) {
+            Log.d(TAG, "AD_WINDOW_ROOTS_REJECTED package=$expectedPackage reason=no_verified_task")
         }
         val roots = rootsByBounds.values.toList()
 
