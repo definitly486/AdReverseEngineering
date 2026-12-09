@@ -41,10 +41,9 @@ class MaxRewardedController(
             isShowing.set(false)
             autoCloser?.stop()
             Log.e("AdCoin.MaxRewarded", "DISPLAY_TIMEOUT: MAX did not call onAdDisplayed() within ${DISPLAY_CALLBACK_TIMEOUT_MS}ms")
-            // Ask MAX for a fresh placement. If it is still not ready, the normal
-            // retry schedule below will continue with backoff.
-            runCatching { rewardedAd.loadAd() }
-                .onFailure { Log.e("AdCoin.MaxRewarded", "Reload after DISPLAY_TIMEOUT failed", it) }
+            // Ask MAX for a fresh placement through the same guarded loader,
+            // so its missing-callback watchdog also remains active.
+            requestLoad("DISPLAY_TIMEOUT")
             scheduleLoadRetry("DISPLAY_TIMEOUT")
         }
     }
