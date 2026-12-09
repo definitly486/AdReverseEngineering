@@ -694,6 +694,14 @@ private fun AdCoinApp(
         }
     }
 
+    // Arm controller recovery only after the AdCoin server has confirmed
+    // this impression's reward; a normal, still-playing ad is never force-closed.
+    LaunchedEffect(controller, state.rewardVerifiedForAd) {
+        if (state.rewardVerifiedForAd) {
+            controller?.markRewardVerified()
+        }
+    }
+
     // Проверяем фактическую доступность главной кнопки «Смотреть рекламу».
     // Не полагаемся только на state.adReady: MAX может уже быть готов,
     // тогда как событие обновления состояния ViewModel было пропущено.
