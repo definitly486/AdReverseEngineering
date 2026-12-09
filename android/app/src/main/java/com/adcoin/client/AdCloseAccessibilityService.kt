@@ -156,7 +156,9 @@ class AdCloseAccessibilityService : AccessibilityService() {
                     }
                 }.onFailure { Log.w(TAG, "BLACK_WATCHDOG_WINDOWS_FAILED package=$expectedPackage", it) }
                 Thread({
+                    val serviceUserId = android.os.Process.myUid() / 100000
                     val tasks = queryVisibleMaxTaskWindows(expectedPackage)
+                        .filter { it.userId == serviceUserId }
                     visibleMaxTaskWindows = tasks
                     if (tasks.isNotEmpty()) {
                         Log.i(TAG, "MAX_TASK_WINDOWS_REFRESHED count=${tasks.size} tasks=${tasks.joinToString { "taskId=${it.taskId}/user=${it.userId}/bounds=${it.bounds}" }}")
@@ -234,7 +236,10 @@ class AdCloseAccessibilityService : AccessibilityService() {
      * accessibility window and sits immediately above the MAX content bounds.
      */
     private fun clickSystemWindowCloseButton(expectedPackage: String, targetBounds: Rect): Boolean {
-        val adTasks = visibleMaxTaskWindows.filter { it.packageName == expectedPackage }
+        val serviceUserId = android.os.Process.myUid() / 100000
+        val adTasks = visibleMaxTaskWindows.filter {
+            it.packageName == expectedPackage && it.userId == serviceUserId
+        }
         if (adTasks.none { task ->
                 val intersection = Rect(targetBounds)
                 if (task.bounds.isEmpty || !intersection.intersect(task.bounds)) false
@@ -472,7 +477,10 @@ class AdCloseAccessibilityService : AccessibilityService() {
         // A root is eligible only when its bounds match a task independently
         // identified by dumpsys as a visible AppLovin fullscreen ad task.
         val activeAdPackage = expectedPackage?.takeIf { it.isNotBlank() }
-        val verifiedAdTasks = visibleMaxTaskWindows.filter { it.packageName == activeAdPackage }
+        val serviceUserId = android.os.Process.myUid() / 100000
+        val verifiedAdTasks = visibleMaxTaskWindows.filter {
+            it.packageName == activeAdPackage && it.userId == serviceUserId
+        }
         val rootsByBounds = LinkedHashMap<String, AccessibilityNodeInfo>()
         if (activeAdPackage != null && verifiedAdTasks.isNotEmpty()) {
             rootInActiveWindow?.let { root ->
@@ -544,11 +552,17 @@ class AdCloseAccessibilityService : AccessibilityService() {
             val rect = Rect().also(node::getBoundsInScreen)
             val label = describe(node)
 
-            val clicked = clickNodeOrParent(node)
+            // A detected in-ad close control is only a signal. Do not tap the
+            // creative's X; close the verified Android Freeform window instead.
+            val clicked = if (isGooglePlay) {
+                clickNodeOrParent(node)
+            } else {
+                clickSystemWindowCloseButton(expectedPackage, Rect().also(root::getBoundsInScreen))
+            }
             Log.i(
                 TAG,
-                "clicked first available: type=${if (isGooglePlay) "GOOGLE_PLAY" else "CLOSE"} " +
-                        "label=$label bounds=$rect success=$clicked"
+                "detected target: type=${if (isGooglePlay) "GOOGLE_PLAY" else "CLOSE"} " +
+                        "label=$label bounds=$rect systemWindowClose=$clicked"
             )
 
             prefs.edit()
@@ -649,8 +663,11 @@ class AdCloseAccessibilityService : AccessibilityService() {
                                             continue
                                         }
                                         val center = (localCenter.first + bounds.left) to (localCenter.second + bounds.top)
-                                        Log.i(TAG, "VISUAL_X_FOUND center=$center window=$bounds")
-                                        dispatchTap(center.first.toFloat(), center.second.toFloat())
+                                        Log.i(TAG, "VISUAL_X_FOUND center=$center window=$bounds; requesting system Freeform close")
+                                        mainHandler.post {
+                                            val closed = clickSystemWindowCloseButton(expectedPackage, Rect(windowRect))
+                                            Log.i(TAG, "VISUAL_X_SYSTEM_CLOSE package=$expectedPackage window=$windowRect success=$closed")
+                                        }
                                         return
                                     } finally {
                                         bitmap.recycle()
@@ -733,9 +750,10 @@ class AdCloseAccessibilityService : AccessibilityService() {
                 for (windowRect in windowRects) {
                     val center = findGraphicX(captured, windowRect)
                     if (center != null) {
-                        Log.i(TAG, "VISUAL_X_FOUND source=android10 center=$center window=$windowRect")
+                        Log.i(TAG, "VISUAL_X_FOUND source=android10 center=$center window=$windowRect; requesting system Freeform close")
                         mainHandler.post {
-                            dispatchTap(center.first.toFloat(), center.second.toFloat())
+                            val closed = clickSystemWindowCloseButton(expectedPackage, Rect(windowRect))
+                            Log.i(TAG, "VISUAL_X_SYSTEM_CLOSE source=android10 package=$expectedPackage window=$windowRect success=$closed")
                         }
                         return@Thread
                     }
