@@ -892,10 +892,57 @@ private fun DashboardScreen(
 
         Spacer(modifier = Modifier.height(10.dp))
 
+        if (state.loading || state.recoveringSession || !state.sessionStatus.isNullOrBlank()) {
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                colors = CardDefaults.cardColors(
+                    containerColor = if (state.sessionStatusError) {
+                        MaterialTheme.colorScheme.errorContainer
+                    } else {
+                        MaterialTheme.colorScheme.secondaryContainer
+                    }
+                )
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(12.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    if (state.loading || state.recoveringSession) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(22.dp),
+                            strokeWidth = 2.dp
+                        )
+                        Spacer(modifier = Modifier.width(12.dp))
+                    }
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            if (state.recoveringSession) "Восстановление соединения"
+                            else if (state.loading) "Связь с API AdCoin"
+                            else if (state.sessionStatusError) "Проблема соединения"
+                            else "Состояние API",
+                            style = MaterialTheme.typography.titleSmall
+                        )
+                        Spacer(modifier = Modifier.height(4.dp))
+                        Text(
+                            state.sessionStatus ?: "Выполняется запрос к API AdCoin…",
+                            style = MaterialTheme.typography.bodyMedium
+                        )
+                    }
+                }
+            }
+            Spacer(modifier = Modifier.height(12.dp))
+        }
+
         if (!state.message.isNullOrEmpty()) {
             Text(
                 state.message ?: "",
-                color = MaterialTheme.colorScheme.error
+                color = if (state.sessionStatusError) {
+                    MaterialTheme.colorScheme.error
+                } else {
+                    MaterialTheme.colorScheme.onSurfaceVariant
+                }
             )
             Spacer(modifier = Modifier.height(16.dp))
         }
