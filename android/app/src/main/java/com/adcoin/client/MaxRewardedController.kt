@@ -27,6 +27,7 @@ class MaxRewardedController(
     private val isShowing = AtomicBoolean(false)
     private val retryHandler = Handler(Looper.getMainLooper())
     private var loadRetryAttempt = 0
+    private var consecutiveLoadCallbackTimeouts = 0
     private var retryScheduled = false
     @Volatile private var awaitingDisplayCallback = false
     @Volatile private var loadAttemptInFlight = false
@@ -86,6 +87,7 @@ class MaxRewardedController(
         const val MIN_VIDEO_BYTES = 32L * 1024L
         const val DISPLAY_CALLBACK_TIMEOUT_MS = 20_000L
         const val LOAD_CALLBACK_TIMEOUT_MS = 25_000L
+        const val MAX_LOAD_CALLBACK_TIMEOUTS_BEFORE_RECOVERY = 3
         const val STALE_DISPLAY_GRACE_MS = 5_000L
         const val REWARDED_CLOSE_CALLBACK_GRACE_MS = 15_000L
         const val REWARDED_LOAD_RECOVERY_GRACE_MS = 45_000L
@@ -95,11 +97,27 @@ class MaxRewardedController(
         if (loadAttemptInFlight) {
             loadAttemptInFlight = false
             if (rewardedAd.isReady) {
+                consecutiveLoadCallbackTimeouts = 0
                 Log.w("AdCoin.MaxRewarded", "LOAD_CALLBACK_MISSING_BUT_READY: clearing stale load state")
                 cancelLoadRetry()
             } else {
-                Log.w("AdCoin.MaxRewarded", "LOAD_CALLBACK_TIMEOUT: MAX did not return a load callback")
-                scheduleLoadRetry("LOAD_CALLBACK_TIMEOUT")
+                consecutiveLoadCallbackTimeouts++
+                Log.w(
+                    "AdCoin.MaxRewarded",
+                    "LOAD_CALLBACK_TIMEOUT: MAX did not return a load callback " +
+                        "consecutive=$consecutiveLoadCallbackTimeouts"
+                )
+
+                if (consecutiveLoadCallbackTimeouts >= MAX_LOAD_CALLBACK_TIMEOUTS_BEFORE_RECOVERY) {
+                    val recovered = recoverSession(
+                        "$consecutiveLoadCallbackTimeouts consecutive MAX load callback timeouts"
+                    )
+                    if (!recovered) {
+                        scheduleLoadRetry("LOAD_CALLBACK_TIMEOUT recovery deferred")
+                    }
+                } else {
+                    scheduleLoadRetry("LOAD_CALLBACK_TIMEOUT")
+                }
             }
         }
     }
@@ -234,9 +252,14 @@ class MaxRewardedController(
      * Never tear down a live fullscreen ad: that could lose a legitimate reward.
      */
     fun recoverSession(reason: String): Boolean {
-        val adActivityAlive = autoCloser?.hasTrackedAdActivity() ?: isShowing.get()
+        // Be conservative: never reset controller state while a MAX Activity is
+        // visible, while showAd() is waiting for its display callback, or while
+        // the local state still says an ad is being shown.
+        val adActivityAlive = autoCloser?.hasTrackedAdActivity() == true ||
+            isShowing.get() ||
+            awaitingDisplayCallback
         if (adActivityAlive) {
-            Log.w("AdCoin.MaxRewarded", "SESSION_RECOVERY_SKIPPED live MAX Activity; reason=$reason")
+            Log.w("AdCoin.MaxRewarded", "SESSION_RECOVERY_SKIPPED live/opening MAX Activity; reason=$reason")
             return false
         }
 
@@ -246,20 +269,31 @@ class MaxRewardedController(
         retryHandler.removeCallbacks(displayCallbackWatchdog)
         retryHandler.removeCallbacks(rewardedCloseCallbackWatchdog)
         retryScheduled = false
+        loadRetryAttempt = 0
+        consecutiveLoadCallbackTimeouts = 0
         loadAttemptInFlight = false
         awaitingDisplayCallback = false
         isShowing.set(false)
         lastDisplayedAtElapsed = 0L
-        rewardVerifiedAtElapsed = 0L
+        // Keep the server-confirmed reward marker until MAX successfully loads
+        // the next placement. It is not a pending reward to be discarded.
         autoCloser?.stop()
 
-        // MAX keeps a singleton per ad unit. Rebind the listener instead of
-        // pretending that initialize() can be called again or killing the process.
+        // MAX keeps a singleton per ad unit. Rebind its listener; do not call
+        // initialize() again, destroy the SDK, or kill/restart this process.
         return try {
             rewardedAd.setListener(this)
-            if (!rewardedAd.isReady) requestLoad("session recovery: $reason")
-            else onAdLoaded()
-            Log.i("AdCoin.MaxRewarded", "SESSION_RECOVERY_READY ready=${rewardedAd.isReady}")
+            val ready = rewardedAd.isReady
+            if (ready) {
+                rewardVerifiedAtElapsed = 0L
+                onAdLoaded()
+            } else {
+                requestLoad("session recovery: $reason")
+            }
+            Log.i(
+                "AdCoin.MaxRewarded",
+                "SESSION_RECOVERY_REBOUND ready=$ready loadRequested=${!ready}"
+            )
             true
         } catch (error: Exception) {
             Log.e("AdCoin.MaxRewarded", "SESSION_RECOVERY_FAILED reason=$reason", error)
@@ -466,6 +500,7 @@ class MaxRewardedController(
     override fun onAdLoaded(ad: MaxAd) {
         retryHandler.removeCallbacks(loadCallbackWatchdog)
         loadAttemptInFlight = false
+        consecutiveLoadCallbackTimeouts = 0
         rewardVerifiedAtElapsed = 0L
         retryHandler.removeCallbacks(rewardedCloseCallbackWatchdog)
         Log.i("AdCoin.MaxRewarded", "Ad loaded")
@@ -476,6 +511,7 @@ class MaxRewardedController(
     override fun onAdLoadFailed(adUnitId: String, error: MaxError) {
         retryHandler.removeCallbacks(loadCallbackWatchdog)
         loadAttemptInFlight = false
+        consecutiveLoadCallbackTimeouts = 0
         Log.e("AdCoin.MaxRewarded", "Ad load failed: ${error.message}")
         if (awaitingDisplayCallback) {
             awaitingDisplayCallback = false
