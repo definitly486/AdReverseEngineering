@@ -29,6 +29,8 @@ class MaxRewardedController(
     private var loadRetryAttempt = 0
     private var retryScheduled = false
     @Volatile private var awaitingDisplayCallback = false
+    @Volatile private var loadAttemptInFlight = false
+    @Volatile private var lastDisplayedAtElapsed = 0L
 
     // This watchdog covers only the interval between showAd() and onAdDisplayed().
     // It is cancelled as soon as MAX confirms display, so a valid ad is never
@@ -53,19 +55,48 @@ class MaxRewardedController(
         const val MAX_SCAN_DEPTH = 10
         const val MIN_VIDEO_BYTES = 32L * 1024L
         const val DISPLAY_CALLBACK_TIMEOUT_MS = 20_000L
+        const val LOAD_CALLBACK_TIMEOUT_MS = 25_000L
+        const val STALE_DISPLAY_GRACE_MS = 5_000L
+    }
+
+    private val loadCallbackWatchdog = Runnable {
+        if (loadAttemptInFlight && !rewardedAd.isReady) {
+            loadAttemptInFlight = false
+            Log.w("AdCoin.MaxRewarded", "LOAD_CALLBACK_TIMEOUT: MAX did not return a load callback")
+            scheduleLoadRetry("LOAD_CALLBACK_TIMEOUT")
+        }
     }
 
     private val loadRetryRunnable = Runnable {
         retryScheduled = false
         if (!rewardedAd.isReady) {
             Log.i("AdCoin.MaxRewarded", "Retrying ad load (attempt ${loadRetryAttempt + 1})")
-            rewardedAd.loadAd()
+            requestLoad("scheduled retry")
         }
     }
 
     init {
         rewardedAd.setListener(this)
-        rewardedAd.loadAd()
+        requestLoad("initial")
+    }
+
+    private fun requestLoad(reason: String) {
+        if (rewardedAd.isReady) {
+            cancelLoadRetry()
+            return
+        }
+        if (loadAttemptInFlight) return
+        loadAttemptInFlight = true
+        retryHandler.removeCallbacks(loadCallbackWatchdog)
+        try {
+            Log.i("AdCoin.MaxRewarded", "Requesting MAX ad load; reason=$reason")
+            rewardedAd.loadAd()
+            retryHandler.postDelayed(loadCallbackWatchdog, LOAD_CALLBACK_TIMEOUT_MS)
+        } catch (error: Exception) {
+            loadAttemptInFlight = false
+            Log.e("AdCoin.MaxRewarded", "MAX loadAd() threw; reason=$reason", error)
+            scheduleLoadRetry("load exception: ${error.message}")
+        }
     }
 
     fun load() {
@@ -73,7 +104,31 @@ class MaxRewardedController(
             cancelLoadRetry()
             return
         }
-        if (!retryScheduled) rewardedAd.loadAd()
+        if (!retryScheduled) requestLoad("explicit load")
+    }
+
+    /**
+     * Reconcile local flags with the actual MAX Activity lifecycle. This is safe
+     * for Freeform/multi-resume: a live MAX Activity is never cleared just because
+     * MainActivity resumed alongside it.
+     */
+    fun refreshAvailability() {
+        if (isShowing.get() && !awaitingDisplayCallback) {
+            val adActivityAlive = autoCloser?.hasTrackedAdActivity() ?: true
+            val displayAge = android.os.SystemClock.elapsedRealtime() - lastDisplayedAtElapsed
+            if (!adActivityAlive && lastDisplayedAtElapsed > 0L && displayAge >= STALE_DISPLAY_GRACE_MS) {
+                Log.w("AdCoin.MaxRewarded", "STALE_SHOWING_RECOVERED: MAX Activity is gone; clearing local showing state")
+                isShowing.set(false)
+                lastDisplayedAtElapsed = 0L
+                autoCloser?.stop()
+                load()
+            }
+        }
+        if (!rewardedAd.isReady && !retryScheduled && !loadAttemptInFlight &&
+            !isShowing.get() && !awaitingDisplayCallback
+        ) {
+            requestLoad("availability refresh")
+        }
     }
 
     private fun scheduleLoadRetry(reason: String) {
@@ -281,12 +336,16 @@ class MaxRewardedController(
     }
 
     override fun onAdLoaded(ad: MaxAd) {
+        retryHandler.removeCallbacks(loadCallbackWatchdog)
+        loadAttemptInFlight = false
         Log.i("AdCoin.MaxRewarded", "Ad loaded")
         cancelLoadRetry()
         onAdLoaded()
     }
 
     override fun onAdLoadFailed(adUnitId: String, error: MaxError) {
+        retryHandler.removeCallbacks(loadCallbackWatchdog)
+        loadAttemptInFlight = false
         Log.e("AdCoin.MaxRewarded", "Ad load failed: ${error.message}")
         if (awaitingDisplayCallback) {
             awaitingDisplayCallback = false
@@ -301,6 +360,7 @@ class MaxRewardedController(
         awaitingDisplayCallback = false
         retryHandler.removeCallbacks(displayCallbackWatchdog)
         isShowing.set(true)
+        lastDisplayedAtElapsed = android.os.SystemClock.elapsedRealtime()
         Log.i("AdCoin.MaxRewarded", "Ad displayed; display watchdog cancelled")
         onAdDisplayed()
     }
@@ -319,6 +379,7 @@ class MaxRewardedController(
         awaitingDisplayCallback = false
         retryHandler.removeCallbacks(displayCallbackWatchdog)
         isShowing.set(false)
+        lastDisplayedAtElapsed = 0L
         autoCloser?.stop()
         Log.i("AdCoin.MaxRewarded", "Ad hidden; loading next placement")
         onAdHidden()
