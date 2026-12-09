@@ -916,9 +916,6 @@ private fun DashboardScreen(
                 }
             }
             Spacer(modifier = Modifier.height(12.dp))
-        }
-
-        Spacer(modifier = Modifier.height(12.dp))
 
         Text(
             "Баланс: ${state.balance ?: "Загрузка..."}",
