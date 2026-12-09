@@ -25,10 +25,10 @@ import rikka.shizuku.Shizuku
  * Opt-in helper. Armed only while a MAX ad is displayed.
  *
  * Behaviour:
- * - Clicks whichever appears first: Google Play / Install or Close (X)
- * - After clicking Google Play immediately presses BACK (to avoid leaving the ad)
- * - After ~12 seconds of no success switches to aggressive mode
- *   (clicks small clickable control in the top-right corner)
+ * - Detects the creative's close X inside the MAX ad window.
+ * - Never clicks the creative's X; its detection triggers the Android
+ *   Freeform system-window close button for that same ad window.
+ * - Google Play / Install controls are never treated as close targets.
  */
 class AdCloseAccessibilityService : AccessibilityService() {
 
@@ -479,6 +479,37 @@ class AdCloseAccessibilityService : AccessibilityService() {
             return
         }
 
+        // A close X inside the creative is only a signal: close the Android
+        // Freeform window, never click the creative's own control.
+        var creativeCloseDetected = false
+        for (root in roots) {
+            val target = findFirstTarget(root)
+            if (target != null && !target.second) {
+                val adBounds = Rect().also(root::getBoundsInScreen)
+                if (!adBounds.isEmpty) {
+                    Log.i(TAG, "CREATIVE_CLOSE_X_FOUND package=$expectedPackage window=$adBounds; requesting system Freeform close")
+                    val closed = clickSystemWindowCloseButton(expectedPackage, adBounds)
+                    Log.i(TAG, "CREATIVE_CLOSE_X_SYSTEM_CLOSE package=$expectedPackage window=$adBounds dispatched=$closed")
+                    creativeCloseDetected = true
+                    if (closed) {
+                        prefs.edit()
+                            .putLong(AdAutoCloser.KEY_LAST_CLICK, SystemClock.elapsedRealtime())
+                            .putString(AdAutoCloser.KEY_LAST_RESULT, "type=CREATIVE_X_SYSTEM_WINDOW_CLOSE package=$expectedPackage window=$adBounds")
+                            .apply()
+                    }
+                    break
+                }
+            }
+        }
+        if (!creativeCloseDetected && now - lastVisualScanAt >= VISUAL_SCAN_INTERVAL_MS) {
+            lastVisualScanAt = now
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                scanForGraphicCloseX(roots)
+            } else {
+                scanForGraphicCloseXAndroid10(roots)
+            }
+        }
+
         // Check the actual MAX window independently from close-button detection.
         if (now - lastBlackScanAt >= BLACK_SCAN_INTERVAL_MS) {
             lastBlackScanAt = now
@@ -491,11 +522,7 @@ class AdCloseAccessibilityService : AccessibilityService() {
             roots.forEach { dumpTree(it) }
         }
 
-        // Do not tap the creative's own close icon. Rewarded ads must remain
-        // visible until MAX reports completion/black content. Once black content
-        // is confirmed, scheduleBlackContentClose() clicks the Android Freeform
-        // caption close control (and uses the task-scoped fallback if unavailable).
-        Log.v(TAG, "armed; creative close controls intentionally ignored; waiting for system Freeform close trigger")
+        Log.v(TAG, "armed; creative close-X detection is enabled and routes to system Freeform close")
 
     }
 
@@ -565,8 +592,20 @@ class AdCloseAccessibilityService : AccessibilityService() {
                                             Log.w(TAG, "VISUAL_X_REJECT reason=center_outside_window center=$center window=$bounds")
                                             continue
                                         }
-                                        Log.i(TAG, "VISUAL_X_FOUND center=$center window=$bounds")
-                                        dispatchTap(center.first.toFloat(), center.second.toFloat(), bounds)
+                                        Log.i(TAG, "VISUAL_X_FOUND center=$center window=$bounds; requesting system Freeform close")
+                                        mainHandler.post {
+                                            val closed = clickSystemWindowCloseButton(
+                                                ProfileAdWatchState.adPackage(this@AdCloseAccessibilityService) ?: observedAdPackage ?: return@post,
+                                                bounds
+                                            )
+                                            Log.i(TAG, "VISUAL_X_SYSTEM_CLOSE window=$bounds dispatched=$closed")
+                                            if (closed) {
+                                                getSharedPreferences(AdAutoCloser.PREFS, MODE_PRIVATE).edit()
+                                                    .putLong(AdAutoCloser.KEY_LAST_CLICK, SystemClock.elapsedRealtime())
+                                                    .putString(AdAutoCloser.KEY_LAST_RESULT, "type=VISUAL_X_SYSTEM_WINDOW_CLOSE window=$bounds")
+                                                    .apply()
+                                            }
+                                        }
                                         return
                                     } finally {
                                         bitmap.recycle()
@@ -649,9 +688,19 @@ class AdCloseAccessibilityService : AccessibilityService() {
                 for (windowRect in windowRects) {
                     val center = findGraphicX(captured, windowRect)
                     if (center != null) {
-                        Log.i(TAG, "VISUAL_X_FOUND source=android10 center=$center window=$windowRect")
+                        Log.i(TAG, "VISUAL_X_FOUND source=android10 center=$center window=$windowRect; requesting system Freeform close")
                         mainHandler.post {
-                            dispatchTap(center.first.toFloat(), center.second.toFloat(), windowRect)
+                            val packageToClose = ProfileAdWatchState.adPackage(this@AdCloseAccessibilityService) ?: observedAdPackage
+                            if (!packageToClose.isNullOrBlank()) {
+                                val closed = clickSystemWindowCloseButton(packageToClose, windowRect)
+                                Log.i(TAG, "VISUAL_X_SYSTEM_CLOSE source=android10 window=$windowRect dispatched=$closed")
+                                if (closed) {
+                                    getSharedPreferences(AdAutoCloser.PREFS, MODE_PRIVATE).edit()
+                                        .putLong(AdAutoCloser.KEY_LAST_CLICK, SystemClock.elapsedRealtime())
+                                        .putString(AdAutoCloser.KEY_LAST_RESULT, "type=VISUAL_X_ANDROID10_SYSTEM_WINDOW_CLOSE window=$windowRect")
+                                        .apply()
+                                }
+                            }
                         }
                         return@Thread
                     }
