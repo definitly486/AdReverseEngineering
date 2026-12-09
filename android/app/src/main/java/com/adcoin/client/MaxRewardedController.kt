@@ -235,7 +235,7 @@ class MaxRewardedController(
      */
     fun recoverSession(reason: String): Boolean {
         val adActivityAlive = autoCloser?.hasTrackedAdActivity() ?: isShowing.get()
-        if (adActivityAlive && isShowing.get() && !awaitingDisplayCallback) {
+        if (adActivityAlive) {
             Log.w("AdCoin.MaxRewarded", "SESSION_RECOVERY_SKIPPED live MAX Activity; reason=$reason")
             return false
         }
