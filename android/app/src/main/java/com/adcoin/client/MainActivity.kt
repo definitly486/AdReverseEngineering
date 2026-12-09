@@ -805,6 +805,7 @@ private fun DashboardScreen(
     LaunchedEffect(controller, state.checkingReward, state.recoveringSession, state.loading, isActivityResumed) {
         var unavailableSince = 0L
         var apiLoadingSince = 0L
+        var apiFailureSince = 0L
         var lastRecoveryAt = 0L
 
         while (true) {
@@ -826,6 +827,17 @@ private fun DashboardScreen(
             }
 
             val apiHung = apiLoadingSince > 0L && now - apiLoadingSince >= 60_000L
+            val apiFailed = state.message?.let {
+                it.contains("Не удалось обновить баланс", ignoreCase = true) ||
+                    it.contains("Ошибка сети", ignoreCase = true) ||
+                    it.contains("API AdCoin", ignoreCase = true)
+            } == true
+            if (apiFailed) {
+                if (apiFailureSince == 0L) apiFailureSince = now
+            } else {
+                apiFailureSince = 0L
+            }
+            val apiFailureStalled = apiFailureSince > 0L && now - apiFailureSince >= 20_000L
             val buttonStuck = !canShowAd &&
                 blockReason == "MAX_NOT_READY" &&
                 activeController != null &&
@@ -838,12 +850,16 @@ private fun DashboardScreen(
             }
 
             val maxHung = unavailableSince > 0L && now - unavailableSince >= 60_000L
-            if (safeToRecover && now - lastRecoveryAt >= 180_000L && (apiHung || maxHung)) {
-                val reason = if (apiHung) "AdCoin API request stuck for 60 seconds"
-                    else "Watch ad button remained unavailable for 60 seconds"
+            if (safeToRecover && now - lastRecoveryAt >= 180_000L && (apiHung || apiFailureStalled || maxHung)) {
+                val reason = when {
+                    apiHung -> "AdCoin API request stuck for 60 seconds"
+                    apiFailureStalled -> "AdCoin API errors persisted for 20 seconds"
+                    else -> "Watch ad button remained unavailable for 60 seconds"
+                }
                 lastRecoveryAt = now
                 unavailableSince = now
                 apiLoadingSince = 0L
+                apiFailureSince = 0L
                 Log.w("AdCoin.Session", "AUTO_RECOVERY_TRIGGER reason=$reason")
                 onRecoverSession(reason)
             }
