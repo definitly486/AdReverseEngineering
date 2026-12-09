@@ -471,11 +471,12 @@ class AdCloseAccessibilityService : AccessibilityService() {
         // Package name is shared by MainActivity and AppLovinFullscreenActivity.
         // A root is eligible only when its bounds match a task independently
         // identified by dumpsys as a visible AppLovin fullscreen ad task.
-        val verifiedAdTasks = visibleMaxTaskWindows.filter { it.packageName == expectedPackage }
+        val activeAdPackage = expectedPackage?.takeIf { it.isNotBlank() }
+        val verifiedAdTasks = visibleMaxTaskWindows.filter { it.packageName == activeAdPackage }
         val rootsByBounds = LinkedHashMap<String, AccessibilityNodeInfo>()
-        if (!expectedPackage.isNullOrBlank() && verifiedAdTasks.isNotEmpty()) {
+        if (activeAdPackage != null && verifiedAdTasks.isNotEmpty()) {
             rootInActiveWindow?.let { root ->
-                if (isVerifiedAdWindowRoot(root, expectedPackage, verifiedAdTasks)) {
+                if (isVerifiedAdWindowRoot(root, activeAdPackage, verifiedAdTasks)) {
                     val bounds = Rect().also(root::getBoundsInScreen)
                     if (!bounds.isEmpty) rootsByBounds.putIfAbsent(bounds.flattenToString(), root)
                 }
@@ -483,13 +484,13 @@ class AdCloseAccessibilityService : AccessibilityService() {
             runCatching {
                 windows.forEach { window ->
                     val candidate = window.root ?: return@forEach
-                    if (!isVerifiedAdWindowRoot(candidate, expectedPackage, verifiedAdTasks)) return@forEach
+                    if (!isVerifiedAdWindowRoot(candidate, activeAdPackage, verifiedAdTasks)) return@forEach
                     val bounds = Rect().also(candidate::getBoundsInScreen)
                     if (!bounds.isEmpty) rootsByBounds.putIfAbsent(bounds.flattenToString(), candidate)
                 }
-            }.onFailure { Log.w(TAG, "cannot enumerate verified MAX ad windows package=$expectedPackage", it) }
-        } else if (!expectedPackage.isNullOrBlank()) {
-            Log.d(TAG, "AD_WINDOW_ROOTS_REJECTED package=$expectedPackage reason=no_verified_task")
+            }.onFailure { Log.w(TAG, "cannot enumerate verified MAX ad windows package=$activeAdPackage", it) }
+        } else if (activeAdPackage != null) {
+            Log.d(TAG, "AD_WINDOW_ROOTS_REJECTED package=$activeAdPackage reason=no_verified_task")
         }
         val roots = rootsByBounds.values.toList()
 
