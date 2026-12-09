@@ -34,7 +34,8 @@ data class ClientState(
     val retryPending: Boolean = false,
     val recoverStalledAd: Boolean = false,
     // Автоматическая проверка MAX разрешается после фактического старта первого видео.
-    val hasPlaybackStarted: Boolean = false
+    val hasPlaybackStarted: Boolean = false,
+    val recoveringSession: Boolean = false
 )
 
 class AdCoinViewModel(application: Application) : AndroidViewModel(application) {
@@ -339,6 +340,63 @@ class AdCoinViewModel(application: Application) : AndroidViewModel(application) 
                 }
             )
             maybeScheduleNextAd()
+        }
+    }
+
+    /**
+     * Simulate leaving and re-entering the account without deleting credentials,
+     * stopping the process, or resetting the user's viewing preferences.
+     */
+    fun recoverSession(reason: String) {
+        if (_state.value.recoveringSession || !_state.value.tokenPresent) return
+
+        Log.w("AdCoin.Session", "IN_PROCESS_RELOGIN_START reason=$reason")
+        _state.value = _state.value.copy(
+            recoveringSession = true,
+            loading = false,
+            adReady = false,
+            adHidden = false,
+            autoShowNext = false,
+            retryPending = false,
+            recoverStalledAd = false,
+            message = "Восстанавливаем сессию AdCoin без перезапуска приложения…"
+        )
+
+        viewModelScope.launch {
+            var lastError: Throwable? = null
+            repeat(3) { attempt ->
+                val result = runCatching { api.wallet() }
+                val wallet = result.getOrNull()
+                if (wallet != null) {
+                    store.updateUserId(wallet.userId)
+                    persistServerStats(wallet)
+                    _state.value = _state.value.copy(
+                        recoveringSession = false,
+                        loading = false,
+                        tokenPresent = true,
+                        userId = wallet.userId ?: store.userId(),
+                        balance = wallet.balance ?: _state.value.balance,
+                        dailyProgress = wallet.dailyProgress ?: _state.value.dailyProgress,
+                        dailyTarget = wallet.dailyTarget ?: _state.value.dailyTarget,
+                        dailyReward = wallet.dailyReward ?: _state.value.dailyReward,
+                        message = "Сессия восстановлена. Проверяем готовность рекламы…"
+                    )
+                    Log.i("AdCoin.Session", "IN_PROCESS_RELOGIN_OK attempt=${attempt + 1}")
+                    return@launch
+                }
+                lastError = result.exceptionOrNull()
+                Log.w("AdCoin.Session", "API recovery attempt ${attempt + 1}/3 failed", lastError)
+                if (attempt < 2) delay(3_000L)
+            }
+
+            _state.value = _state.value.copy(
+                recoveringSession = false,
+                loading = false,
+                // Keep the saved token and account state; an API outage is not logout.
+                tokenPresent = !store.token().isNullOrBlank(),
+                message = "API AdCoin пока недоступно. Сессия сохранена; повторите восстановление позже. ${lastError?.message.orEmpty()}"
+            )
+            Log.e("AdCoin.Session", "IN_PROCESS_RELOGIN_API_UNAVAILABLE", lastError)
         }
     }
 
