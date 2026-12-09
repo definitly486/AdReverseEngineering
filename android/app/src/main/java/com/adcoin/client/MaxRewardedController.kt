@@ -150,8 +150,8 @@ class MaxRewardedController(
      * MainActivity resumed alongside it.
      */
     fun refreshAvailability() {
+        val now = android.os.SystemClock.elapsedRealtime()
         if (isShowing.get() && !awaitingDisplayCallback) {
-            val now = android.os.SystemClock.elapsedRealtime()
             val adActivityAlive = autoCloser?.hasTrackedAdActivity() ?: true
             val displayAge = now - lastDisplayedAtElapsed
             if (!adActivityAlive && lastDisplayedAtElapsed > 0L && displayAge >= STALE_DISPLAY_GRACE_MS) {
