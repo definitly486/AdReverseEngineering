@@ -229,6 +229,45 @@ class MaxRewardedController(
         Log.i("AdCoin.MaxRewarded", "Verified reward retained after ad close; next-load recovery in ${remaining}ms")
     }
 
+    /**
+     * Rebind the MAX listener and rebuild only this controller's transient session.
+     * Never tear down a live fullscreen ad: that could lose a legitimate reward.
+     */
+    fun recoverSession(reason: String): Boolean {
+        val adActivityAlive = autoCloser?.hasTrackedAdActivity() ?: isShowing.get()
+        if (adActivityAlive && isShowing.get() && !awaitingDisplayCallback) {
+            Log.w("AdCoin.MaxRewarded", "SESSION_RECOVERY_SKIPPED live MAX Activity; reason=$reason")
+            return false
+        }
+
+        Log.w("AdCoin.MaxRewarded", "SESSION_RECOVERY_START reason=$reason")
+        retryHandler.removeCallbacks(loadRetryRunnable)
+        retryHandler.removeCallbacks(loadCallbackWatchdog)
+        retryHandler.removeCallbacks(displayCallbackWatchdog)
+        retryHandler.removeCallbacks(rewardedCloseCallbackWatchdog)
+        retryScheduled = false
+        loadAttemptInFlight = false
+        awaitingDisplayCallback = false
+        isShowing.set(false)
+        lastDisplayedAtElapsed = 0L
+        rewardVerifiedAtElapsed = 0L
+        autoCloser?.stop()
+
+        // MAX keeps a singleton per ad unit. Rebind the listener instead of
+        // pretending that initialize() can be called again or killing the process.
+        return try {
+            rewardedAd.setListener(this)
+            if (!rewardedAd.isReady) requestLoad("session recovery: $reason")
+            else onAdLoaded()
+            Log.i("AdCoin.MaxRewarded", "SESSION_RECOVERY_READY ready=${rewardedAd.isReady}")
+            true
+        } catch (error: Exception) {
+            Log.e("AdCoin.MaxRewarded", "SESSION_RECOVERY_FAILED reason=$reason", error)
+            scheduleLoadRetry("session recovery exception")
+            false
+        }
+    }
+
     fun isReady(): Boolean = rewardedAd.isReady
 
     /**
