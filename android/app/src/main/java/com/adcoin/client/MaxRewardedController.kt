@@ -158,10 +158,10 @@ class MaxRewardedController(
                 Log.w("AdCoin.MaxRewarded", "STALE_SHOWING_RECOVERED: MAX Activity is gone; clearing local showing state")
                 isShowing.set(false)
                 lastDisplayedAtElapsed = 0L
-                rewardVerifiedAtElapsed = 0L
                 autoCloser?.stop()
                 BackgroundViewingService.onAdHidden(activity)
                 onAdHidden()
+                scheduleVerifiedNextLoadRecovery()
                 load()
             }
         }
@@ -206,6 +206,27 @@ class MaxRewardedController(
         retryHandler.removeCallbacks(loadRetryRunnable)
         retryScheduled = false
         loadRetryAttempt = 0
+    }
+
+    /**
+     * Keep the server-confirmed reward watchdog alive after the ad closes.
+     * MAX can deliver the reward confirmation before onAdHidden(); clearing
+     * the timestamp in that order would leave a stalled next-placement load
+     * with no recovery path.
+     */
+    private fun scheduleVerifiedNextLoadRecovery() {
+        val verifiedAt = rewardVerifiedAtElapsed
+        if (verifiedAt <= 0L) return
+        if (rewardedAd.isReady) {
+            rewardVerifiedAtElapsed = 0L
+            retryHandler.removeCallbacks(rewardedCloseCallbackWatchdog)
+            return
+        }
+        val age = android.os.SystemClock.elapsedRealtime() - verifiedAt
+        val remaining = (REWARDED_LOAD_RECOVERY_GRACE_MS - age).coerceAtLeast(0L)
+        retryHandler.removeCallbacks(rewardedCloseCallbackWatchdog)
+        retryHandler.postDelayed(rewardedCloseCallbackWatchdog, remaining)
+        Log.i("AdCoin.MaxRewarded", "Verified reward retained after ad close; next-load recovery in ${remaining}ms")
     }
 
     fun isReady(): Boolean = rewardedAd.isReady
@@ -451,11 +472,12 @@ class MaxRewardedController(
         retryHandler.removeCallbacks(displayCallbackWatchdog)
         isShowing.set(false)
         lastDisplayedAtElapsed = 0L
-        rewardVerifiedAtElapsed = 0L
-        retryHandler.removeCallbacks(rewardedCloseCallbackWatchdog)
         autoCloser?.stop()
         Log.i("AdCoin.MaxRewarded", "Ad hidden; loading next placement")
         onAdHidden()
+        // Do not discard a reward confirmation that arrived before onAdHidden.
+        // The next placement may now be stuck loading, so keep its watchdog armed.
+        scheduleVerifiedNextLoadRecovery()
         load()
     }
 
