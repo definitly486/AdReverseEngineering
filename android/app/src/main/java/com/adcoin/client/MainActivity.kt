@@ -782,6 +782,19 @@ private fun DashboardScreen(
     onOpenTimerWindow: () -> Unit,
     onOpenLogcatWindow: () -> Unit
 ) {
+    var canShowAd by remember(controller, state.checkingReward, isActivityResumed) {
+        mutableStateOf(false)
+    }
+
+    LaunchedEffect(controller, state.checkingReward, isActivityResumed) {
+        while (true) {
+            controller?.refreshAvailability()
+            canShowAd = controller?.showBlockReason(state.checkingReward) == null &&
+                isActivityResumed
+            delay(1_000L)
+        }
+    }
+
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -835,8 +848,7 @@ private fun DashboardScreen(
                     Log.w(TAG, "Watch ad button action failed; reason=MAX_NOT_READY")
                 }
             },
-            enabled = controller?.showBlockReason(state.checkingReward) == null &&
-                isActivityResumed,
+            enabled = canShowAd,
             modifier = Modifier.fillMaxWidth()
         ) {
             Text(
