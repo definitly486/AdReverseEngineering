@@ -250,7 +250,7 @@ class BackgroundViewingService : Service() {
         const val KEY_LAST_REWARD_AT = "last_reward_at"
         const val KEY_AD_ACTIVE = "ad_active"
         const val KEY_AD_PENDING = "ad_pending"
-        private const val AD_DISPLAY_TIMEOUT_MS = 90_000L
+        private const val AD_DISPLAY_TIMEOUT_MS = 50_000L
         private const val WATCHDOG_INTERVAL_MS = 1_000L
 
         fun start(context: android.content.Context) {
@@ -281,7 +281,7 @@ class BackgroundViewingService : Service() {
                 .putBoolean(KEY_AD_ACTIVE, true)
                 .putBoolean(KEY_AD_PENDING, false)
                 .apply()
-            Log.i(TAG, "MAX ad display recorded; 90-second watchdog armed at $displayedAt")
+            Log.i(TAG, "MAX ad display recorded; 50-second watchdog armed at $displayedAt")
             start(context)
         }
 
