@@ -379,14 +379,11 @@ class AdCoinViewModel(application: Application) : AndroidViewModel(application) 
         if (_state.value.recoveringSession || !_state.value.tokenPresent) return
 
         Log.w("AdCoin.Session", "IN_PROCESS_RELOGIN_START reason=$reason")
+        // API re-login must not reset MAX/UI playback state. The controller owns
+        // adReady; its onAdLoaded callback is the only source that may enable the button.
         _state.value = _state.value.copy(
             recoveringSession = true,
             loading = false,
-            adReady = false,
-            adHidden = false,
-            autoShowNext = false,
-            retryPending = false,
-            recoverStalledAd = false,
             message = "Восстанавливаем сессию AdCoin без перезапуска приложения…",
             sessionStatus = "Восстановление: переподключаюсь к API AdCoin. Приложение продолжает работать.",
             sessionStatusError = false
