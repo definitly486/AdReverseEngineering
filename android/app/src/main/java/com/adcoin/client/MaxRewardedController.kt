@@ -29,6 +29,25 @@ class MaxRewardedController(
     private var loadRetryAttempt = 0
     private var consecutiveLoadCallbackTimeouts = 0
     private var retryScheduled = false
+    // Tracks whether the current ready placement has already been reported to the UI.
+    private var readyStateReported = false
+
+    private fun reportReadyIfAvailable(source: String): Boolean {
+        if (!rewardedAd.isReady) return false
+        cancelLoadRetry()
+        loadAttemptInFlight = false
+        consecutiveLoadCallbackTimeouts = 0
+        if (!readyStateReported) {
+            readyStateReported = true
+            rewardVerifiedAtElapsed = 0L
+            retryHandler.removeCallbacks(rewardedCloseCallbackWatchdog)
+            Log.i("AdCoin.MaxRewarded", "MAX_READY_STATE_SYNC source=$source; notifying UI")
+            onAdLoaded()
+        } else {
+            Log.d("AdCoin.MaxRewarded", "MAX_READY_STATE_SYNC source=$source; already reported")
+        }
+        return true
+    }
     @Volatile private var awaitingDisplayCallback = false
     @Volatile private var loadAttemptInFlight = false
     @Volatile private var lastDisplayedAtElapsed = 0L
@@ -98,8 +117,8 @@ class MaxRewardedController(
             loadAttemptInFlight = false
             if (rewardedAd.isReady) {
                 consecutiveLoadCallbackTimeouts = 0
-                Log.w("AdCoin.MaxRewarded", "LOAD_CALLBACK_MISSING_BUT_READY: clearing stale load state")
-                cancelLoadRetry()
+                Log.w("AdCoin.MaxRewarded", "LOAD_CALLBACK_MISSING_BUT_READY: synchronizing ready state")
+                reportReadyIfAvailable("load callback watchdog")
             } else {
                 consecutiveLoadCallbackTimeouts++
                 Log.w(
@@ -132,14 +151,13 @@ class MaxRewardedController(
 
     init {
         rewardedAd.setListener(this)
-        requestLoad("initial")
+        if (!reportReadyIfAvailable("controller initialization")) {
+            requestLoad("initial")
+        }
     }
 
     private fun requestLoad(reason: String) {
-        if (rewardedAd.isReady) {
-            cancelLoadRetry()
-            return
-        }
+        if (reportReadyIfAvailable("requestLoad: $reason")) return
         if (loadAttemptInFlight) return
         loadAttemptInFlight = true
         retryHandler.removeCallbacks(loadCallbackWatchdog)
@@ -155,10 +173,7 @@ class MaxRewardedController(
     }
 
     fun load() {
-        if (rewardedAd.isReady) {
-            cancelLoadRetry()
-            return
-        }
+        if (reportReadyIfAvailable("explicit load")) return
         if (!retryScheduled) requestLoad("explicit load")
     }
 
@@ -169,6 +184,7 @@ class MaxRewardedController(
      */
     fun refreshAvailability() {
         val now = android.os.SystemClock.elapsedRealtime()
+        if (reportReadyIfAvailable("availability refresh")) return
         if (isShowing.get() && !awaitingDisplayCallback) {
             val adActivityAlive = autoCloser?.hasTrackedAdActivity() ?: true
             val displayAge = now - lastDisplayedAtElapsed
@@ -285,8 +301,7 @@ class MaxRewardedController(
             rewardedAd.setListener(this)
             val ready = rewardedAd.isReady
             if (ready) {
-                rewardVerifiedAtElapsed = 0L
-                onAdLoaded()
+                reportReadyIfAvailable("session recovery")
             } else {
                 requestLoad("session recovery: $reason")
             }
@@ -474,6 +489,7 @@ class MaxRewardedController(
 
         return try {
             awaitingDisplayCallback = true
+            readyStateReported = false
             rewardVerifiedAtElapsed = 0L
             retryHandler.removeCallbacks(rewardedCloseCallbackWatchdog)
             retryHandler.removeCallbacks(displayCallbackWatchdog)
@@ -501,6 +517,7 @@ class MaxRewardedController(
         retryHandler.removeCallbacks(loadCallbackWatchdog)
         loadAttemptInFlight = false
         consecutiveLoadCallbackTimeouts = 0
+        readyStateReported = true
         rewardVerifiedAtElapsed = 0L
         retryHandler.removeCallbacks(rewardedCloseCallbackWatchdog)
         Log.i("AdCoin.MaxRewarded", "Ad loaded")
@@ -512,6 +529,7 @@ class MaxRewardedController(
         retryHandler.removeCallbacks(loadCallbackWatchdog)
         loadAttemptInFlight = false
         consecutiveLoadCallbackTimeouts = 0
+        readyStateReported = false
         Log.e("AdCoin.MaxRewarded", "Ad load failed: ${error.message}")
         if (awaitingDisplayCallback) {
             awaitingDisplayCallback = false
