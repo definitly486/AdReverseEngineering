@@ -272,7 +272,9 @@ class AdCoinViewModel(application: Application) : AndroidViewModel(application) 
             _state.value = _state.value.copy(
                 rewardInFlight = true,
                 checkingReward = true,
-                message = "MAX подтвердил награду ($rewardLabel × $rewardAmount). Проверяем баланс AdCoin…"
+                message = "MAX подтвердил награду ($rewardLabel × $rewardAmount). Проверяем баланс AdCoin…",
+                sessionStatus = "Проверка награды: запрашиваю баланс AdCoin, чтобы подтвердить начисление.",
+                sessionStatusError = false
             )
 
             var credited = false
@@ -302,7 +304,9 @@ class AdCoinViewModel(application: Application) : AndroidViewModel(application) 
                         error
                     )
                     _state.value = _state.value.copy(
-                        message = "API AdCoin временно недоступно. Экран остаётся включённым, повторная проверка через ${retryDelay / 1000} сек."
+                        message = "API AdCoin временно недоступно. Экран остаётся включённым, повторная проверка через ${retryDelay / 1000} сек.",
+                        sessionStatus = "API AdCoin не отвечает при проверке награды. Следующая попытка через ${retryDelay / 1000} сек.; просмотр и сессия сохранены.",
+                        sessionStatusError = true
                     )
                     delay(retryDelay)
                     continue
@@ -319,7 +323,9 @@ class AdCoinViewModel(application: Application) : AndroidViewModel(application) 
                     dailyProgress = result.dailyProgress ?: _state.value.dailyProgress,
                     dailyTarget = result.dailyTarget ?: _state.value.dailyTarget,
                     dailyReward = result.dailyReward ?: _state.value.dailyReward,
-                    userId = result.userId ?: store.userId()
+                    userId = result.userId ?: store.userId(),
+                    sessionStatus = "API AdCoin ответило. Проверяю, появилось ли начисление в балансе…",
+                    sessionStatusError = false
                 )
 
                 if (baseline != null && next != null && next > baseline + 0.0001) {
@@ -340,6 +346,12 @@ class AdCoinViewModel(application: Application) : AndroidViewModel(application) 
                 rewardInFlight = false,
                 videosCompleted = completed,
                 rewardVerifiedForAd = credited,
+                sessionStatus = when {
+                    credited -> "Награда подтверждена сервером AdCoin. Баланс обновлён."
+                    !lastRefreshSucceeded -> "Не удалось проверить награду: API AdCoin не отвечает. Сессия сохранена."
+                    else -> "API AdCoin доступно, но начисление пока не появилось в балансе."
+                },
+                sessionStatusError = !credited,
                 message = when {
                     credited && wasInfinite ->
                         "AdCoin подтвердил награду (#$completed). Ожидаем закрытия рекламы и готовности следующего ролика…"
