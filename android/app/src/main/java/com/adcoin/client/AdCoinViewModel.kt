@@ -36,7 +36,7 @@ data class ClientState(
     // Автоматическая проверка MAX разрешается после фактического старта первого видео.
     val hasPlaybackStarted: Boolean = false,
     val recoveringSession: Boolean = false,
-    val sessionStatus: String? = null,
+    val sessionStatus: String? = "API AdCoin: ожидаю результат проверки соединения.",
     val sessionStatusError: Boolean = false
 )
 
