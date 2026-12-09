@@ -97,6 +97,11 @@ class MainActivity : ComponentActivity() {
                 onRecoverStalledAd = {
                     controllerState.value?.recoverAfterTimeout()
                 },
+                onRecoverSession = { reason ->
+                    Log.w(TAG, "In-process session recovery requested: $reason")
+                    controllerState.value?.recoverSession(reason)
+                    adCoinViewModel?.recoverSession(reason)
+                },
                 vm = vm
             )
         }
@@ -639,6 +644,7 @@ private fun AdCoinApp(
     onOpenTimerWindow: () -> Unit,
     onOpenLogcatWindow: () -> Unit,
     onRecoverStalledAd: () -> Unit,
+    onRecoverSession: (String) -> Unit,
     vm: AdCoinViewModel
 ) {
     val state by vm.state.collectAsState()
@@ -681,7 +687,8 @@ private fun AdCoinApp(
             onLaunchFreeform = onLaunchFreeform,
             onOpenStatsWindow = onOpenStatsWindow,
             onOpenTimerWindow = onOpenTimerWindow,
-            onOpenLogcatWindow = onOpenLogcatWindow
+            onOpenLogcatWindow = onOpenLogcatWindow,
+            onRecoverSession = onRecoverSession
         )
     } else {
         LoginScreen(vm = vm)
@@ -788,17 +795,59 @@ private fun DashboardScreen(
     onLaunchFreeform: () -> Unit,
     onOpenStatsWindow: () -> Unit,
     onOpenTimerWindow: () -> Unit,
-    onOpenLogcatWindow: () -> Unit
+    onOpenLogcatWindow: () -> Unit,
+    onRecoverSession: (String) -> Unit
 ) {
     var canShowAd by remember(controller, state.checkingReward, isActivityResumed) {
         mutableStateOf(false)
     }
 
-    LaunchedEffect(controller, state.checkingReward, isActivityResumed) {
+    LaunchedEffect(controller, state.checkingReward, state.recoveringSession, state.loading, isActivityResumed) {
+        var unavailableSince = 0L
+        var apiLoadingSince = 0L
+        var lastRecoveryAt = 0L
+
         while (true) {
             controller?.refreshAvailability()
-            canShowAd = controller?.showBlockReason(state.checkingReward) == null &&
-                isActivityResumed
+            val blockReason = controller?.showBlockReason(state.checkingReward)
+            canShowAd = blockReason == null && isActivityResumed
+
+            val now = android.os.SystemClock.elapsedRealtime()
+            val activeController = controller
+            val safeToRecover = !state.checkingReward &&
+                !state.recoveringSession &&
+                activeController != null &&
+                !activeController.isShowing()
+
+            if (state.loading) {
+                if (apiLoadingSince == 0L) apiLoadingSince = now
+            } else {
+                apiLoadingSince = 0L
+            }
+
+            val apiHung = apiLoadingSince > 0L && now - apiLoadingSince >= 60_000L
+            val buttonStuck = !canShowAd &&
+                blockReason == "MAX_NOT_READY" &&
+                activeController != null &&
+                !state.loading
+
+            if (buttonStuck) {
+                if (unavailableSince == 0L) unavailableSince = now
+            } else {
+                unavailableSince = 0L
+            }
+
+            val maxHung = unavailableSince > 0L && now - unavailableSince >= 60_000L
+            if (safeToRecover && now - lastRecoveryAt >= 180_000L && (apiHung || maxHung)) {
+                val reason = if (apiHung) "AdCoin API request stuck for 60 seconds"
+                    else "Watch ad button remained unavailable for 60 seconds"
+                lastRecoveryAt = now
+                unavailableSince = now
+                apiLoadingSince = 0L
+                Log.w("AdCoin.Session", "AUTO_RECOVERY_TRIGGER reason=$reason")
+                onRecoverSession(reason)
+            }
+
             delay(1_000L)
         }
     }
