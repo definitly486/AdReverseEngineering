@@ -31,6 +31,24 @@ class MaxRewardedController(
     @Volatile private var awaitingDisplayCallback = false
     @Volatile private var loadAttemptInFlight = false
     @Volatile private var lastDisplayedAtElapsed = 0L
+    @Volatile private var rewardVerifiedAtElapsed = 0L
+    private val rewardedCloseCallbackWatchdog = Runnable {
+        val verifiedAt = rewardVerifiedAtElapsed
+        if (verifiedAt > 0L && isShowing.get() && !awaitingDisplayCallback &&
+            android.os.SystemClock.elapsedRealtime() - verifiedAt >= REWARDED_CLOSE_CALLBACK_GRACE_MS
+        ) {
+            Log.w("AdCoin.MaxRewarded", "REWARDED_HIDE_CALLBACK_MISSING: recovering stuck MAX Activity after verified reward")
+            rewardVerifiedAtElapsed = 0L
+            isShowing.set(false)
+            awaitingDisplayCallback = false
+            lastDisplayedAtElapsed = 0L
+            autoCloser?.forceCloseAdActivity()
+            autoCloser?.stop()
+            BackgroundViewingService.onAdHidden(activity)
+            onAdHidden()
+            retryHandler.postDelayed({ requestLoad("verified reward close-callback recovery") }, 700L)
+        }
+    }
 
     // This watchdog covers only the interval between showAd() and onAdDisplayed().
     // It is cancelled as soon as MAX confirms display, so a valid ad is never
@@ -55,6 +73,7 @@ class MaxRewardedController(
         const val DISPLAY_CALLBACK_TIMEOUT_MS = 20_000L
         const val LOAD_CALLBACK_TIMEOUT_MS = 25_000L
         const val STALE_DISPLAY_GRACE_MS = 5_000L
+        const val REWARDED_CLOSE_CALLBACK_GRACE_MS = 15_000L
     }
 
     private val loadCallbackWatchdog = Runnable {
@@ -117,14 +136,23 @@ class MaxRewardedController(
      */
     fun refreshAvailability() {
         if (isShowing.get() && !awaitingDisplayCallback) {
+            val now = android.os.SystemClock.elapsedRealtime()
             val adActivityAlive = autoCloser?.hasTrackedAdActivity() ?: true
-            val displayAge = android.os.SystemClock.elapsedRealtime() - lastDisplayedAtElapsed
+            val displayAge = now - lastDisplayedAtElapsed
             if (!adActivityAlive && lastDisplayedAtElapsed > 0L && displayAge >= STALE_DISPLAY_GRACE_MS) {
                 Log.w("AdCoin.MaxRewarded", "STALE_SHOWING_RECOVERED: MAX Activity is gone; clearing local showing state")
                 isShowing.set(false)
                 lastDisplayedAtElapsed = 0L
+                rewardVerifiedAtElapsed = 0L
                 autoCloser?.stop()
+                BackgroundViewingService.onAdHidden(activity)
+                onAdHidden()
                 load()
+            } else if (rewardVerifiedAtElapsed > 0L &&
+                now - rewardVerifiedAtElapsed >= REWARDED_CLOSE_CALLBACK_GRACE_MS
+            ) {
+                retryHandler.removeCallbacks(rewardedCloseCallbackWatchdog)
+                rewardedCloseCallbackWatchdog.run()
             }
         }
         if (!rewardedAd.isReady && !retryScheduled && !loadAttemptInFlight &&
@@ -295,6 +323,16 @@ class MaxRewardedController(
 
     fun isShowing(): Boolean = isShowing.get()
 
+    /** Called only after the AdCoin backend confirms the reward for this impression. */
+    fun markRewardVerified() {
+        if (!isShowing.get() || awaitingDisplayCallback) return
+        rewardVerifiedAtElapsed = android.os.SystemClock.elapsedRealtime()
+        retryHandler.removeCallbacks(rewardedCloseCallbackWatchdog)
+        retryHandler.postDelayed(rewardedCloseCallbackWatchdog, REWARDED_CLOSE_CALLBACK_GRACE_MS)
+        Log.i("AdCoin.MaxRewarded", "Reward verified; close-callback watchdog armed for " +
+            REWARDED_CLOSE_CALLBACK_GRACE_MS + "ms")
+    }
+
     fun showBlockReason(checkingReward: Boolean = false): String? = when {
         checkingReward -> "REWARD_CHECKING"
         isShowing.get() -> "AD_ALREADY_SHOWING"
@@ -317,6 +355,8 @@ class MaxRewardedController(
 
         return try {
             awaitingDisplayCallback = true
+            rewardVerifiedAtElapsed = 0L
+            retryHandler.removeCallbacks(rewardedCloseCallbackWatchdog)
             retryHandler.removeCallbacks(displayCallbackWatchdog)
             retryHandler.postDelayed(displayCallbackWatchdog, DISPLAY_CALLBACK_TIMEOUT_MS)
             autoCloser?.startWatchingForClose()
@@ -363,6 +403,7 @@ class MaxRewardedController(
         awaitingDisplayCallback = false
         retryHandler.removeCallbacks(displayCallbackWatchdog)
         isShowing.set(true)
+        rewardVerifiedAtElapsed = 0L
         lastDisplayedAtElapsed = android.os.SystemClock.elapsedRealtime()
         Log.i("AdCoin.MaxRewarded", "Ad displayed; display watchdog cancelled")
         onAdDisplayed()
@@ -383,6 +424,8 @@ class MaxRewardedController(
         retryHandler.removeCallbacks(displayCallbackWatchdog)
         isShowing.set(false)
         lastDisplayedAtElapsed = 0L
+        rewardVerifiedAtElapsed = 0L
+        retryHandler.removeCallbacks(rewardedCloseCallbackWatchdog)
         autoCloser?.stop()
         Log.i("AdCoin.MaxRewarded", "Ad hidden; loading next placement")
         onAdHidden()
