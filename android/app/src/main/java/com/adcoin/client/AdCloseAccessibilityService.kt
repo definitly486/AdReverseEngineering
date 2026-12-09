@@ -479,12 +479,31 @@ class AdCloseAccessibilityService : AccessibilityService() {
             return
         }
 
-        // A close X inside the creative is only a signal: close the Android
-        // Freeform window, never click the creative's own control.
+        // Preserve the existing Google Play CTA handling. A detected creative
+        // close control is different: use it only as a signal to close the
+        // Android Freeform window, never click the creative's own X.
         var creativeCloseDetected = false
         for (root in roots) {
-            val target = findFirstTarget(root)
-            if (target != null && !target.second) {
+            val result = findFirstTarget(root) ?: continue
+            val (node, isGooglePlay) = result
+            val rect = Rect().also(node::getBoundsInScreen)
+            val label = describe(node)
+
+            if (isGooglePlay) {
+                val clicked = clickNodeOrParent(node)
+                Log.i(TAG, "clicked first available: type=GOOGLE_PLAY label=$label bounds=$rect success=$clicked")
+                prefs.edit()
+                    .putLong(AdAutoCloser.KEY_LAST_CLICK, now)
+                    .putString(AdAutoCloser.KEY_LAST_RESULT, "type=GP label=$label clicked=$clicked")
+                    .apply()
+                if (clicked) {
+                    mainHandler.postDelayed({
+                        performGlobalAction(GLOBAL_ACTION_BACK)
+                        Log.i(TAG, "pressed BACK after Google Play click")
+                    }, 350)
+                    return
+                }
+            } else {
                 val adBounds = Rect().also(root::getBoundsInScreen)
                 if (!adBounds.isEmpty) {
                     Log.i(TAG, "CREATIVE_CLOSE_X_FOUND package=$expectedPackage window=$adBounds; requesting system Freeform close")
@@ -987,9 +1006,9 @@ class AdCloseAccessibilityService : AccessibilityService() {
     }
 
     /**
-     * Finds a creative close control inside the MAX window.
-     * Google Play / Install CTAs are deliberately ignored.
-     * The returned node is detection-only and must never be clicked.
+     * Finds the first actionable MAX creative target.
+     * Google Play CTAs retain their previous click-and-BACK behavior.
+     * Creative close controls are detection-only and trigger system Freeform close.
      */
     private fun findFirstTarget(root: AccessibilityNodeInfo): Pair<AccessibilityNodeInfo, Boolean>? {
         val queue = ArrayDeque<AccessibilityNodeInfo>()
@@ -1007,13 +1026,13 @@ class AdCloseAccessibilityService : AccessibilityService() {
                 val clickable = node.isClickable || hasClickableParent(node)
 
                 if (clickable) {
-                    // Ignore Google Play / Install CTAs; only a genuine close control
-                    // (semantic label, X glyph, graphic button, or strict fallback) is a signal.
+                    // Preserve the previous Google Play CTA behavior, including
+                    // combined labels such as "Install on Google Play".
                     if (GOOGLE_PLAY_WORDS.any { label.contains(it) }) {
-                        Log.v(TAG, "ignoring Google Play CTA while searching for creative close: $label")
+                        return node to true
                     }
 
-                    // A standalone Install CTA is not a close target.
+                    // A standalone Install CTA is not a close target, as before.
                     val isInstall = isInstallLabel(label)
                     if (isInstall) {
                         Log.v(TAG, "skipping Install CTA: $label")
