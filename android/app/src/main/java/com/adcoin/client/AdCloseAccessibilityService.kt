@@ -591,7 +591,7 @@ class AdCloseAccessibilityService : AccessibilityService() {
             lastVisualScanAt = now
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
                 // Keep Android 11+ on the native Accessibility screenshot API.
-                scanForGraphicCloseX(roots)
+                scanForGraphicCloseX(roots, expectedPackage)
             } else {
                 // Android 10 has no AccessibilityService.takeScreenshot().
                 scanForGraphicCloseXAndroid10(roots)
@@ -606,7 +606,7 @@ class AdCloseAccessibilityService : AccessibilityService() {
      * or Surface and expose no useful Accessibility node. The scan is relative
      * to each MAX window's screen bounds, so the window may be anywhere.
      */
-    private fun scanForGraphicCloseX(roots: List<AccessibilityNodeInfo>) {
+    private fun scanForGraphicCloseX(roots: List<AccessibilityNodeInfo>, expectedPackage: String) {
         if (roots.isEmpty()) {
             Log.d(TAG, "SCREENSHOT_SKIP source=visual-x reason=no_accessibility_roots")
             return
