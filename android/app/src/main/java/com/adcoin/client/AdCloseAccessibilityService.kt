@@ -987,8 +987,9 @@ class AdCloseAccessibilityService : AccessibilityService() {
     }
 
     /**
-     * Возвращает первую найденную кнопку (без приоритета).
-     * Pair(node, isGooglePlay)
+     * Finds a creative close control inside the MAX window.
+     * Google Play / Install CTAs are deliberately ignored.
+     * The returned node is detection-only and must never be clicked.
      */
     private fun findFirstTarget(root: AccessibilityNodeInfo): Pair<AccessibilityNodeInfo, Boolean>? {
         val queue = ArrayDeque<AccessibilityNodeInfo>()
@@ -1006,10 +1007,10 @@ class AdCloseAccessibilityService : AccessibilityService() {
                 val clickable = node.isClickable || hasClickableParent(node)
 
                 if (clickable) {
-                    // Google Play must be checked before the generic Install exclusion:
-                    // CTA labels often combine both, e.g. "Install on Google Play".
+                    // Ignore Google Play / Install CTAs; only a genuine close control
+                    // (semantic label, X glyph, graphic button, or strict fallback) is a signal.
                     if (GOOGLE_PLAY_WORDS.any { label.contains(it) }) {
-                        return node to true
+                        Log.v(TAG, "ignoring Google Play CTA while searching for creative close: $label")
                     }
 
                     // A standalone Install CTA is not a close target.
