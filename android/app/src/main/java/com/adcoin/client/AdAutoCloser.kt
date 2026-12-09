@@ -93,6 +93,12 @@ class AdAutoCloser(
         main.postDelayed(watcher, WATCH_INTERVAL_MS)
     }
 
+    /** True while the tracked MAX fullscreen Activity still exists in this profile. */
+    fun hasTrackedAdActivity(): Boolean {
+        val current = adActivity
+        return current != null && !current.isFinishing && !current.isDestroyed
+    }
+
     /** Finish only the tracked MAX fullscreen Activity, leaving AdReverse alive. */
     fun forceCloseAdActivity() {
         main.post {
