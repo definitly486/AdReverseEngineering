@@ -34,8 +34,11 @@ class MaxRewardedController(
     @Volatile private var rewardVerifiedAtElapsed = 0L
     private val rewardedCloseCallbackWatchdog = Runnable {
         val verifiedAt = rewardVerifiedAtElapsed
-        if (verifiedAt > 0L && isShowing.get() && !awaitingDisplayCallback &&
-            android.os.SystemClock.elapsedRealtime() - verifiedAt >= REWARDED_CLOSE_CALLBACK_GRACE_MS
+        val age = android.os.SystemClock.elapsedRealtime() - verifiedAt
+        if (verifiedAt <= 0L) return@Runnable
+
+        if (isShowing.get() && !awaitingDisplayCallback &&
+            age >= REWARDED_CLOSE_CALLBACK_GRACE_MS
         ) {
             Log.w("AdCoin.MaxRewarded", "REWARDED_HIDE_CALLBACK_MISSING: recovering stuck MAX Activity after verified reward")
             rewardVerifiedAtElapsed = 0L
@@ -47,6 +50,17 @@ class MaxRewardedController(
             BackgroundViewingService.onAdHidden(activity)
             onAdHidden()
             retryHandler.postDelayed({ requestLoad("verified reward close-callback recovery") }, 700L)
+        } else if (!isShowing.get() && !rewardedAd.isReady &&
+            age >= REWARDED_LOAD_RECOVERY_GRACE_MS
+        ) {
+            // onAdHidden may have fired correctly while MAX then got stuck
+            // loading the next placement without completing its callback.
+            Log.w("AdCoin.MaxRewarded", "REWARDED_NEXT_LOAD_STALLED: resetting stale load attempt and requesting another placement")
+            rewardVerifiedAtElapsed = 0L
+            loadAttemptInFlight = false
+            retryHandler.removeCallbacks(loadCallbackWatchdog)
+            cancelLoadRetry()
+            requestLoad("verified reward next-placement recovery")
         }
     }
 
@@ -74,6 +88,7 @@ class MaxRewardedController(
         const val LOAD_CALLBACK_TIMEOUT_MS = 25_000L
         const val STALE_DISPLAY_GRACE_MS = 5_000L
         const val REWARDED_CLOSE_CALLBACK_GRACE_MS = 15_000L
+        const val REWARDED_LOAD_RECOVERY_GRACE_MS = 45_000L
     }
 
     private val loadCallbackWatchdog = Runnable {
@@ -148,12 +163,17 @@ class MaxRewardedController(
                 BackgroundViewingService.onAdHidden(activity)
                 onAdHidden()
                 load()
-            } else if (rewardVerifiedAtElapsed > 0L &&
-                now - rewardVerifiedAtElapsed >= REWARDED_CLOSE_CALLBACK_GRACE_MS
-            ) {
-                retryHandler.removeCallbacks(rewardedCloseCallbackWatchdog)
-                rewardedCloseCallbackWatchdog.run()
             }
+        }
+        if (rewardVerifiedAtElapsed > 0L &&
+            now - rewardVerifiedAtElapsed >= if (isShowing.get()) {
+                REWARDED_CLOSE_CALLBACK_GRACE_MS
+            } else {
+                REWARDED_LOAD_RECOVERY_GRACE_MS
+            }
+        ) {
+            retryHandler.removeCallbacks(rewardedCloseCallbackWatchdog)
+            rewardedCloseCallbackWatchdog.run()
         }
         if (!rewardedAd.isReady && !retryScheduled && !loadAttemptInFlight &&
             !isShowing.get() && !awaitingDisplayCallback
@@ -325,12 +345,16 @@ class MaxRewardedController(
 
     /** Called only after the AdCoin backend confirms the reward for this impression. */
     fun markRewardVerified() {
-        if (!isShowing.get() || awaitingDisplayCallback) return
+        if (awaitingDisplayCallback || rewardedAd.isReady) return
+        val delayMs = if (isShowing.get()) {
+            REWARDED_CLOSE_CALLBACK_GRACE_MS
+        } else {
+            REWARDED_LOAD_RECOVERY_GRACE_MS
+        }
         rewardVerifiedAtElapsed = android.os.SystemClock.elapsedRealtime()
         retryHandler.removeCallbacks(rewardedCloseCallbackWatchdog)
-        retryHandler.postDelayed(rewardedCloseCallbackWatchdog, REWARDED_CLOSE_CALLBACK_GRACE_MS)
-        Log.i("AdCoin.MaxRewarded", "Reward verified; close-callback watchdog armed for " +
-            REWARDED_CLOSE_CALLBACK_GRACE_MS + "ms")
+        retryHandler.postDelayed(rewardedCloseCallbackWatchdog, delayMs)
+        Log.i("AdCoin.MaxRewarded", "Reward verified; recovery watchdog armed for " + delayMs + "ms")
     }
 
     fun showBlockReason(checkingReward: Boolean = false): String? = when {
@@ -381,6 +405,8 @@ class MaxRewardedController(
     override fun onAdLoaded(ad: MaxAd) {
         retryHandler.removeCallbacks(loadCallbackWatchdog)
         loadAttemptInFlight = false
+        rewardVerifiedAtElapsed = 0L
+        retryHandler.removeCallbacks(rewardedCloseCallbackWatchdog)
         Log.i("AdCoin.MaxRewarded", "Ad loaded")
         cancelLoadRetry()
         onAdLoaded()
