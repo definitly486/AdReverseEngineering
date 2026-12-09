@@ -165,12 +165,13 @@ class MaxRewardedController(
                 load()
             }
         }
+        val rewardRecoveryGraceMs = if (isShowing.get()) {
+            REWARDED_CLOSE_CALLBACK_GRACE_MS
+        } else {
+            REWARDED_LOAD_RECOVERY_GRACE_MS
+        }
         if (rewardVerifiedAtElapsed > 0L &&
-            now - rewardVerifiedAtElapsed >= if (isShowing.get()) {
-                REWARDED_CLOSE_CALLBACK_GRACE_MS
-            } else {
-                REWARDED_LOAD_RECOVERY_GRACE_MS
-            }
+            now - rewardVerifiedAtElapsed >= rewardRecoveryGraceMs
         ) {
             retryHandler.removeCallbacks(rewardedCloseCallbackWatchdog)
             rewardedCloseCallbackWatchdog.run()
