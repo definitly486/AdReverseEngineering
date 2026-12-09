@@ -35,7 +35,9 @@ data class ClientState(
     val recoverStalledAd: Boolean = false,
     // Автоматическая проверка MAX разрешается после фактического старта первого видео.
     val hasPlaybackStarted: Boolean = false,
-    val recoveringSession: Boolean = false
+    val recoveringSession: Boolean = false,
+    val sessionStatus: String? = null,
+    val sessionStatusError: Boolean = false
 )
 
 class AdCoinViewModel(application: Application) : AndroidViewModel(application) {
@@ -127,7 +129,11 @@ class AdCoinViewModel(application: Application) : AndroidViewModel(application) 
     fun refreshWallet() {
         if (store.token().isNullOrBlank()) return
         viewModelScope.launch {
-            _state.value = _state.value.copy(loading = true)
+            _state.value = _state.value.copy(
+                loading = true,
+                sessionStatus = "API AdCoin: запрашиваю баланс и проверяю соединение…",
+                sessionStatusError = false
+            )
             runCatching { api.wallet() }
                 .onSuccess { wallet ->
                     store.updateUserId(wallet.userId)
@@ -141,10 +147,20 @@ class AdCoinViewModel(application: Application) : AndroidViewModel(application) 
                         dailyReward = wallet.dailyReward,
                         message = if (wallet.userId == null) {
                             "Баланс загружен. ID аккаунта для MAX не найден — показ рекламы отключён."
-                        } else null
+                        } else null,
+                        sessionStatus = "API AdCoin: соединение восстановлено, данные аккаунта обновлены.",
+                        sessionStatusError = false
                     )
                 }
-                .onFailure { _state.value = _state.value.copy(loading = false, message = it.message ?: "Не удалось обновить баланс") }
+                .onFailure {
+                    val error = it.message ?: "Не удалось обновить баланс"
+                    _state.value = _state.value.copy(
+                        loading = false,
+                        message = error,
+                        sessionStatus = "API AdCoin: ошибка запроса — $error. Токен и сессия сохранены.",
+                        sessionStatusError = true
+                    )
+                }
         }
     }
 
@@ -359,12 +375,18 @@ class AdCoinViewModel(application: Application) : AndroidViewModel(application) 
             autoShowNext = false,
             retryPending = false,
             recoverStalledAd = false,
-            message = "Восстанавливаем сессию AdCoin без перезапуска приложения…"
+            message = "Восстанавливаем сессию AdCoin без перезапуска приложения…",
+            sessionStatus = "Восстановление: переподключаюсь к API AdCoin. Приложение продолжает работать.",
+            sessionStatusError = false
         )
 
         viewModelScope.launch {
             var lastError: Throwable? = null
             repeat(3) { attempt ->
+                _state.value = _state.value.copy(
+                    sessionStatus = "Восстановление API: попытка ${attempt + 1}/3 — запрашиваю данные аккаунта…",
+                    sessionStatusError = false
+                )
                 val result = runCatching { api.wallet() }
                 val wallet = result.getOrNull()
                 if (wallet != null) {
@@ -379,13 +401,19 @@ class AdCoinViewModel(application: Application) : AndroidViewModel(application) 
                         dailyProgress = wallet.dailyProgress ?: _state.value.dailyProgress,
                         dailyTarget = wallet.dailyTarget ?: _state.value.dailyTarget,
                         dailyReward = wallet.dailyReward ?: _state.value.dailyReward,
-                        message = "Сессия восстановлена. Проверяем готовность рекламы…"
+                        message = "Сессия восстановлена. Проверяем готовность рекламы…",
+                        sessionStatus = "Готово: API AdCoin отвечает, сессия восстановлена без перезапуска приложения.",
+                        sessionStatusError = false
                     )
                     Log.i("AdCoin.Session", "IN_PROCESS_RELOGIN_OK attempt=${attempt + 1}")
                     return@launch
                 }
                 lastError = result.exceptionOrNull()
                 Log.w("AdCoin.Session", "API recovery attempt ${attempt + 1}/3 failed", lastError)
+                _state.value = _state.value.copy(
+                    sessionStatus = "API AdCoin не ответило (попытка ${attempt + 1}/3): ${lastError?.message ?: "неизвестная ошибка"}. ${if (attempt < 2) "Повтор через 3 секунды…" else "Больше попыток не осталось."}",
+                    sessionStatusError = true
+                )
                 if (attempt < 2) delay(3_000L)
             }
 
@@ -394,7 +422,9 @@ class AdCoinViewModel(application: Application) : AndroidViewModel(application) 
                 loading = false,
                 // Keep the saved token and account state; an API outage is not logout.
                 tokenPresent = !store.token().isNullOrBlank(),
-                message = "API AdCoin пока недоступно. Сессия сохранена; повторите восстановление позже. ${lastError?.message.orEmpty()}"
+                message = "API AdCoin пока недоступно. Сессия сохранена; повторите восстановление позже. ${lastError?.message.orEmpty()}",
+                sessionStatus = "Восстановление не удалось: API AdCoin недоступно после 3 попыток. Аккаунт не разлогинен, токен сохранён.",
+                sessionStatusError = true
             )
             Log.e("AdCoin.Session", "IN_PROCESS_RELOGIN_API_UNAVAILABLE", lastError)
         }
