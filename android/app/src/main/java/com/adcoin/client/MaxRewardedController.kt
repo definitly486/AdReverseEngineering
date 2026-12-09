@@ -58,10 +58,15 @@ class MaxRewardedController(
     }
 
     private val loadCallbackWatchdog = Runnable {
-        if (loadAttemptInFlight && !rewardedAd.isReady) {
+        if (loadAttemptInFlight) {
             loadAttemptInFlight = false
-            Log.w("AdCoin.MaxRewarded", "LOAD_CALLBACK_TIMEOUT: MAX did not return a load callback")
-            scheduleLoadRetry("LOAD_CALLBACK_TIMEOUT")
+            if (rewardedAd.isReady) {
+                Log.w("AdCoin.MaxRewarded", "LOAD_CALLBACK_MISSING_BUT_READY: clearing stale load state")
+                cancelLoadRetry()
+            } else {
+                Log.w("AdCoin.MaxRewarded", "LOAD_CALLBACK_TIMEOUT: MAX did not return a load callback")
+                scheduleLoadRetry("LOAD_CALLBACK_TIMEOUT")
+            }
         }
     }
 
