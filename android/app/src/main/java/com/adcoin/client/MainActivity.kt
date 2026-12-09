@@ -876,23 +876,6 @@ private fun DashboardScreen(
         verticalArrangement = Arrangement.Center,
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        Text(
-            "Баланс: ${state.balance ?: "Загрузка..."}",
-            style = MaterialTheme.typography.headlineMedium
-        )
-
-        Spacer(modifier = Modifier.height(16.dp))
-
-        Text(
-            "Просмотрено роликов: ${state.videosCompleted}",
-            style = MaterialTheme.typography.bodyLarge
-        )
-
-        Spacer(modifier = Modifier.height(10.dp))
-
-        Spacer(modifier = Modifier.height(10.dp))
-
-        if (state.loading || state.recoveringSession || !state.sessionStatus.isNullOrBlank()) {
             Card(
                 modifier = Modifier.fillMaxWidth(),
                 colors = CardDefaults.cardColors(
@@ -934,6 +917,25 @@ private fun DashboardScreen(
             }
             Spacer(modifier = Modifier.height(12.dp))
         }
+
+        Spacer(modifier = Modifier.height(12.dp))
+
+        Text(
+            "Баланс: ${state.balance ?: "Загрузка..."}",
+            style = MaterialTheme.typography.headlineMedium
+        )
+
+        Spacer(modifier = Modifier.height(16.dp))
+
+        Text(
+            "Просмотрено роликов: ${state.videosCompleted}",
+            style = MaterialTheme.typography.bodyLarge
+        )
+
+        Spacer(modifier = Modifier.height(10.dp))
+
+        Spacer(modifier = Modifier.height(10.dp))
+
 
         if (!state.message.isNullOrEmpty()) {
             Text(
