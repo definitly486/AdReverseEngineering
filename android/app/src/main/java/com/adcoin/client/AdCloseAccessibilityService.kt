@@ -713,10 +713,15 @@ class AdCloseAccessibilityService : AccessibilityService() {
             Log.w(TAG, "SCREENSHOT_SKIP source=visual-x-android10 reason=shizuku_permission_missing")
             return
         }
+        // Resolve the MAX package before acquiring a shared screenshot slot.
+        val expectedPackage = ProfileAdWatchState.adPackage(this) ?: observedAdPackage
+        if (expectedPackage == null) {
+            Log.d(TAG, "SCREENSHOT_SKIP source=visual-x-android10 reason=max_package_unknown")
+            return
+        }
         val screenshotRequestId = beginSharedScreenshot("visual-x-android10") ?: return
 
         // Keep only distinct, non-empty bounds whose root belongs to the expected MAX package.
-        val expectedPackage = ProfileAdWatchState.adPackage(this) ?: observedAdPackage
         val windowRects = roots.asSequence()
             .filter { it.packageName?.toString() == expectedPackage }
             .map { Rect().also(it::getBoundsInScreen) }
