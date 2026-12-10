@@ -118,19 +118,43 @@ jobs:
 
       - name: Publish latest GitHub Release
         if: github.ref_name != 'experiment/qa-process-isolation'
-        uses: softprops/action-gh-release@v2
-        with:
-          # Unique tag for every build; make_latest moves the repository's Latest release pointer.
-          tag_name: adreverse-${{ github.run_number }}-${{ github.sha }}
-          name: Latest build
-          target_commitish: ${{ github.sha }}
-          body: |
-            Automated signed AdReverseEngineering build.
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
 
-            Commit: ${{ github.sha }}
-            Branch/ref: ${{ github.ref_name }}
-            APK: ${{ env.RELEASE_APK }}
-          files: ${{ env.RELEASE_APK }}
-          fail_on_unmatched_files: true
-          generate_release_notes: false
-          make_latest: true
+          TAG="adreverse-${GITHUB_RUN_NUMBER}-${GITHUB_SHA}"
+          APK="${RELEASE_APK}"
+          TITLE="Latest build"
+          NOTES="$(printf 'Automated signed AdReverseEngineering build.\\n\\nCommit: %s\\nBranch/ref: %s\\nAPK: %s' "$GITHUB_SHA" "$GITHUB_REF_NAME" "$APK")"
+
+          test -s "$APK"
+
+          # A failed HTTP response can happen after GitHub has already created the release.
+          # Check for it on every attempt before trying to create it again.
+          for attempt in 1 2 3 4 5; do
+            if gh release view "$TAG" >/dev/null 2>&1; then
+              echo "Release $TAG already exists; uploading/replacing APK."
+              if gh release upload "$TAG" "$APK" --clobber &&
+                 gh release edit "$TAG" --title "$TITLE" --notes "$NOTES" --latest; then
+                echo "Release $TAG published successfully."
+                exit 0
+              fi
+            else
+              echo "Creating release $TAG (attempt $attempt/5)."
+              if gh release create "$TAG" "$APK" --title "$TITLE" --notes "$NOTES" --target "$GITHUB_SHA" --latest; then
+                echo "Release $TAG published successfully."
+                exit 0
+              fi
+            fi
+
+            if [ "$attempt" -lt 5 ]; then
+              delay=$((attempt * 10))
+              echo "::warning::GitHub Release API failed; retrying in ${delay}s."
+              sleep "$delay"
+            fi
+          done
+
+          echo "::error::Could not publish GitHub Release after 5 attempts."
+          exit 1
