@@ -79,33 +79,3 @@ class FreeformBridgeActivity : Activity() {
         const val EXTRA_SOURCE_TASK_ID = "source_task_id"
     }
 }
- }STACK_ID" }SOURCE_TASK_ID" "${'STACK_ID" }STACK_ID" true
-                """.trimIndent()
-
-                val process = Shizuku.newProcess(arrayOf("sh", "-c", command), null, null)
-                output = process.inputStream.bufferedReader().use { it.readText() }
-                exitCode = process.waitFor()
-            } catch (e: Exception) {
-                Log.e(TAG, "Failed to move existing task into Freeform", e)
-                output = e.message ?: e.javaClass.simpleName
-            }
-
-            Log.i(TAG, "Freeform task move source=$sourceTaskId bridge=$bridgeTaskId exit=$exitCode output=$output")
-            runOnUiThread {
-                if (exitCode != 0) {
-                    Toast.makeText(
-                        this,
-                        "Не удалось перенести окно в Freeform: $output",
-                        Toast.LENGTH_LONG
-                    ).show()
-                }
-                finish()
-            }
-        }.start()
-    }
-
-    companion object {
-        private const val TAG = "AdCoin.FreeformBridge"
-        const val EXTRA_SOURCE_TASK_ID = "source_task_id"
-    }
-}
