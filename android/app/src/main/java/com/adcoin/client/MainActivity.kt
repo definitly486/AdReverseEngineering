@@ -82,9 +82,7 @@ class MainActivity : ComponentActivity() {
             val vm: AdCoinViewModel = viewModel()
             val activeAdCoinUserId = vm.state.collectAsState().value.userId
             LaunchedEffect(activeAdCoinUserId) {
-                if (!activeAdCoinUserId.isNullOrBlank()) {
-                    AppLovinSdk.getInstance(this@MainActivity).settings.userIdentifier = activeAdCoinUserId
-                }
+                QaRewardedAdCoordinator.setHostUserId(activeAdCoinUserId, this@MainActivity)
             }
 
             AdCoinApp(
@@ -180,6 +178,13 @@ class MainActivity : ComponentActivity() {
                 autoCloser = closer
             )
 
+            controllerState.value?.let { controller ->
+                QaRewardedAdCoordinator.registerHostController(
+                    controller,
+                    adCoinViewModel?.state?.value?.userId,
+                    applicationContext
+                )
+            }
             Log.i(TAG, "Rewarded controller создан")
 
         } catch (e: Exception) {
