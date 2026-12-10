@@ -288,7 +288,7 @@ internal object QaRewardedAdCoordinator {
             val found = sessions.remove(windowId) ?: return
             found.released = true
             queue.remove(found)
-            if (active === found && !found.showing) {
+            if (active === found && !found.showing && !found.hidden) {
                 active = null
                 hiddenFinish?.let(mainHandler::removeCallbacks)
                 hiddenFinish = null
