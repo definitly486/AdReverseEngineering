@@ -86,7 +86,7 @@ dependencies {
     implementation("androidx.security:security-crypto:1.1.0-alpha06")
     implementation("com.applovin:applovin-sdk:13.7.0")
     // Official Google demo rewarded ads are used only by the non-reward QA slot.
-    implementation("com.google.android.gms:play-services-ads:25.5.0")
+    implementation("com.google.android.gms:play-services-ads:24.0.0")
     // Shizuku 13.1.x makes Shizuku.newProcess() private; 12.2.0 retains
     // the public API used by MainActivity. Keep API and provider in sync.
     implementation("dev.rikka.shizuku:api:12.2.0")
