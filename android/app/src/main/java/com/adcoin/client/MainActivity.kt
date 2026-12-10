@@ -338,6 +338,7 @@ class MainActivity : ComponentActivity() {
                 putExtra(QaWindowActivity.EXTRA_ACCOUNT_KEY, account.key)
                 putExtra(QaWindowActivity.EXTRA_AUTO_LOAD, true)
                 putExtra(QaWindowActivity.EXTRA_AUTO_SHOW, true)
+                putExtra(QaWindowActivity.EXTRA_AUTO_RELAUNCH, true)
                 addFlags(Intent.FLAG_ACTIVITY_NEW_DOCUMENT or Intent.FLAG_ACTIVITY_MULTIPLE_TASK)
             }
             startActivity(intent)
