@@ -101,9 +101,13 @@ class MultiWindowQaActivity : Activity(), QaRewardedAdCoordinator.Callback {
                     override fun onAdLoaded(ad: RewardedAd) {
                         googleTestLoadInProgress = false
                         googleTestAd = ad
+                        val responseId = ad.responseInfo?.responseId ?: "unavailable"
+                        val adapter = ad.responseInfo?.mediationAdapterClassName ?: "unavailable"
+                        Log.i(TAG, "QA_GOOGLE_TEST_AD_LOADED_CONFIRMED window=$qaWindowId adUnit=$GOOGLE_TEST_REWARDED_AD_UNIT_ID responseId=$responseId adapter=$adapter")
                         ad.fullScreenContentCallback = object : FullScreenContentCallback() {
                             override fun onAdShowedFullScreenContent() {
-                                renderStatus("Отображается официальная Google TEST-реклама. Она независима от MAX LIVE-слота.")
+                                Log.i(TAG, "QA_GOOGLE_TEST_AD_SHOWN_CONFIRMED window=$qaWindowId adUnit=$GOOGLE_TEST_REWARDED_AD_UNIT_ID responseId=$responseId adapter=$adapter")
+                                renderStatus("Google SDK подтвердил фактический показ TEST-рекламы. Подложка/видео за окном не является рекламным источником.")
                             }
                             override fun onAdDismissedFullScreenContent() {
                                 googleTestAd = null
@@ -240,6 +244,7 @@ class MultiWindowQaActivity : Activity(), QaRewardedAdCoordinator.Callback {
     override fun onHidden() = runOnUiThread { loadButton.isEnabled = true; showButton.isEnabled = false; renderStatus("Показ завершён. Это окно может загрузить следующую рекламу.") }
     override fun onClicked() { Log.i(TAG, "QA_AD_CLICKED id=$qaWindowId") }
     override fun onRewarded(label: String, amount: Int) {
+        Log.i(TAG, "QA_MAX_REWARD_CALLBACK window=$qaWindowId mode=${if (realRewardMode) "LIVE" else "NON_REWARD"} label=$label amount=$amount")
         if (!realRewardMode) {
             runOnUiThread { renderStatus("Тестовый reward callback ($label, $amount) получен и намеренно проигнорирован. Баланс не меняется.") }
             return
