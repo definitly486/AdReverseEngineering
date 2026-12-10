@@ -51,11 +51,18 @@ open class QaWindowActivity : Activity(), QaRewardedAdCoordinator.Callback {
                     maxActivity.javaClass.name.startsWith("com.applovin.adview.AppLovinFullscreen") &&
                     !maxActivity.isFinishing && !maxActivity.isDestroyed
                 ) {
-                    Log.e(TAG, "QA_AD_DISPLAY_TIMEOUT window=$qaWindowId elapsed=${elapsed}ms; finishing MAX Activity=${maxActivity.javaClass.name} taskId=${maxActivity.taskId}")
-                    maxActivity.finish()
+                    Log.e(TAG, "QA_AD_DISPLAY_TIMEOUT window=$qaWindowId elapsed=${elapsed}ms; removing complete MAX task activity=${maxActivity.javaClass.name} taskId=${maxActivity.taskId}")
+                    // MAX uses its own taskAffinity, so finish() alone may leave
+                    // the Freeform task in Recents. Remove the entire ad task.
+                    maxActivity.finishAndRemoveTask()
                 } else {
                     Log.e(TAG, "QA_AD_DISPLAY_TIMEOUT window=$qaWindowId elapsed=${elapsed}ms; no live MAX Activity reference in this QA process")
                 }
+
+                // The QA launcher is a separate Freeform task. Close it too,
+                // otherwise its black/status window remains after MAX is gone.
+                Log.e(TAG, "QA_WINDOW_TIMEOUT_REMOVE_TASK window=$qaWindowId taskId=$taskId")
+                finishAndRemoveTask()
                 return
             }
             qaWatchdogHandler.postDelayed(this, QA_WATCHDOG_INTERVAL_MS)
