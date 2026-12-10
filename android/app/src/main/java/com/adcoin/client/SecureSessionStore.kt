@@ -34,9 +34,9 @@ class SecureSessionStore(context: Context, private val fixedAccountKey: String? 
    SavedAccount(k,o.optString("email"),o.optString("userId").takeIf{it.isNotBlank()})
   }
  }
- fun activeAccountKey()=prefs.getString("active_account",null)
- fun token():String?=activeAccountKey()?.let{prefs.getString("account_token_$it",null)} ?: prefs.getString("access_token",null)
- fun userId():String?=activeAccountKey()?.let{k->accounts().firstOrNull{it.key==k}?.userId} ?: prefs.getString("user_id",null)
+ fun activeAccountKey()=fixedAccountKey ?: prefs.getString("active_account",null)
+ fun token():String?=if(fixedAccountKey!=null) prefs.getString("account_token_$fixedAccountKey",null) else prefs.getString("active_account",null)?.let{prefs.getString("account_token_$it",null)} ?: prefs.getString("access_token",null)
+ fun userId():String?=if(fixedAccountKey!=null) accounts().firstOrNull{it.key==fixedAccountKey}?.userId else prefs.getString("active_account",null)?.let{k->accounts().firstOrNull{it.key==k}?.userId} ?: prefs.getString("user_id",null)
  fun save(token:String,userId:String?){prefs.edit().putString("access_token",token).putString("user_id",userId).apply()}
  fun saveAccount(email:String,token:String){
   // Каждый успешный вход сохраняется отдельной записью, даже если email совпадает.
