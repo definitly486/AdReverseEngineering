@@ -326,6 +326,8 @@ class MainActivity : ComponentActivity() {
                 putExtra(MultiWindowQaActivity.EXTRA_ACCOUNT_LABEL, account.email)
                 putExtra(MultiWindowQaActivity.EXTRA_ACCOUNT_TAG, account.key.take(8))
                 putExtra(MultiWindowQaActivity.EXTRA_ACCOUNT_KEY, account.key)
+                putExtra(MultiWindowQaActivity.EXTRA_AUTO_LOAD, true)
+                putExtra(MultiWindowQaActivity.EXTRA_AUTO_SHOW, true)
                 addFlags(Intent.FLAG_ACTIVITY_NEW_DOCUMENT or Intent.FLAG_ACTIVITY_MULTIPLE_TASK)
             }
             startActivity(intent)
