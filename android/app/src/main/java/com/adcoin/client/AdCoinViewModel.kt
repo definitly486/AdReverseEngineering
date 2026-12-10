@@ -85,6 +85,26 @@ class AdCoinViewModel(application: Application) : AndroidViewModel(application) 
     }
 
 
+    fun exportAccountsJson(): String = store.exportAccountsJson()
+
+    fun importAccountsJson(json: String) {
+        runCatching { store.importAccountsJson(json) }
+            .onSuccess { count ->
+                _state.value = _state.value.copy(
+                    savedAccounts = store.accounts(),
+                    activeAccountKey = store.activeAccountKey(),
+                    tokenPresent = !store.token().isNullOrBlank(),
+                    userId = store.userId(),
+                    message = "Импортировано аккаунтов: $count"
+                )
+            }
+            .onFailure { error ->
+                _state.value = _state.value.copy(
+                    message = "Не удалось импортировать аккаунты: ${error.message ?: "ошибка файла"}"
+                )
+            }
+    }
+
     fun openAccountManager() { _state.value = _state.value.copy(accountManagerOpen = true) }
     fun closeAccountManager() { _state.value = _state.value.copy(accountManagerOpen = false) }
     fun beginAddAccount() { _state.value = _state.value.copy(accountManagerOpen = false, addingAccount = true, email = "", code = "", codeSent = false, message = null) }
