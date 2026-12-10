@@ -411,6 +411,10 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun launchInFreeform() {
+        // Capture the current Launcher task before starting the bridge.
+        val currentTaskId = taskId
+        val androidUserId = currentProfileId
+
         Thread {
             try {
                 if (!Shizuku.pingBinder() ||
@@ -420,23 +424,23 @@ class MainActivity : ComponentActivity() {
                     return@Thread
                 }
 
-                // Match the verified Android 12 ADB launch command. Keep the
-                // current Android profile and a relaunch marker to avoid loops.
-                val androidUserId = currentProfileId
+                // A tiny bridge Activity creates a genuine Freeform stack.
+                // It then moves this existing task into that stack and finishes,
+                // leaving only the original MainActivity running.
                 val command = """
                     settings put global enable_freeform_support 1
                     settings put global force_resizable_activities 1
 
-                    am start --user "$androidUserId" --windowingMode 5 -f 0x18000000 -n com.pavloffmedev.dcn/com.adcoin.client.MainActivity --ez freeform_relaunch true
+                    am start --user "$androidUserId" --windowingMode 5 -f 0x18000000 -n com.pavloffmedev.dcn/com.adcoin.client.FreeformBridgeActivity --ei source_task_id $currentTaskId
                 """.trimIndent()
                 val process = Shizuku.newProcess(arrayOf("sh", "-c", command), null, null)
                 val output = process.inputStream.bufferedReader().use { it.readText() }
                 val exitCode = process.waitFor()
 
-                Log.i(TAG, "Shizuku Android 12 Freeform launch exit=$exitCode output=$output")
+                Log.i(TAG, "Shizuku Freeform bridge launch exit=$exitCode output=$output")
                 runOnUiThread {
                     if (exitCode == 0) {
-                        showToast("Окно профиля $androidUserId запущено в Freeform")
+                        showToast("Перенос исходного окна профиля $androidUserId в Freeform")
                     } else {
                         showToast("Не удалось запустить Freeform: $output")
                     }
