@@ -38,6 +38,13 @@ class MultiWindowQaActivity : Activity(), QaRewardedAdCoordinator.Callback {
             loadButton.isEnabled = false; renderStatus("APPLOVIN_REWARDED_AD_UNIT_ID не задан.")
         } else renderStatus("Готово. Это окно независимо загружает и показывает rewarded-рекламу.")
         Log.i(TAG, "QA_WINDOW_CREATE id=$qaWindowId taskId=$taskId slot=$slot accountTag=$accountKeyTag adUnitHash=${hash(unit)}")
+        if (intent.getBooleanExtra(EXTRA_AUTO_LOAD, false) && unit.isNotBlank()) {
+            // A replacement Freeform window should be ready to use without
+            // requiring the user to press Load manually.
+            loadButton.post {
+                if (!isFinishing && !isDestroyed) requestTestAd()
+            }
+        }
     }
     private fun requestTestAd() {
         loadButton.isEnabled = false; showButton.isEnabled = false
@@ -87,6 +94,7 @@ class MultiWindowQaActivity : Activity(), QaRewardedAdCoordinator.Callback {
                 putExtra(EXTRA_SLOT, newSlot)
                 putExtra(EXTRA_ACCOUNT_LABEL, accountLabel)
                 putExtra(EXTRA_ACCOUNT_TAG, accountKeyTag)
+                putExtra(EXTRA_AUTO_LOAD, true)
                 addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_DOCUMENT or android.content.Intent.FLAG_ACTIVITY_MULTIPLE_TASK)
             }
             startActivity(intent)
@@ -132,6 +140,7 @@ class MultiWindowQaActivity : Activity(), QaRewardedAdCoordinator.Callback {
         const val EXTRA_SLOT = "qa_slot"
         const val EXTRA_ACCOUNT_LABEL = "qa_account_label"
         const val EXTRA_ACCOUNT_TAG = "qa_account_tag"
+        const val EXTRA_AUTO_LOAD = "qa_auto_load"
         private const val TAG = "AdReverse.MultiWindowQA"
     }
 }
