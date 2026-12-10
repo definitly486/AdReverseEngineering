@@ -7,6 +7,12 @@ import android.view.ViewGroup
 import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.TextView
+import com.google.android.gms.ads.AdError
+import com.google.android.gms.ads.AdRequest
+import com.google.android.gms.ads.FullScreenContentCallback
+import com.google.android.gms.ads.LoadAdError
+import com.google.android.gms.ads.rewarded.RewardedAd
+import com.google.android.gms.ads.rewarded.RewardedAdLoadCallback
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -28,6 +34,8 @@ class MultiWindowQaActivity : Activity(), QaRewardedAdCoordinator.Callback {
     private var rewardApi: AdCoinApi? = null
     private var balanceBeforeAd: Double? = null
     private var rewardCheckStarted = false
+    private var googleTestAd: RewardedAd? = null
+    private var googleTestLoadInProgress = false
     private lateinit var status: TextView
     private lateinit var loadButton: Button
     private lateinit var showButton: Button
@@ -42,8 +50,8 @@ class MultiWindowQaActivity : Activity(), QaRewardedAdCoordinator.Callback {
             rewardApi = AdCoinApi(rewardStore!!)
         }
         status = TextView(this).apply { textSize = 13f; setTextColor(Color.WHITE); setPadding(12,12,12,12) }
-        loadButton = Button(this).apply { text = if (realRewardMode) "Загрузить LIVE-рекламу" else "Загрузить рекламу (без награды)"; setOnClickListener { requestTestAd() } }
-        showButton = Button(this).apply { text = if (realRewardMode) "Показать LIVE с наградой" else "Показать рекламу без награды"; isEnabled = false; setOnClickListener { QaRewardedAdCoordinator.requestShow(qaWindowId) } }
+        loadButton = Button(this).apply { text = if (realRewardMode) "Загрузить MAX LIVE" else "Загрузить тестовую рекламу"; setOnClickListener { requestTestAd() } }
+        showButton = Button(this).apply { text = if (realRewardMode) "Показать MAX с наградой" else "Показать тестовую рекламу"; isEnabled = false; setOnClickListener { if (realRewardMode) QaRewardedAdCoordinator.requestShow(qaWindowId) else showGoogleTestAd() } }
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL; setPadding(10,10,10,10); setBackgroundColor(Color.rgb(32,42,54))
             addView(status, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,0,1f))
@@ -52,11 +60,11 @@ class MultiWindowQaActivity : Activity(), QaRewardedAdCoordinator.Callback {
         }
         setContentView(root); title = "AdReverse QA $qaWindowId"
         val unit = BuildConfig.APPLOVIN_REWARDED_AD_UNIT_ID
-        if (unit.isBlank()) {
+        if (realRewardMode && unit.isBlank()) {
             loadButton.isEnabled = false; renderStatus("APPLOVIN_REWARDED_AD_UNIT_ID не задан.")
-        } else renderStatus(if (realRewardMode) "LIVE: используется production ad unit; награда сверяется с балансом выбранного аккаунта AdCoin." else "NO-REWARD: используется тот же production ad unit; reward callback игнорируется, баланс не меняется. Это не MAX test ad.")
-        Log.i(TAG, "QA_WINDOW_CREATE id=$qaWindowId taskId=$taskId slot=$slot accountTag=$accountKeyTag adUnitHash=${hash(unit)}")
-        if (intent.getBooleanExtra(EXTRA_AUTO_LOAD, false) && unit.isNotBlank()) {
+        } else renderStatus(if (realRewardMode) "MAX LIVE: production ad unit; награда сверяется с балансом выбранного аккаунта AdCoin." else "GOOGLE TEST: отдельный Google Mobile Ads demo rewarded unit. Не зависит от MAX Test Mode и не начисляет AdCoin.")
+        Log.i(TAG, "QA_WINDOW_CREATE id=$qaWindowId taskId=$taskId slot=$slot accountTag=$accountKeyTag source=${if (realRewardMode) "MAX_LIVE" else "GOOGLE_TEST"} adUnitHash=${if (realRewardMode) hash(unit) else "google-demo"}")
+        if (intent.getBooleanExtra(EXTRA_AUTO_LOAD, false) && (!realRewardMode || unit.isNotBlank())) {
             // A replacement Freeform window should be ready to use without
             // requiring the user to press Load manually.
             loadButton.post {
