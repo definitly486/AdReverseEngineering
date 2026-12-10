@@ -48,19 +48,20 @@ class MultiWindowQaActivity : Activity(), QaRewardedAdCoordinator.Callback {
             return
         }
         status = TextView(this).apply { textSize = 13f; setTextColor(Color.WHITE); setPadding(12,12,12,12) }
-        loadButton = Button(this).apply { text = if (realRewardMode) "Загрузить MAX LIVE" else "Загрузить тестовую рекламу"; setOnClickListener { requestTestAd() } }
+        loadButton = Button(this).apply { text = "Загрузить MAX LIVE"; setOnClickListener { requestTestAd() } }
         showButton = Button(this).apply { text = "Показать MAX с наградой"; isEnabled = false; setOnClickListener { QaRewardedAdCoordinator.requestShow(qaWindowId) } }
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL; setPadding(10,10,10,10); setBackgroundColor(Color.rgb(32,42,54))
             addView(status, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,0,1f))
             addView(loadButton); addView(showButton)
+            addView(Button(this@MultiWindowQaActivity).apply { text = "Открыть зеркало MAX без награды"; setOnClickListener { openNewQaWindow() } })
             addView(Button(this@MultiWindowQaActivity).apply { text = "Закрыть это QA-окно"; setOnClickListener { finish() } })
         }
         setContentView(root); title = "AdReverse QA $qaWindowId"
         val unit = BuildConfig.APPLOVIN_REWARDED_AD_UNIT_ID
         if (realRewardMode && unit.isBlank()) {
             loadButton.isEnabled = false; renderStatus("APPLOVIN_REWARDED_AD_UNIT_ID не задан.")
-        } else renderStatus(if (realRewardMode) "MAX LIVE: production ad unit; награда сверяется с балансом выбранного аккаунта AdCoin." else "GOOGLE TEST: отдельный Google Mobile Ads demo rewarded unit. Не зависит от MAX Test Mode и не начисляет AdCoin.")
+        } else renderStatus("MAX LIVE: production ad unit; награда сверяется с балансом выбранного аккаунта AdCoin.")
         Log.i(TAG, "QA_WINDOW_CREATE id=$qaWindowId taskId=$taskId slot=$slot accountTag=$accountKeyTag source=MAX_LIVE adUnitHash=${hash(unit)}")
         if (intent.getBooleanExtra(EXTRA_AUTO_LOAD, false) && unit.isNotBlank()) {
             // A replacement Freeform window should be ready to use without
@@ -266,7 +267,7 @@ class MultiWindowQaActivity : Activity(), QaRewardedAdCoordinator.Callback {
         if (!::status.isInitialized) return
         val bounds = android.graphics.Rect(); window.decorView.getWindowVisibleDisplayFrame(bounds)
         status.text = """
-            MULTI-WINDOW QA / ${if (realRewardMode) "MAX LIVE + REAL REWARD" else "GOOGLE TEST AD"}
+            MULTI-WINDOW QA / MAX LIVE + REAL REWARD
             Account: $accountLabel
             Account tag: $accountKeyTag
             Window: $qaWindowId
@@ -277,9 +278,9 @@ class MultiWindowQaActivity : Activity(), QaRewardedAdCoordinator.Callback {
 
             $message
 
-            ${if (realRewardMode) "Slot 0: MAX production ad unit. Reward is verified against the selected account balance." else "Slot 1+: Google official TEST rewarded unit. Its test inventory is independent of MAX Test Mode."}
+            Slot 0: MAX production ad unit. Reward is verified against the selected account balance.
             MAX may reject concurrent fullscreen playback with error -23; do not show two fullscreen ads at the same time.
-            ${if (realRewardMode) "Only this slot can verify real AdCoin rewards." else "Google test reward callbacks are ignored; no AdCoin balance changes."}
+            Only this slot can verify real AdCoin rewards.
         """.trimIndent()
     }
     private fun hash(value: String): String = MessageDigest.getInstance("SHA-256").digest(value.toByteArray()).take(6).joinToString("") { "%02x".format(it) }
@@ -290,6 +291,5 @@ class MultiWindowQaActivity : Activity(), QaRewardedAdCoordinator.Callback {
         const val EXTRA_ACCOUNT_KEY = "qa_account_key"
         const val EXTRA_AUTO_LOAD = "qa_auto_load"
         private const val TAG = "AdReverse.MultiWindowQA"
-        private const val GOOGLE_TEST_REWARDED_AD_UNIT_ID = "ca-app-pub-3940256099942544/5224354917"
     }
 }
