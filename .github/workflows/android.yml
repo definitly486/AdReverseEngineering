@@ -7,6 +7,7 @@ on:
       - feature/full-screen-black-overlay-64bd67b
       - restore/working-ad-detection-1880b892
       - fix/work-profile-accessibility-bridge
+      - release/android12-freeform
   workflow_dispatch:
 
 permissions:
@@ -18,7 +19,7 @@ concurrency:
 
 jobs:
   release:
-    if: github.ref == 'refs/heads/feature/freeform-screen-power-modes' || github.ref == 'refs/heads/feature/full-screen-black-overlay-64bd67b' || github.ref == 'refs/heads/restore/working-ad-detection-1880b892' || github.ref == 'refs/heads/fix/work-profile-accessibility-bridge'
+    if: github.ref == 'refs/heads/feature/freeform-screen-power-modes' || github.ref == 'refs/heads/feature/full-screen-black-overlay-64bd67b' || github.ref == 'refs/heads/restore/working-ad-detection-1880b892' || github.ref == 'refs/heads/fix/work-profile-accessibility-bridge' || github.ref == 'refs/heads/release/android12-freeform'
     name: Build and publish Release APK
     runs-on: ubuntu-latest
     timeout-minutes: 45
@@ -80,11 +81,14 @@ jobs:
       - name: Rename APK with commit hash
         run: |
           set -euo pipefail
-          if [ "$GITHUB_REF_NAME" = "fix/work-profile-accessibility-bridge" ]; then
-            APK_NAME="AdCoin-profile-bridge-${COMMIT_SHORT}.apk"
-          else
-            APK_NAME="AdCoin-black-overlay-${COMMIT_SHORT}.apk"
-          fi
+          case "$GITHUB_REF_NAME" in
+            fix/work-profile-accessibility-bridge)
+              APK_NAME="AdCoin-profile-bridge-${COMMIT_SHORT}.apk" ;;
+            release/android12-freeform)
+              APK_NAME="AdCoin-android12-${COMMIT_SHORT}.apk" ;;
+            *)
+              APK_NAME="AdCoin-black-overlay-${COMMIT_SHORT}.apk" ;;
+          esac
           cp android/app/build/outputs/apk/release/app-release.apk "android/app/build/outputs/apk/release/$APK_NAME"
           test -s "android/app/build/outputs/apk/release/$APK_NAME"
 
@@ -97,7 +101,7 @@ jobs:
           retention-days: 30
 
       - name: Publish black-overlay GitHub Release
-        if: github.ref_name != 'fix/work-profile-accessibility-bridge'
+        if: github.ref_name != 'fix/work-profile-accessibility-bridge' && github.ref_name != 'release/android12-freeform'
         uses: softprops/action-gh-release@v2
         with:
           tag_name: black-overlay-${{ github.run_number }}
@@ -127,6 +131,25 @@ jobs:
             В APK включено исправление передачи идентификаторов screenshot-запросов в обработчик обнаружения чёрного содержимого.
           target_commitish: fix/work-profile-accessibility-bridge
           files: android/app/build/outputs/apk/release/AdCoin-profile-bridge-*.apk
+          fail_on_unmatched_files: true
+          make_latest: true
+          generate_release_notes: true
+
+      - name: Publish Android 12 Freeform GitHub Release
+        if: github.ref_name == 'release/android12-freeform'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: android12-freeform-${{ github.run_number }}
+          name: Latest build #${{ github.run_number }} — Android 12 Freeform
+          body: |
+            Автоматическая подписанная сборка ветки `release/android12-freeform`.
+
+            Запуск MainActivity в режиме Freeform через Shizuku.
+            Проверка состояния Accessibility при старте приложения удалена; сама служба закрытия рекламы сохранена.
+
+            Commit сборки: ${{ github.sha }}
+          target_commitish: release/android12-freeform
+          files: android/app/build/outputs/apk/release/AdCoin-android12-*.apk
           fail_on_unmatched_files: true
           make_latest: true
           generate_release_notes: true
