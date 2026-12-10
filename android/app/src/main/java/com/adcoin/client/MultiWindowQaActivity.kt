@@ -73,8 +73,10 @@ class MultiWindowQaActivity : Activity(), QaRewardedAdCoordinator.Callback {
         }
     }
     private fun requestTestAd() {
-        loadButton.isEnabled = false; showButton.isEnabled = false
-        renderStatus("Запрос загрузки отправлен. Если другое QA-окно сейчас показывает рекламу, загрузка начнётся автоматически после её закрытия.")
+        loadButton.isEnabled = false
+        showButton.isEnabled = false
+        if (!realRewardMode) { requestGoogleTestAd(); return }
+        renderStatus("Запрашиваю MAX LIVE-рекламу…")
         val sdkKey = BuildConfig.APPLOVIN_SDK_KEY
         if (sdkKey.isBlank()) { loadButton.isEnabled = true; renderStatus("APPLOVIN_SDK_KEY не задан."); return }
         MaxSdkInitializer.initialize(this, sdkKey) { error ->
@@ -85,6 +87,70 @@ class MultiWindowQaActivity : Activity(), QaRewardedAdCoordinator.Callback {
             }
         }
     }
+
+    /** Google demo inventory is independent of MAX Test Mode, allowing a test ad and MAX live ad in one process. */
+    private fun requestGoogleTestAd() {
+        if (googleTestLoadInProgress) return
+        googleTestLoadInProgress = true
+        googleTestAd = null
+        renderStatus("Инициализирую Google Mobile Ads и загружаю официальное тестовое rewarded-объявление…")
+        QaGoogleTestAdInitializer.initialize(applicationContext) {
+            runOnUiThread {
+                if (isFinishing || isDestroyed) return@runOnUiThread
+                RewardedAd.load(this, GOOGLE_TEST_REWARDED_AD_UNIT_ID, AdRequest.Builder().build(), object : RewardedAdLoadCallback() {
+                    override fun onAdLoaded(ad: RewardedAd) {
+                        googleTestLoadInProgress = false
+                        googleTestAd = ad
+                        ad.fullScreenContentCallback = object : FullScreenContentCallback() {
+                            override fun onAdShowedFullScreenContent() {
+                                renderStatus("Отображается официальная Google TEST-реклама. Она независима от MAX LIVE-слота.")
+                            }
+                            override fun onAdDismissedFullScreenContent() {
+                                googleTestAd = null
+                                showButton.isEnabled = false
+                                loadButton.isEnabled = true
+                                renderStatus("Google TEST-показ завершён. Награда не начислялась. Можно загрузить следующий тестовый показ.")
+                            }
+                            override fun onAdFailedToShowFullScreenContent(error: AdError) {
+                                googleTestAd = null
+                                showButton.isEnabled = false
+                                loadButton.isEnabled = true
+                                renderStatus("Google TEST не удалось показать: ${error.message} (code=${error.code}). Загрузите объявление повторно.")
+                            }
+                        }
+                        showButton.isEnabled = true
+                        loadButton.isEnabled = false
+                        renderStatus("Google TEST-реклама загружена. Нажмите «Показать тестовую рекламу». MAX LIVE-слот может работать независимо.")
+                        Log.i(TAG, "QA_GOOGLE_TEST_AD_LOADED window=$qaWindowId")
+                    }
+                    override fun onAdFailedToLoad(error: LoadAdError) {
+                        googleTestLoadInProgress = false
+                        googleTestAd = null
+                        loadButton.isEnabled = true
+                        showButton.isEnabled = false
+                        renderStatus("Google TEST-реклама не загрузилась: ${error.message} (code=${error.code}, domain=${error.domain}). Проверьте Google Play services и сеть.")
+                        Log.w(TAG, "QA_GOOGLE_TEST_AD_LOAD_FAILED window=$qaWindowId code=${error.code} domain=${error.domain}", error)
+                    }
+                })
+            }
+        }
+    }
+
+    private fun showGoogleTestAd() {
+        val ad = googleTestAd
+        if (ad == null) {
+            showButton.isEnabled = false
+            renderStatus("Тестовая реклама ещё не загружена. Нажмите «Загрузить тестовую рекламу».")
+            return
+        }
+        showButton.isEnabled = false
+        loadButton.isEnabled = false
+        ad.show(this) {
+            renderStatus("Google TEST reward callback получен и намеренно проигнорирован. Баланс AdCoin не меняется.")
+            Log.i(TAG, "QA_GOOGLE_TEST_REWARD_IGNORED window=$qaWindowId")
+        }
+    }
+
     override fun onLoaded() {
         runOnUiThread {
             loadButton.isEnabled = false
