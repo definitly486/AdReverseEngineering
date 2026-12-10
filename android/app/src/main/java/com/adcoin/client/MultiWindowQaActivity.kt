@@ -6,7 +6,6 @@ import android.util.Log
 import android.view.ViewGroup
 import android.widget.Button
 import android.widget.LinearLayout
-import android.widget.ImageView
 import android.widget.TextView
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -23,7 +22,7 @@ class MultiWindowQaActivity : Activity(), QaRewardedAdCoordinator.Callback {
     private var accountLabel = "Не выбран"
     private var accountKeyTag = "none"
     private var accountKey = ""
-    private val realRewardMode: Boolean get() = slot == 0
+    private val realRewardMode: Boolean get() = slot >= 0
     private val qaScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var rewardStore: SecureSessionStore? = null
     private var rewardApi: AdCoinApi? = null
@@ -32,7 +31,6 @@ class MultiWindowQaActivity : Activity(), QaRewardedAdCoordinator.Callback {
     private lateinit var status: TextView
     private lateinit var loadButton: Button
     private lateinit var showButton: Button
-    private var maxWindowMirror: MaxWindowMirror? = null
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         slot = intent.getIntExtra(EXTRA_SLOT, -1)
@@ -43,18 +41,14 @@ class MultiWindowQaActivity : Activity(), QaRewardedAdCoordinator.Callback {
             rewardStore = SecureSessionStore(applicationContext, accountKey)
             rewardApi = AdCoinApi(rewardStore!!)
         }
-        if (!realRewardMode) {
-            setupMirrorWindow()
-            return
-        }
         status = TextView(this).apply { textSize = 13f; setTextColor(Color.WHITE); setPadding(12,12,12,12) }
-        loadButton = Button(this).apply { text = "Загрузить MAX LIVE"; setOnClickListener { requestTestAd() } }
+        loadButton = Button(this).apply { text = "Загрузить MAX LIVE"; setOnClickListener { requestMaxAd() } }
         showButton = Button(this).apply { text = "Показать MAX с наградой"; isEnabled = false; setOnClickListener { QaRewardedAdCoordinator.requestShow(qaWindowId) } }
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL; setPadding(10,10,10,10); setBackgroundColor(Color.rgb(32,42,54))
             addView(status, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,0,1f))
             addView(loadButton); addView(showButton)
-            addView(Button(this@MultiWindowQaActivity).apply { text = "Открыть зеркало MAX без награды"; setOnClickListener { openNewQaWindow() } })
+            addView(Button(this@MultiWindowQaActivity).apply { text = "Открыть второе MAX-окно"; setOnClickListener { openNewQaWindow() } })
             addView(Button(this@MultiWindowQaActivity).apply { text = "Закрыть это QA-окно"; setOnClickListener { finish() } })
         }
         setContentView(root); title = "AdReverse QA $qaWindowId"
@@ -67,50 +61,11 @@ class MultiWindowQaActivity : Activity(), QaRewardedAdCoordinator.Callback {
             // A replacement Freeform window should be ready to use without
             // requiring the user to press Load manually.
             loadButton.post {
-                if (!isFinishing && !isDestroyed) requestTestAd()
+                if (!isFinishing && !isDestroyed) requestMaxAd()
             }
         }
     }
-    private fun setupMirrorWindow() {
-        status = TextView(this).apply {
-            textSize = 12f
-            setTextColor(Color.WHITE)
-            setPadding(10, 6, 10, 6)
-            text = "Ожидаю окно MAX…"
-        }
-        val mirrorView = ImageView(this).apply {
-            setBackgroundColor(Color.BLACK)
-            scaleType = ImageView.ScaleType.FIT_CENTER
-            adjustViewBounds = false
-        }
-        val root = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setBackgroundColor(Color.BLACK)
-            addView(status, LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT
-            ))
-            addView(mirrorView, LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f
-            ))
-            addView(Button(this@MultiWindowQaActivity).apply {
-                text = "Закрыть зеркало"
-                setOnClickListener { finish() }
-            })
-        }
-        setContentView(root)
-        title = "MAX mirror · $qaWindowId"
-        maxWindowMirror = MaxWindowMirror(this, mirrorView, status)
-        renderMirrorStatus("Второе окно ожидает изображение текущего MAX-показа. Новая реклама не запрашивается; награда здесь отключена.")
-        Log.i(TAG, "QA_WINDOW_MIRROR_CREATE id=$qaWindowId slot=$slot")
-    }
-
-    private fun renderMirrorStatus(message: String) {
-        if (!::status.isInitialized) return
-        status.text = "MAX MIRROR / NO REWARD\nWindow: $qaWindowId | Task: $taskId\n$message"
-    }
-
-    private fun requestTestAd() {
+    private fun requestMaxAd() {
         loadButton.isEnabled = false
         showButton.isEnabled = false
         renderStatus("Запрашиваю MAX LIVE-рекламу…")
@@ -209,7 +164,7 @@ class MultiWindowQaActivity : Activity(), QaRewardedAdCoordinator.Callback {
     override fun onHidden() = runOnUiThread { loadButton.isEnabled = true; showButton.isEnabled = false; renderStatus("Показ завершён. Это окно может загрузить следующую рекламу.") }
     override fun onClicked() { Log.i(TAG, "QA_AD_CLICKED id=$qaWindowId") }
     override fun onRewarded(label: String, amount: Int) {
-        Log.i(TAG, "QA_MAX_REWARD_CALLBACK window=$qaWindowId mode=${if (realRewardMode) "LIVE" else "NON_REWARD"} label=$label amount=$amount")
+        Log.i(TAG, "QA_MAX_REWARD_CALLBACK window=$qaWindowId label=$label amount=$amount")
         if (rewardCheckStarted) return
         rewardCheckStarted = true
         qaScope.launch {
@@ -243,24 +198,13 @@ class MultiWindowQaActivity : Activity(), QaRewardedAdCoordinator.Callback {
     }
     override fun onResume() {
         super.onResume()
-        if (realRewardMode) {
-            if (::status.isInitialized) renderStatus("Окно активно. Источник: MAX LIVE. MAX fullscreen-показы сериализуются.")
-        } else {
-            maxWindowMirror?.start()
+        if (::status.isInitialized) {
+            renderStatus("Окно активно. Источник: MAX LIVE. Все окна получают настоящие показы и награды; показы выполняются по очереди.")
         }
-    }
-
-    // Do not stop onPause: on multi-window Android may pause the mirror when
-    // focus moves to MAX even though both windows remain visible.
-    override fun onStop() {
-        maxWindowMirror?.stop()
-        super.onStop()
     }
     override fun onDestroy() {
         qaScope.cancel()
-        if (realRewardMode) QaRewardedAdCoordinator.release(qaWindowId)
-        maxWindowMirror?.release()
-        maxWindowMirror = null
+        QaRewardedAdCoordinator.release(qaWindowId)
         QaWindowSlots.release(slot)
         Log.i(TAG, "QA_WINDOW_DESTROY id=$qaWindowId taskId=$taskId finishing=$isFinishing slot=$slot")
         super.onDestroy()
@@ -281,8 +225,7 @@ class MultiWindowQaActivity : Activity(), QaRewardedAdCoordinator.Callback {
             $message
 
             Slot 0: MAX production ad unit. Reward is verified against the selected account balance.
-            MAX may reject concurrent fullscreen playback with error -23; do not show two fullscreen ads at the same time.
-            Only this slot can verify real AdCoin rewards.
+            MAX fullscreen shows are serialized by the shared coordinator. Every active window has its own reward callback owner and AdCoin account check.
         """.trimIndent()
     }
     private fun hash(value: String): String = MessageDigest.getInstance("SHA-256").digest(value.toByteArray()).take(6).joinToString("") { "%02x".format(it) }
