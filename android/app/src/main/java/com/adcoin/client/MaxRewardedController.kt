@@ -391,6 +391,10 @@ class MaxRewardedController(
      * server-confirmed AdCoin reward. Finish only that ad Activity, then reload.
      */
     fun recoverAfterTimeout() {
+        if (sharedQaPauseRequested || sharedQaPaused) {
+            Log.i("AdCoin.MaxRewarded", "Ignoring host timeout recovery while shared QA owns MAX")
+            return
+        }
         Log.w("AdCoin.MaxRewarded", "Recovering stalled MAX ad after reward timeout")
         isShowing.set(false)
         autoCloser?.forceCloseAdActivity()
