@@ -427,7 +427,7 @@ class MainActivity : ComponentActivity() {
                     settings put global enable_freeform_support 1
                     settings put global force_resizable_activities 1
 
-                    am start --user "$androidUserId" --windowingMode 5 -f 0x10000000 -n com.pavloffmedev.dcn/com.adcoin.client.MainActivity --ez freeform_relaunch true
+                    am start --user "$androidUserId" --windowingMode 5 -f 0x18000000 -n com.pavloffmedev.dcn/com.adcoin.client.MainActivity --ez freeform_relaunch true
                 """.trimIndent()
                 val process = Shizuku.newProcess(arrayOf("sh", "-c", command), null, null)
                 val output = process.inputStream.bufferedReader().use { it.readText() }
