@@ -36,7 +36,7 @@ class MultiWindowQaActivity : Activity(), QaRewardedAdCoordinator.Callback {
         val unit = BuildConfig.APPLOVIN_REWARDED_AD_UNIT_ID
         if (unit.isBlank()) {
             loadButton.isEnabled = false; renderStatus("APPLOVIN_REWARDED_AD_UNIT_ID не задан.")
-        } else renderStatus("Готово. Это окно независимо загружает и показывает rewarded-рекламу.")
+        } else renderStatus("Готово. QA-окна используют общий экземпляр MAX и по очереди загружают рекламу.")
         Log.i(TAG, "QA_WINDOW_CREATE id=$qaWindowId taskId=$taskId slot=$slot accountTag=$accountKeyTag adUnitHash=${hash(unit)}")
         if (intent.getBooleanExtra(EXTRA_AUTO_LOAD, false) && unit.isNotBlank()) {
             // A replacement Freeform window should be ready to use without
@@ -48,7 +48,7 @@ class MultiWindowQaActivity : Activity(), QaRewardedAdCoordinator.Callback {
     }
     private fun requestTestAd() {
         loadButton.isEnabled = false; showButton.isEnabled = false
-        renderStatus("Это окно самостоятельно загружает тестовую рекламу. Другие QA-окна не блокируют загрузку.")
+        renderStatus("Запрос загрузки отправлен. Если другое QA-окно сейчас показывает рекламу, загрузка начнётся автоматически после её закрытия.")
         val sdkKey = BuildConfig.APPLOVIN_SDK_KEY
         if (sdkKey.isBlank()) { loadButton.isEnabled = true; renderStatus("APPLOVIN_SDK_KEY не задан."); return }
         MaxSdkInitializer.initialize(this, sdkKey) { error ->
@@ -59,7 +59,8 @@ class MultiWindowQaActivity : Activity(), QaRewardedAdCoordinator.Callback {
             }
         }
     }
-    override fun onLoaded() = runOnUiThread { loadButton.isEnabled = false; showButton.isEnabled = true; renderStatus("Тестовая реклама загружена. Нажмите показ.") }
+    override fun onLoaded() = runOnUiThread { loadButton.isEnabled = false; showButton.isEnabled = true; renderStatus("Тестовая реклама загружена для этого окна. Нажмите показ.") }
+    override fun onLoadQueued(message: String) = runOnUiThread { loadButton.isEnabled = false; showButton.isEnabled = false; renderStatus(message) }
     override fun onLoadFailed(message: String) = runOnUiThread { loadButton.isEnabled = true; showButton.isEnabled = false; renderStatus("Ошибка загрузки: $message") }
     override fun onDisplayed() = runOnUiThread { renderStatus("Тестовая реклама отображается в окне $qaWindowId.") }
     override fun onDisplayFailed(message: String) = runOnUiThread {
@@ -109,7 +110,7 @@ class MultiWindowQaActivity : Activity(), QaRewardedAdCoordinator.Callback {
     override fun onHidden() = runOnUiThread { loadButton.isEnabled = true; showButton.isEnabled = false; renderStatus("Показ завершён. Это окно может загрузить следующую рекламу.") }
     override fun onClicked() { Log.i(TAG, "QA_AD_CLICKED id=$qaWindowId") }
     override fun onRewardIgnored(label: String, amount: Int) = runOnUiThread { renderStatus("Тестовый reward callback ($label, $amount) получен и намеренно проигнорирован.") }
-    override fun onResume() { super.onResume(); if (::status.isInitialized) renderStatus("Окно активно. Состояние загрузки и показа ведётся независимо от других QA-окон.") }
+    override fun onResume() { super.onResume(); if (::status.isInitialized) renderStatus("Окно активно. QA-окна используют один экземпляр MAX: загрузка и показ выполняются последовательно.") }
     override fun onDestroy() {
         QaRewardedAdCoordinator.release(qaWindowId); QaWindowSlots.release(slot)
         Log.i(TAG, "QA_WINDOW_DESTROY id=$qaWindowId taskId=$taskId finishing=$isFinishing slot=$slot")
@@ -130,7 +131,7 @@ class MultiWindowQaActivity : Activity(), QaRewardedAdCoordinator.Callback {
 
             $message
 
-            Each QA window has independent ad loading and readiness state.
+            QA windows share one MAX rewarded-ad instance and serialize loading/showing.
             MAX may reject concurrent fullscreen playback with error -23.
             Test reward callbacks never update AdCoin balance or rewards.
         """.trimIndent()
