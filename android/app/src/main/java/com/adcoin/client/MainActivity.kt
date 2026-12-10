@@ -1096,6 +1096,15 @@ private fun LoginScreen(vm: AdCoinViewModel, onCancel: (() -> Unit)? = null) {
         verticalArrangement = Arrangement.Center
     ) {
         if (onCancel != null) TextButton(onClick = onCancel) { Text("Назад") }
+
+        OutlinedButton(
+            onClick = vm::openAccountManager,
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Text("Аккаунты (${state.savedAccounts.size})")
+        }
+        Spacer(modifier = Modifier.height(12.dp))
+
         OutlinedTextField(
             value = state.email,
             onValueChange = vm::setEmail,
