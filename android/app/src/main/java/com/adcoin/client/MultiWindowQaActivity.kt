@@ -33,7 +33,7 @@ class MultiWindowQaActivity : Activity(), QaRewardedAdCoordinator.Callback {
             addView(Button(this@MultiWindowQaActivity).apply { text = "Закрыть это QA-окно"; setOnClickListener { finish() } })
         }
         setContentView(root); title = "AdReverse QA $qaWindowId"
-        val unit = BuildConfig.APPLOVIN_QA_REWARDED_AD_UNIT_ID
+        val unit = BuildConfig.APPLOVIN_REWARDED_AD_UNIT_ID
         if (unit.isBlank()) {
             loadButton.isEnabled = false; renderStatus("APPLOVIN_REWARDED_AD_UNIT_ID не задан.")
         } else renderStatus("Готово. QA-окна используют настроенный rewarded ad unit; показ выполняется по очереди.")
