@@ -1,18 +1,25 @@
 package com.adcoin.client
 
 import android.app.Activity
+import android.content.Context
+import android.os.Handler
+import android.os.Looper
 import android.util.Log
 import com.applovin.mediation.MaxAd
 import com.applovin.mediation.MaxError
 import com.applovin.mediation.MaxReward
 import com.applovin.mediation.MaxRewardedAdListener
 import com.applovin.mediation.ads.MaxRewardedAd
+import com.applovin.sdk.AppLovinSdk
 import java.lang.ref.WeakReference
+import java.util.ArrayDeque
 
 /**
- * Keeps ad state and callbacks isolated per QA window. If MAX returns the
- * same SDK object for two requests with the same ad-unit ID, fail explicitly
- * rather than replacing the first window's listener.
+ * One process-wide MAX rewarded object shared by all QA windows.
+ *
+ * MAX exposes one listener per rewarded-ad object, so QA sessions are serialized:
+ * exactly one account owns the active load/show/reward callback sequence at a time.
+ * The account userIdentifier is changed only immediately before that account's load.
  */
 internal object QaRewardedAdCoordinator {
     interface Callback {
@@ -26,19 +33,120 @@ internal object QaRewardedAdCoordinator {
         fun onRewarded(label: String, amount: Int)
     }
 
-    private class Session(activity: Activity, val callback: Callback) {
+    private class Session(
+        activity: Activity,
+        callback: Callback,
+        val windowId: String,
+        val userId: String?
+    ) {
         val activity = WeakReference(activity)
-        lateinit var ad: MaxRewardedAd
-        lateinit var listener: MaxRewardedAdListener
+        val callback = WeakReference(callback)
         var loading = false
         var ready = false
         var showing = false
+        var hidden = false
         var released = false
     }
 
+    private val lock = Any()
+    private val mainHandler = Handler(Looper.getMainLooper())
     private val sessions = mutableMapOf<String, Session>()
+    private val queue = ArrayDeque<Session>()
+    private var active: Session? = null
+    private var rewardedAd: MaxRewardedAd? = null
+    private var hostController = WeakReference<MaxRewardedController>(null)
+    private var hostContext: Context? = null
+    private var hostUserId: String? = null
+    private var hostPaused = false
+    private var hostPausePending = false
+    private var hiddenFinish: Runnable? = null
 
-    fun requestLoad(activity: Activity, windowId: String, callback: Callback) {
+    private val listener = object : MaxRewardedAdListener {
+        override fun onAdLoaded(ad: MaxAd) {
+            val session = synchronized(lock) { active?.also { it.loading = false; it.ready = true } }
+            Log.i(TAG, "QA_SHARED_MAX_LOADED window=${session?.windowId} instance=${System.identityHashCode(rewardedAd)}")
+            if (session == null || !isSessionUsable(session)) {
+                finishActive("loaded activity unavailable", destroyAd = true)
+                return
+            }
+            session.callback.get()?.onLoaded()
+        }
+
+        override fun onAdLoadFailed(adUnitId: String, error: MaxError) {
+            val session = synchronized(lock) { active?.also { it.loading = false; it.ready = false } }
+            Log.w(TAG, "QA_SHARED_MAX_LOAD_FAILED window=${session?.windowId} code=${error.code}")
+            session?.callback?.get()?.takeUnless { session.released }?.onLoadFailed("${error.message} (code=${error.code})")
+            finishActive("load failed")
+        }
+
+        override fun onAdDisplayed(ad: MaxAd) {
+            val session = synchronized(lock) { active?.also { it.showing = true; it.ready = false } }
+            Log.i(TAG, "QA_SHARED_MAX_DISPLAYED window=${session?.windowId}")
+            session?.callback?.get()?.takeUnless { session.released }?.onDisplayed()
+        }
+
+        override fun onAdDisplayFailed(ad: MaxAd, error: MaxError) {
+            val session = synchronized(lock) { active?.also { it.showing = false; it.ready = false } }
+            Log.w(TAG, "QA_SHARED_MAX_DISPLAY_FAILED window=${session?.windowId} code=${error.code}")
+            session?.callback?.get()?.takeUnless { session.released }?.onDisplayFailed("${error.message} (code=${error.code})")
+            finishActive("display failed")
+        }
+
+        override fun onAdHidden(ad: MaxAd) {
+            val session = synchronized(lock) {
+                active?.also { it.showing = false; it.ready = false; it.hidden = true }
+            }
+            Log.i(TAG, "QA_SHARED_MAX_HIDDEN window=${session?.windowId}")
+            session?.callback?.get()?.takeUnless { session.released }?.onHidden()
+
+            // MAX normally delivers onUserRewarded before onAdHidden. Keep the
+            // owner for a short grace interval so a slightly late reward callback
+            // is still routed to the correct account.
+            val finish = Runnable {
+                if (synchronized(lock) { active === session }) finishActive("hidden")
+            }
+            synchronized(lock) {
+                hiddenFinish?.let(mainHandler::removeCallbacks)
+                hiddenFinish = finish
+            }
+            mainHandler.postDelayed(finish, REWARD_CALLBACK_GRACE_MS)
+        }
+
+        override fun onAdClicked(ad: MaxAd) {
+            val session = synchronized(lock) { active }
+            session?.callback?.get()?.takeUnless { session.released }?.onClicked()
+        }
+
+        override fun onUserRewarded(ad: MaxAd, reward: MaxReward) {
+            val session = synchronized(lock) { active }
+            Log.i(TAG, "QA_SHARED_MAX_REWARD window=${session?.windowId} label=${reward.label} amount=${reward.amount}")
+            session?.callback?.get()?.takeUnless { session.released }?.onRewarded(reward.label, reward.amount)
+        }
+    }
+
+    fun registerHostController(controller: MaxRewardedController, userId: String?, context: Context) {
+        synchronized(lock) {
+            hostController = WeakReference(controller)
+            hostUserId = userId
+            hostContext = context.applicationContext
+        }
+        Log.i(TAG, "QA_SHARED_HOST_REGISTERED userIdPresent=${!userId.isNullOrBlank()}")
+    }
+
+    fun setHostUserId(userId: String?, context: Context) {
+        val shouldApply: Boolean
+        synchronized(lock) {
+            hostUserId = userId
+            hostContext = context.applicationContext
+            shouldApply = active == null && queue.isEmpty() && !hostPaused
+        }
+        if (shouldApply && !userId.isNullOrBlank()) {
+            runCatching { AppLovinSdk.getInstance(context.applicationContext).settings.userIdentifier = userId }
+                .onFailure { Log.w(TAG, "Unable to update host MAX user identifier", it) }
+        }
+    }
+
+    fun requestLoad(activity: Activity, windowId: String, callback: Callback, userId: String?) {
         if (activity.isFinishing || activity.isDestroyed) return
         val unit = BuildConfig.APPLOVIN_REWARDED_AD_UNIT_ID
         if (unit.isBlank()) {
@@ -46,165 +154,199 @@ internal object QaRewardedAdCoordinator {
             return
         }
 
-        synchronized(this) {
-            val current = sessions[windowId]
-            if (current != null) {
-                if (current.ready && current.ad.isReady) {
-                    callback.onLoaded()
-                    return
-                }
-                if (current.loading || current.showing) return
-                sessions.remove(windowId)
-                current.released = true
-                runCatching { current.ad.setListener(null) }
-            }
+        val session = Session(activity, callback, windowId, userId)
+        val queued: Boolean
+        synchronized(lock) {
+            if (sessions.containsKey(windowId)) return
+            sessions[windowId] = session
+            queued = active != null || queue.isNotEmpty() || hostPausePending
+            queue.addLast(session)
         }
+        if (queued) {
+            callback.onLoadQueued("Другой QA-аккаунт уже использует единственный MAX rewarded instance.")
+            Log.i(TAG, "QA_SHARED_MAX_QUEUED window=$windowId queueSize=${synchronized(lock) { queue.size }}")
+        }
+        pump()
+    }
 
-        val session = Session(activity, callback)
-        try {
-            session.ad = MaxRewardedAd.getInstance(unit, activity)
-        } catch (error: Exception) {
-            callback.onLoadFailed(error.message ?: "Не удалось создать MAX rewarded instance")
-            Log.e(TAG, "QA_AD_INSTANCE_FAILED window=$windowId", error)
+    /** Called after the host controller finishes an already-visible ad and yields MAX. */
+    fun onHostControllerIdle() {
+        synchronized(lock) {
+            hostPaused = true
+            hostPausePending = false
+        }
+        Log.i(TAG, "QA_SHARED_HOST_PAUSED")
+        pump()
+    }
+
+    private fun pump() {
+        if (Looper.myLooper() != Looper.getMainLooper()) {
+            mainHandler.post { pump() }
             return
         }
 
-        val duplicate = synchronized(this) {
-            sessions.entries.firstOrNull { it.value.ad === session.ad }?.key
+        val next = synchronized(lock) {
+            if (active != null) return
+            queue.firstOrNull()
         }
-        if (duplicate != null) {
-            callback.onLoadFailed("MAX вернул общий rewarded instance для окон $duplicate и $windowId. Независимые callback на один объект невозможны.")
-            Log.e(TAG, "QA_AD_INSTANCE_SHARED window=$windowId other=$duplicate instance=${System.identityHashCode(session.ad)}")
+
+        if (next == null) {
+            finishQueueAndRestoreHost()
             return
         }
 
-        session.listener = object : MaxRewardedAdListener {
-            override fun onAdLoaded(ad: MaxAd) {
-                val cb = synchronized(this@QaRewardedAdCoordinator) {
-                    if (sessions[windowId] !== session || session.released) null
-                    else { session.loading = false; session.ready = true; session.callback }
-                }
-                Log.i(TAG, "QA_MAX_AD_LOADED window=$windowId adUnit=${ad.adUnitId} network=${ad.networkName}")
-                cb?.onLoaded()
-            }
-
-            override fun onAdLoadFailed(adUnitId: String, error: MaxError) {
-                val cb = synchronized(this@QaRewardedAdCoordinator) {
-                    if (sessions[windowId] !== session || session.released) null
-                    else { session.loading = false; session.ready = false; session.callback }
-                }
-                Log.w(TAG, "QA_AD_LOAD_FAILED window=$windowId code=${error.code}")
-                cb?.onLoadFailed("${error.message} (code=${error.code})")
-            }
-
-            override fun onAdDisplayed(ad: MaxAd) {
-                val cb = synchronized(this@QaRewardedAdCoordinator) {
-                    if (sessions[windowId] !== session || session.released) null
-                    else { session.showing = true; session.ready = false; session.callback }
-                }
-                Log.i(TAG, "QA_MAX_AD_SHOWN window=$windowId adUnit=${ad.adUnitId} network=${ad.networkName}")
-                cb?.onDisplayed()
-            }
-
-            override fun onAdDisplayFailed(ad: MaxAd, error: MaxError) {
-                val cb = synchronized(this@QaRewardedAdCoordinator) {
-                    if (sessions[windowId] !== session || session.released) null
-                    else { session.showing = false; session.ready = false; session.callback }
-                }
-                Log.w(TAG, "QA_AD_DISPLAY_FAILED window=$windowId code=${error.code}")
-                cb?.onDisplayFailed("${error.message} (code=${error.code})")
-            }
-
-            override fun onAdHidden(ad: MaxAd) {
-                val cb = synchronized(this@QaRewardedAdCoordinator) {
-                    if (sessions[windowId] !== session || session.released) null
-                    else { session.showing = false; session.ready = false; session.callback }
-                }
-                Log.i(TAG, "QA_AD_HIDDEN window=$windowId")
-                cb?.onHidden()
-            }
-
-            override fun onAdClicked(ad: MaxAd) {
-                callbackFor(windowId, session)?.onClicked()
-            }
-
-            override fun onUserRewarded(ad: MaxAd, reward: MaxReward) {
-                Log.i(TAG, "QA_MAX_REWARD_CALLBACK window=$windowId label=${reward.label} amount=${reward.amount}")
-                callbackFor(windowId, session)?.onRewarded(reward.label, reward.amount)
-            }
-        }
-
-        synchronized(this) {
-            val collision = sessions.entries.firstOrNull { it.value.ad === session.ad }?.key
-            if (collision != null) {
-                callback.onLoadFailed("MAX использует общий rewarded instance для окон $collision и $windowId.")
-                Log.e(TAG, "QA_AD_INSTANCE_SHARED window=$windowId other=$collision")
+        val host = synchronized(lock) { hostController.get() }
+        val alreadyPaused = synchronized(lock) { hostPaused }
+        if (!alreadyPaused && host != null) {
+            val paused = host.pauseForSharedQa()
+            if (!paused) {
+                synchronized(lock) { hostPausePending = true }
+                Log.i(TAG, "QA_SHARED_WAITING_FOR_HOST_AD_TO_CLOSE")
                 return
             }
-            sessions[windowId] = session
-            session.loading = true
-            session.ad.setListener(session.listener)
+            synchronized(lock) { hostPaused = true; hostPausePending = false }
+        } else if (host == null) {
+            synchronized(lock) { hostPaused = true }
         }
 
-        Log.i(TAG, "QA_AD_LOAD_REQUEST window=$windowId instance=${System.identityHashCode(session.ad)} unitHash=${unit.hashCode()}")
-        try {
-            session.ad.loadAd()
-        } catch (error: Exception) {
-            synchronized(this) {
-                if (sessions[windowId] === session) session.loading = false
+        val session = synchronized(lock) {
+            if (active != null) return
+            while (queue.isNotEmpty()) {
+                val candidate = queue.removeFirst()
+                if (isSessionUsable(candidate)) {
+                    active = candidate
+                    return@synchronized candidate
+                }
+                sessions.remove(candidate.windowId)
             }
-            callback.onLoadFailed(error.message ?: "MAX load request failed")
-            Log.e(TAG, "QA_AD_LOAD_EXCEPTION window=$windowId", error)
+            null
+        }
+
+        if (session == null) {
+            finishQueueAndRestoreHost()
+            return
+        }
+
+        val activity = session.activity.get() ?: run {
+            finishActive("activity missing", destroyAd = true)
+            return
+        }
+
+        try {
+            val unit = BuildConfig.APPLOVIN_REWARDED_AD_UNIT_ID
+            val ad = synchronized(lock) {
+                rewardedAd ?: MaxRewardedAd.getInstance(unit, activity).also { rewardedAd = it }
+            }
+            if (!session.userId.isNullOrBlank()) {
+                AppLovinSdk.getInstance(activity.applicationContext).settings.userIdentifier = session.userId
+            }
+            ad.setListener(listener)
+            synchronized(lock) { session.loading = true }
+            Log.i(TAG, "QA_SHARED_MAX_LOAD_REQUEST window=${session.windowId} instance=${System.identityHashCode(ad)} userIdPresent=${!session.userId.isNullOrBlank()}")
+            ad.loadAd()
+        } catch (error: Exception) {
+            session.callback.get()?.onLoadFailed(error.message ?: "MAX load request failed")
+            Log.e(TAG, "QA_SHARED_MAX_LOAD_EXCEPTION window=${session.windowId}", error)
+            finishActive("load exception")
         }
     }
 
     fun requestShow(windowId: String) {
-        val session: Session
-        val activity: Activity?
-        val reason: String?
-        synchronized(this) {
-            session = sessions[windowId] ?: return
-            activity = session.activity.get()?.takeIf { !it.isFinishing && !it.isDestroyed }
-            reason = when {
-                activity == null -> "Активность QA-окна уже закрыта."
-                session.showing -> "Реклама этого QA-окна уже отображается."
-                !session.ready || !session.ad.isReady -> "Реклама для этого окна ещё не готова. Дождитесь завершения загрузки."
-                else -> null
-            }
-            if (reason == null) { session.ready = false; session.showing = true }
-        }
-        if (reason != null) {
-            session.callback.onDisplayFailed(reason)
+        val session = synchronized(lock) { active?.takeIf { it.windowId == windowId } }
+        if (session == null) {
+            sessions[windowId]?.callback?.get()?.onDisplayFailed("Это окно ожидает своей очереди MAX.")
             return
         }
-        Log.i(TAG, "QA_AD_SHOW_REQUEST window=$windowId instance=${System.identityHashCode(session.ad)}")
+        val activity = session.activity.get()?.takeIf { !it.isFinishing && !it.isDestroyed }
+        val ad = synchronized(lock) { rewardedAd }
+        val reason = when {
+            activity == null -> "Активность QA-окна уже закрыта."
+            ad == null || !ad.isReady -> "Общая MAX-реклама ещё не готова."
+            session.showing -> "Реклама этого QA-окна уже отображается."
+            else -> null
+        }
+        if (reason != null) {
+            session.callback.get()?.onDisplayFailed(reason)
+            if (activity == null) finishActive("activity missing", destroyAd = true)
+            return
+        }
+
+        synchronized(lock) { session.ready = false; session.showing = true }
         try {
-            session.ad.showAd(activity!!)
+            Log.i(TAG, "QA_SHARED_MAX_SHOW_REQUEST window=$windowId instance=${System.identityHashCode(ad)}")
+            ad!!.showAd(activity!!)
         } catch (error: Exception) {
-            synchronized(this) { if (sessions[windowId] === session) session.showing = false }
-            session.callback.onDisplayFailed(error.message ?: "MAX show request failed")
-            Log.e(TAG, "QA_AD_SHOW_EXCEPTION window=$windowId", error)
+            synchronized(lock) { session.showing = false }
+            session.callback.get()?.onDisplayFailed(error.message ?: "MAX show request failed")
+            finishActive("show exception")
         }
     }
 
     fun release(windowId: String) {
-        val session = synchronized(this) {
-            sessions.remove(windowId)?.also {
-                it.released = true
-                it.loading = false
-                it.ready = false
-                it.showing = false
-            }
-        } ?: return
-        // Avoid destroy(): MAX may still be unwinding its fullscreen Activity.
-        runCatching { session.ad.setListener(null) }
-        Log.i(TAG, "QA_AD_WINDOW_RELEASE window=$windowId")
+        val session = synchronized(lock) {
+            val found = sessions.remove(windowId) ?: return
+            found.released = true
+            queue.remove(found)
+            if (active === found && !found.showing) {
+                active = null
+                hiddenFinish?.let(mainHandler::removeCallbacks)
+                hiddenFinish = null
+                found
+            } else null
+        }
+        if (session != null) {
+            Log.i(TAG, "QA_SHARED_MAX_RELEASE_ACTIVE window=$windowId")
+            discardAd()
+            pump()
+        } else {
+            Log.i(TAG, "QA_SHARED_MAX_RELEASE window=$windowId")
+        }
     }
 
-    private fun callbackFor(windowId: String, session: Session): Callback? =
-        synchronized(this) {
-            if (sessions[windowId] === session && !session.released) session.callback else null
+    private fun finishActive(reason: String, destroyAd: Boolean = false) {
+        val finished = synchronized(lock) {
+            val current = active ?: return
+            active = null
+            sessions.remove(current.windowId)
+            hiddenFinish?.let(mainHandler::removeCallbacks)
+            hiddenFinish = null
+            current
         }
+        Log.i(TAG, "QA_SHARED_MAX_SESSION_FINISHED window=${finished.windowId} reason=$reason")
+        if (destroyAd) discardAd()
+        pump()
+    }
 
-    private const val TAG = "AdReverse.QaAdCoordinator"
+    private fun discardAd() {
+        val ad = synchronized(lock) { rewardedAd.also { rewardedAd = null } }
+        runCatching {
+            ad?.setListener(null)
+            ad?.destroy()
+        }.onFailure { Log.w(TAG, "Unable to destroy shared QA rewarded object", it) }
+    }
+
+    private fun finishQueueAndRestoreHost() {
+        val shouldRestore = synchronized(lock) {
+            if (active != null || queue.isNotEmpty()) return
+            val restore = hostPaused
+            hostPaused = false
+            hostPausePending = false
+            restore
+        }
+        discardAd()
+        if (shouldRestore) {
+            val host = synchronized(lock) { hostController.get() }
+            val userId = synchronized(lock) { hostUserId }
+            host?.resumeAfterSharedQa(userId)
+            Log.i(TAG, "QA_SHARED_MAX_QUEUE_EMPTY hostRestored=${host != null}")
+        }
+    }
+
+    private fun isSessionUsable(session: Session): Boolean {
+        val activity = session.activity.get()
+        return !session.released && activity != null && !activity.isFinishing && !activity.isDestroyed
+    }
+
+    private const val REWARD_CALLBACK_GRACE_MS = 1_500L
+    private const val TAG = "AdReverse.QaSharedMax"
 }
