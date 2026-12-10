@@ -240,7 +240,6 @@ internal object QaRewardedAdCoordinator {
             if (!session.userId.isNullOrBlank()) {
                 AppLovinSdk.getInstance(activity.applicationContext).settings.userIdentifier = session.userId
             }
-            MaxRewardedAd.updateActivity(activity)
             ad.setListener(listener)
             synchronized(lock) { session.loading = true }
             Log.i(TAG, "QA_SHARED_MAX_LOAD_REQUEST window=${session.windowId} instance=${System.identityHashCode(ad)} userIdPresent=${!session.userId.isNullOrBlank()}")
