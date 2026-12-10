@@ -30,22 +30,24 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
-        <!-- Each launcher owns a separate process. The QA activity is multiprocess
-             so Android can instantiate it in the launcher's process. -->
+        <!-- Concrete QA Activities are pinned to their process. Do not rely on
+             multiprocess=true, which is only a placement hint and may be ignored
+             when Android restores a task after process death. -->
         <activity android:name=".QaProcess1Activity" android:process=":qa1"
-            android:exported="false" android:resizeableActivity="true"
-            android:taskAffinity="com.pavloffmedev.dcn.qa1" />
+            android:documentLaunchMode="always" android:exported="false"
+            android:resizeableActivity="true" android:taskAffinity="com.pavloffmedev.dcn.qa1">
+            <layout android:defaultWidth="280dp" android:defaultHeight="360dp"
+                android:minWidth="200dp" android:minHeight="220dp" />
+        </activity>
         <activity android:name=".QaProcess2Activity" android:process=":qa2"
-            android:exported="false" android:resizeableActivity="true"
-            android:taskAffinity="com.pavloffmedev.dcn.qa2" />
+            android:documentLaunchMode="always" android:exported="false"
+            android:resizeableActivity="true" android:taskAffinity="com.pavloffmedev.dcn.qa2">
+            <layout android:defaultWidth="280dp" android:defaultHeight="360dp"
+                android:minWidth="200dp" android:minHeight="220dp" />
+        </activity>
         <activity android:name=".QaProcess3Activity" android:process=":qa3"
-            android:exported="false" android:resizeableActivity="true"
-            android:taskAffinity="com.pavloffmedev.dcn.qa3" />
-        <activity android:name=".MultiWindowQaActivity" android:documentLaunchMode="always"
-            android:multiprocess="true"
-            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboardHidden"
-            android:exported="false" android:resizeableActivity="true"
-            android:taskAffinity="com.pavloffmedev.dcn.qa">
+            android:documentLaunchMode="always" android:exported="false"
+            android:resizeableActivity="true" android:taskAffinity="com.pavloffmedev.dcn.qa3">
             <layout android:defaultWidth="280dp" android:defaultHeight="360dp"
                 android:minWidth="200dp" android:minHeight="220dp" />
         </activity>
