@@ -314,14 +314,19 @@ open class QaWindowActivity : Activity(), QaRewardedAdCoordinator.Callback {
         runCatching {
             val powerManager = getSystemService(PowerManager::class.java)
                 ?: error("PowerManager недоступен")
+            // PARTIAL_WAKE_LOCK keeps only the CPU awake. Use a screen wake lock
+            // so the tablet display cannot turn off before the balance response.
+            @Suppress("DEPRECATION")
+            val screenWakeLockFlags = PowerManager.SCREEN_BRIGHT_WAKE_LOCK or
+                PowerManager.ACQUIRE_CAUSES_WAKEUP or PowerManager.ON_AFTER_RELEASE
             balanceFetchWakeLock = powerManager.newWakeLock(
-                PowerManager.PARTIAL_WAKE_LOCK,
+                screenWakeLockFlags,
                 "AdReverse:QaBalanceFetch"
             ).apply {
                 setReferenceCounted(false)
                 acquire(BALANCE_FETCH_WAKELOCK_TIMEOUT_MS)
             }
-            Log.i(TAG, "QA_BALANCE_FETCH_KEEP_AWAKE_STARTED window=$qaWindowId")
+            Log.i(TAG, "QA_BALANCE_FETCH_SCREEN_WAKELOCK_STARTED window=$qaWindowId held=${balanceFetchWakeLock?.isHeld}")
         }.onFailure {
             Log.w(TAG, "Не удалось заблокировать сон на время получения баланса", it)
         }
@@ -367,7 +372,7 @@ open class QaWindowActivity : Activity(), QaRewardedAdCoordinator.Callback {
         private const val QA_WATCHDOG_INTERVAL_MS = 1_000L
         private const val QA_AUTO_RELAUNCH_DELAY_MS = 1_000L
         private const val QA_SLOT_RETRY_DELAY_MS = 250L
-        private const val BALANCE_FETCH_WAKELOCK_TIMEOUT_MS = 90_000L
+        private const val BALANCE_FETCH_WAKELOCK_TIMEOUT_MS = 300_000L
     }
 }
 
