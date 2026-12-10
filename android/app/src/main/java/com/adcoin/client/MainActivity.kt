@@ -187,7 +187,7 @@ class MainActivity : ComponentActivity() {
         super.onResume()
         isActivityResumed.value = true
 
-onResume service check        // The launcher starts Activities fullscreen by default. Automatically move
+        // The launcher starts Activities fullscreen by default. Automatically move
         // the first launch into Freeform; the marker prevents a relaunch loop.
         if (!autoFreeformLaunchAttempted &&
             !isInMultiWindowMode &&
