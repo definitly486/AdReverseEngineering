@@ -22,7 +22,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.applovin.sdk.AppLovinSdk
-import com.applovin.sdk.AppLovinSdkInitializationConfiguration
 import rikka.shizuku.Shizuku
 import kotlinx.coroutines.delay
 
@@ -97,6 +96,7 @@ class MainActivity : ComponentActivity() {
                 onEnableAccessibilityViaShizuku = ::requestEnableAccessibilityViaShizuku,
                 onDismissAccessibilityWarning = { showAccessibilityWarning.value = false },
                 onLaunchFreeform = ::requestFreeformLaunch,
+                onLaunchQaWindow = ::launchQaWindow,
                 onOpenStatsWindow = ::requestStatsWindow,
                 onOpenTimerWindow = ::requestTimerWindow,
                 onOpenLogcatWindow = ::requestLogcatWindow,
@@ -118,40 +118,23 @@ class MainActivity : ComponentActivity() {
     private fun initializeAppLovin() {
         try {
             val sdkKey = BuildConfig.APPLOVIN_SDK_KEY
-
-            if (sdkKey.isBlank()) {
-                Log.e(TAG, "APPLOVIN_SDK_KEY не задан")
-                return
-            }
-
-            val initConfig =
-                AppLovinSdkInitializationConfiguration
-                    .builder(sdkKey)
-                    .setMediationProvider("max")
-                    .build()
-
+            if (sdkKey.isBlank()) { Log.e(TAG, "APPLOVIN_SDK_KEY не задан"); return }
             val sdk = AppLovinSdk.getInstance(this)
             val userId = adCoinViewModel?.state?.value?.userId
             if (!userId.isNullOrBlank()) {
                 sdk.settings.userIdentifier = userId
                 Log.i(TAG, "AppLovin userIdentifier установлен для аккаунта AdCoin")
-            } else {
-                Log.w(TAG, "AdCoin userId пока недоступен; AppLovin userIdentifier не установлен")
-            }
-
+            } else Log.w(TAG, "AdCoin userId пока недоступен; AppLovin userIdentifier не установлен")
             Log.i(TAG, "Инициализация AppLovin SDK")
-
-            sdk.initialize(initConfig) {
-                    Log.i(TAG, "AppLovin SDK инициализирован")
-
-                    runOnUiThread {
-                        createRewardedController()
-                    }
+            MaxSdkInitializer.initialize(this, sdkKey) { error ->
+                if (error != null) {
+                    Log.e(TAG, "Ошибка инициализации AppLovin", error)
+                    return@initialize
                 }
-
-        } catch (e: Exception) {
-            Log.e(TAG, "Ошибка инициализации AppLovin", e)
-        }
+                Log.i(TAG, "AppLovin SDK инициализирован")
+                runOnUiThread { createRewardedController() }
+            }
+        } catch (e: Exception) { Log.e(TAG, "Ошибка инициализации AppLovin", e) }
     }
 
     private fun createRewardedController() {
@@ -331,6 +314,28 @@ class MainActivity : ComponentActivity() {
         } catch (e: Exception) {
             Log.e(TAG, "Не удалось открыть настройки специальных возможностей", e)
             showToast("Не удалось открыть настройки специальных возможностей")
+        }
+    }
+
+    private fun launchQaWindow(account: SavedAccount) {
+        val qaId = BuildConfig.APPLOVIN_QA_REWARDED_AD_UNIT_ID
+        if (qaId.isBlank()) { showToast("Не задан APPLOVIN_QA_REWARDED_AD_UNIT_ID (test-only placement)"); return }
+        if (qaId == BuildConfig.APPLOVIN_REWARDED_AD_UNIT_ID) { showToast("QA ad unit не должен совпадать с production ad unit"); return }
+        val slot = QaWindowSlots.reserve()
+        if (slot == null) { showToast("Уже открыто максимальное число QA-окон: ${QaWindowSlots.MAX_WINDOWS}"); return }
+        try {
+            val intent = Intent(this, MultiWindowQaActivity::class.java).apply {
+                putExtra(MultiWindowQaActivity.EXTRA_SLOT, slot)
+                putExtra(MultiWindowQaActivity.EXTRA_ACCOUNT_LABEL, account.email)
+                putExtra(MultiWindowQaActivity.EXTRA_ACCOUNT_TAG, account.key.take(8))
+                addFlags(Intent.FLAG_ACTIVITY_NEW_DOCUMENT or Intent.FLAG_ACTIVITY_MULTIPLE_TASK)
+            }
+            startActivity(intent)
+            showToast("QA-окно для ${account.email} запущено")
+        } catch (error: Exception) {
+            QaWindowSlots.release(slot)
+            Log.e(TAG, "Unable to launch QA window", error)
+            showToast("Не удалось открыть QA-окно: ${error.message}")
         }
     }
 
@@ -646,6 +651,7 @@ private fun AdCoinApp(
     onEnableAccessibilityViaShizuku: () -> Unit,
     onDismissAccessibilityWarning: () -> Unit,
     onLaunchFreeform: () -> Unit,
+    onLaunchQaWindow: (SavedAccount) -> Unit,
     onOpenStatsWindow: () -> Unit,
     onOpenTimerWindow: () -> Unit,
     onOpenLogcatWindow: () -> Unit,
@@ -695,6 +701,7 @@ private fun AdCoinApp(
                             account.userId?.let { Text("ID: $it", style = MaterialTheme.typography.bodySmall) }
                             if (account.key == state.activeAccountKey) Text("Активный", style = MaterialTheme.typography.labelSmall)
                         }
+                        TextButton(onClick = { onLaunchQaWindow(account) }) { Text("QA-окно") }
                         if (account.key != state.activeAccountKey) TextButton(onClick = { vm.switchAccount(account.key) }) { Text("Выбрать") }
                         TextButton(onClick = { vm.removeSavedAccount(account.key) }) { Text("Удалить") }
                     }

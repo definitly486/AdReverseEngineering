@@ -21,8 +21,9 @@ Set these Gradle properties or environment variables when building:
 
 - `APPLOVIN_SDK_KEY`
 - `APPLOVIN_REWARDED_AD_UNIT_ID`
+- `APPLOVIN_QA_REWARDED_AD_UNIT_ID` (optional; one shared test-only MAX rewarded ad unit ID for every QA window)
 
-The MAX SDK key and rewarded ad-unit ID are intentionally not committed to source control. Configure them as GitHub Actions secrets for CI.
+The MAX SDK key and production rewarded ad-unit ID are intentionally not committed to source control. Configure them as GitHub Actions secrets for CI. Configure the optional QA ID as a separate secret only when testing QA windows; all windows share this same test ID, which must differ from the production ad-unit ID.
 
 ## GitHub Actions signing
 
@@ -34,6 +35,7 @@ The workflow on branch `app` expects these repository secrets:
 - `ANDROID_KEY_PASSWORD`
 - `APPLOVIN_SDK_KEY`
 - `APPLOVIN_REWARDED_AD_UNIT_ID`
+- `APPLOVIN_QA_REWARDED_AD_UNIT_ID` (optional, one shared test-only ad unit ID)
 
 Use the same keystore and alias for every build to preserve the APK signing identity.
 
@@ -79,3 +81,10 @@ use the Accessibility screenshot API. The detector still samples only the MAX
 Freeform window bounds and retains the existing 60% / 3-second confirmation rule.
 Shizuku authorization is required for both the Android 10 capture fallback and
 the isolated MAX task removal.
+
+
+## Multi-window test-ad QA
+
+All QA windows use the same `APPLOVIN_QA_REWARDED_AD_UNIT_ID`. One in-process coordinator owns the shared MAX rewarded object and listener; only one QA window can own a load/show operation at a time. Other windows wait in a queue, and callbacks are routed only to the current owner. This is intentionally serialized: MAX rewarded ads are fullscreen and this implementation does not claim simultaneous fullscreen playback.
+
+QA activities receive only an account label and a short local account-key tag for identification. They do not receive account tokens, call AdCoin APIs, or forward MAX reward callbacks to the production reward pipeline. Use a test-only placement distinct from `APPLOVIN_REWARDED_AD_UNIT_ID`.

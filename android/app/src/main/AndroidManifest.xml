@@ -28,7 +28,8 @@
             </intent-filter>
         </activity>
         <activity android:name=".MultiWindowQaActivity" android:documentLaunchMode="always"
-            android:exported="true" android:resizeableActivity="true"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboardHidden"
+            android:exported="false" android:resizeableActivity="true"
             android:taskAffinity="com.pavloffmedev.dcn.qa">
             <layout android:defaultWidth="280dp" android:defaultHeight="360dp"
                 android:minWidth="200dp" android:minHeight="220dp" />
