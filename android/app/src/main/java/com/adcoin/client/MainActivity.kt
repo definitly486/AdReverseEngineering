@@ -771,6 +771,8 @@ private fun AdCoinApp(
             controller = controller,
             isActivityResumed = isActivityResumed,
             onLaunchFreeform = onLaunchFreeform,
+            onImportAccounts = onImportAccounts,
+            onExportAccounts = onExportAccounts,
             onOpenStatsWindow = onOpenStatsWindow,
             onOpenTimerWindow = onOpenTimerWindow,
             onOpenLogcatWindow = onOpenLogcatWindow,
@@ -879,6 +881,8 @@ private fun DashboardScreen(
     controller: MaxRewardedController?,
     isActivityResumed: Boolean,
     onLaunchFreeform: () -> Unit,
+    onImportAccounts: () -> Unit,
+    onExportAccounts: () -> Unit,
     onOpenStatsWindow: () -> Unit,
     onOpenTimerWindow: () -> Unit,
     onOpenLogcatWindow: () -> Unit,
@@ -1012,6 +1016,21 @@ private fun DashboardScreen(
 
         OutlinedButton(onClick = vm::openAccountManager, modifier = Modifier.fillMaxWidth()) {
             Text("Аккаунты (${state.savedAccounts.size})")
+        }
+        Spacer(modifier = Modifier.height(8.dp))
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            OutlinedButton(
+                onClick = onImportAccounts,
+                modifier = Modifier.weight(1f)
+            ) { Text("Импорт") }
+            OutlinedButton(
+                onClick = onExportAccounts,
+                enabled = state.savedAccounts.isNotEmpty(),
+                modifier = Modifier.weight(1f)
+            ) { Text("Экспорт") }
         }
         Spacer(modifier = Modifier.height(12.dp))
 
