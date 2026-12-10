@@ -129,7 +129,7 @@ class MultiWindowQaActivity : Activity(), QaRewardedAdCoordinator.Callback {
                         loadButton.isEnabled = true
                         showButton.isEnabled = false
                         renderStatus("Google TEST-реклама не загрузилась: ${error.message} (code=${error.code}, domain=${error.domain}). Проверьте Google Play services и сеть.")
-                        Log.w(TAG, "QA_GOOGLE_TEST_AD_LOAD_FAILED window=$qaWindowId code=${error.code} domain=${error.domain}", error)
+                        Log.w(TAG, "QA_GOOGLE_TEST_AD_LOAD_FAILED window=$qaWindowId code=${error.code} domain=${error.domain}: ${error.message}")
                     }
                 })
             }
