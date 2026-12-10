@@ -39,8 +39,10 @@ class SecureSessionStore(context: Context) {
  fun userId():String?=activeAccountKey()?.let{k->accounts().firstOrNull{it.key==k}?.userId} ?: prefs.getString("user_id",null)
  fun save(token:String,userId:String?){prefs.edit().putString("access_token",token).putString("user_id",userId).apply()}
  fun saveAccount(email:String,token:String){
-  val e=email.trim().lowercase(); val k=key(e)
-  write(accounts().filterNot{it.key==k}+SavedAccount(k,e,null))
+  // Каждый успешный вход сохраняется отдельной записью, даже если email совпадает.
+  val e=email.trim()
+  val k=UUID.randomUUID().toString()
+  write(accounts()+SavedAccount(k,e,null))
   prefs.edit().putString("account_token_$k",token).putString("active_account",k).remove("access_token").remove("user_id").apply()
  }
  fun activateAccount(k:String):Boolean {if(accounts().none{it.key==k})return false;prefs.edit().putString("active_account",k).apply();return true}
