@@ -8,6 +8,7 @@ import android.view.Gravity
 import android.view.ViewGroup
 import android.widget.FrameLayout
 import android.widget.TextView
+import com.applovin.sdk.AppLovinSdk
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -77,7 +78,8 @@ class MultiWindowQaActivity : Activity(), QaRewardedAdCoordinator.Callback {
             renderStatus("Подключение к MAX. Настоящая rewarded-реклама запустится автоматически после загрузки.")
         }
 
-        Log.i(TAG, "QA_WINDOW_CREATE id=$qaWindowId taskId=$taskId slot=$slot accountTag=$accountKeyTag source=MAX_LIVE adUnitHash=${hash(unit)}")
+        val processName = if (android.os.Build.VERSION.SDK_INT >= 28) android.app.Application.getProcessName() else "unknown"
+        Log.i(TAG, "QA_WINDOW_CREATE id=$qaWindowId taskId=$taskId slot=$slot pid=${android.os.Process.myPid()} process=$processName accountTag=$accountKeyTag source=MAX_LIVE adUnitHash=${hash(unit)}")
 
         if (realRewardMode && accountKey.isNotBlank() && unit.isNotBlank() &&
             intent.getBooleanExtra(EXTRA_AUTO_LOAD, false)
@@ -89,19 +91,41 @@ class MultiWindowQaActivity : Activity(), QaRewardedAdCoordinator.Callback {
     }
 
     private fun requestMaxAd() {
-        renderStatus("Загружаю настоящую MAX LIVE-рекламу…")
+        renderStatus("Получаю исходный баланс аккаунта и подготавливаю MAX…")
         val sdkKey = BuildConfig.APPLOVIN_SDK_KEY
         if (sdkKey.isBlank()) {
             renderStatus("APPLOVIN_SDK_KEY не задан. Невозможно инициализировать MAX.")
             return
         }
-        MaxSdkInitializer.initialize(this, sdkKey) { error ->
-            runOnUiThread {
-                if (isFinishing || isDestroyed) return@runOnUiThread
-                if (error != null) {
-                    renderStatus("Ошибка инициализации MAX: ${error.message}")
-                } else {
-                    QaRewardedAdCoordinator.requestLoad(this, qaWindowId, this)
+        val api = rewardApi
+        if (api == null) {
+            renderStatus("Показ остановлен: отсутствует ключ выбранного аккаунта AdCoin.")
+            return
+        }
+
+        // Resolve this window's account identity before initializing/loading MAX.
+        // Do not write userId back to the shared encrypted preferences from
+        // multiple QA processes; set it on this process-local MAX SDK instance.
+        qaScope.launch {
+            val walletResult = runCatching { api.wallet() }
+            val wallet = walletResult.getOrNull()
+            if (wallet?.balance == null) {
+                renderStatus("Не удалось получить исходный баланс AdCoin. Показ остановлен: ${walletResult.exceptionOrNull()?.message ?: "баланс отсутствует"}.")
+                return@launch
+            }
+            balanceBeforeAd = wallet.balance
+            if (!wallet.userId.isNullOrBlank()) {
+                AppLovinSdk.getInstance(applicationContext).settings.userIdentifier = wallet.userId
+            }
+            MaxSdkInitializer.initialize(this@MultiWindowQaActivity, sdkKey) { error ->
+                runOnUiThread {
+                    if (isFinishing || isDestroyed) return@runOnUiThread
+                    if (error != null) {
+                        renderStatus("Ошибка инициализации MAX: ${error.message}")
+                    } else {
+                        Log.i(TAG, "QA_MAX_PROCESS_READY window=$qaWindowId pid=${android.os.Process.myPid()} accountUserIdPresent=${!wallet.userId.isNullOrBlank()}")
+                        QaRewardedAdCoordinator.requestLoad(this@MultiWindowQaActivity, qaWindowId, this@MultiWindowQaActivity)
+                    }
                 }
             }
         }
@@ -109,32 +133,12 @@ class MultiWindowQaActivity : Activity(), QaRewardedAdCoordinator.Callback {
 
     override fun onLoaded() {
         runOnUiThread {
-            renderStatus("Реклама загружена. Проверяю исходный баланс выбранного аккаунта…")
-            captureRewardBaseline()
-        }
-    }
-
-    private fun captureRewardBaseline() {
-        val api = rewardApi
-        if (api == null) {
-            renderStatus("Показ остановлен: отсутствует ключ выбранного аккаунта AdCoin.")
-            return
-        }
-        qaScope.launch {
-            val result = runCatching { api.wallet() }
-            val wallet = result.getOrNull()
-            if (wallet?.balance == null) {
-                renderStatus("Не удалось получить исходный баланс AdCoin. Показ остановлен, чтобы не привязать награду к неверному аккаунту: ${result.exceptionOrNull()?.message ?: "баланс отсутствует"}.")
-                return@launch
-            }
-            balanceBeforeAd = wallet.balance
-            rewardStore?.updateUserId(wallet.userId)
             if (autoShowAfterLoad) {
                 autoShowAfterLoad = false
-                renderStatus("Баланс сохранён. Открываю MAX-рекламу…")
+                renderStatus("Реклама загружена, баланс зафиксирован. Открываю MAX-рекламу…")
                 QaRewardedAdCoordinator.requestShow(qaWindowId)
             } else {
-                renderStatus("MAX-реклама готова. Для автоматического показа откройте QA-окно из списка сохранённых аккаунтов.")
+                renderStatus("MAX-реклама готова. Ожидаю команду на показ.")
             }
         }
     }
@@ -184,7 +188,6 @@ class MultiWindowQaActivity : Activity(), QaRewardedAdCoordinator.Callback {
                 val wallet = result.getOrNull()
                 val current = wallet?.balance
                 if (current != null) {
-                    rewardStore?.updateUserId(wallet.userId)
                     if (current > baseline + 0.0001) {
                         renderStatus("Награда подтверждена сервером AdCoin. Баланс: $baseline → $current. Аккаунт: $accountLabel.")
                         return@launch
@@ -202,7 +205,7 @@ class MultiWindowQaActivity : Activity(), QaRewardedAdCoordinator.Callback {
     override fun onDestroy() {
         qaScope.cancel()
         QaRewardedAdCoordinator.release(qaWindowId)
-        QaWindowSlots.release(slot)
+        QaWindowSlots.release(this, slot)
         Log.i(TAG, "QA_WINDOW_DESTROY id=$qaWindowId taskId=$taskId finishing=$isFinishing slot=$slot")
         super.onDestroy()
     }

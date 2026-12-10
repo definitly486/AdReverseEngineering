@@ -13,6 +13,9 @@
         android:theme="@android:style/Theme.Material.Light.NoActionBar">
         <meta-data android:name="applovin.sdk.key" android:value="${applovinSdkKey}" />
         <meta-data android:name="moe.shizuku.client.V3_SUPPORT" android:value="true" />
+        <provider android:name=".QaSlotProvider"
+            android:authorities="${applicationId}.qa_slots"
+            android:exported="false" android:multiprocess="false" />
         <provider android:name="rikka.shizuku.ShizukuProvider"
             android:authorities="${applicationId}.shizuku" android:multiprocess="false"
             android:enabled="true" android:exported="true"
@@ -27,7 +30,19 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+        <!-- Each launcher owns a separate process. The QA activity is multiprocess
+             so Android can instantiate it in the launcher's process. -->
+        <activity android:name=".QaProcess1Activity" android:process=":qa1"
+            android:exported="false" android:resizeableActivity="true"
+            android:taskAffinity="com.pavloffmedev.dcn.qa1" />
+        <activity android:name=".QaProcess2Activity" android:process=":qa2"
+            android:exported="false" android:resizeableActivity="true"
+            android:taskAffinity="com.pavloffmedev.dcn.qa2" />
+        <activity android:name=".QaProcess3Activity" android:process=":qa3"
+            android:exported="false" android:resizeableActivity="true"
+            android:taskAffinity="com.pavloffmedev.dcn.qa3" />
         <activity android:name=".MultiWindowQaActivity" android:documentLaunchMode="always"
+            android:multiprocess="true"
             android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboardHidden"
             android:exported="false" android:resizeableActivity="true"
             android:taskAffinity="com.pavloffmedev.dcn.qa">
@@ -56,13 +71,15 @@
                 android:minWidth="120dp" android:minHeight="80dp" />
         </activity>
         <activity android:name="com.applovin.adview.AppLovinFullscreenActivity"
-            tools:replace="android:launchMode" android:launchMode="standard"
+            tools:replace="android:launchMode,android:multiprocess"
+            android:multiprocess="true" android:launchMode="standard"
             android:taskAffinity="com.pavloffmedev.dcn.max" android:resizeableActivity="true">
             <layout android:defaultWidth="280dp" android:defaultHeight="440dp"
                 android:minWidth="180dp" android:minHeight="240dp" />
         </activity>
         <activity android:name="com.applovin.adview.AppLovinFullscreenImmersiveActivity"
-            tools:replace="android:launchMode" android:launchMode="standard"
+            tools:replace="android:launchMode,android:multiprocess"
+            android:multiprocess="true" android:launchMode="standard"
             android:taskAffinity="com.pavloffmedev.dcn.max.immersive" android:resizeableActivity="true">
             <layout android:defaultWidth="280dp" android:defaultHeight="440dp"
                 android:minWidth="180dp" android:minHeight="240dp" />
