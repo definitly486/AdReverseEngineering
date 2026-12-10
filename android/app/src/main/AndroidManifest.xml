@@ -28,6 +28,19 @@
             android:exported="true"
             android:permission="android.permission.INTERACT_ACROSS_USERS_FULL" />
         <activity
+            android:name=".FreeformBridgeActivity"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:finishOnTaskLaunch="true"
+            android:resizeableActivity="true"
+            android:taskAffinity="com.pavloffmedev.dcn.freeform.bridge">
+            <layout
+                android:defaultWidth="220dp"
+                android:defaultHeight="320dp"
+                android:minWidth="180dp"
+                android:minHeight="240dp" />
+        </activity>
+        <activity
             android:name=".MainActivity"
             android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboardHidden"
             android:exported="true"
