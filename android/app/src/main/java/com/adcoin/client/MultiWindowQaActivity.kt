@@ -113,6 +113,10 @@ open class QaWindowActivity : Activity(), QaRewardedAdCoordinator.Callback {
                 return@launch
             }
             balanceBeforeAd = wallet.balance
+            if (wallet.userId.isNullOrBlank()) {
+                renderStatus("У аккаунта AdCoin отсутствует user ID. Загрузка MAX остановлена, чтобы не использовать идентификатор другого аккаунта.")
+                return@launch
+            }
             MaxSdkInitializer.initialize(this@QaWindowActivity, sdkKey) { error ->
                 runOnUiThread {
                     if (isFinishing || isDestroyed) return@runOnUiThread
