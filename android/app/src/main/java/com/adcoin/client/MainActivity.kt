@@ -11,6 +11,7 @@ import android.widget.Toast
 import android.util.Log
 import android.view.accessibility.AccessibilityManager
 import androidx.activity.ComponentActivity
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -44,6 +45,38 @@ class MainActivity : ComponentActivity() {
 
     private var adCoinViewModel: AdCoinViewModel? = null
     private var autoFreeformLaunchAttempted = false
+
+    private val exportAccountsLauncher =
+        registerForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
+            if (uri != null) {
+                runCatching {
+                    val json = adCoinViewModel?.exportAccountsJson()
+                        ?: error("Данные аккаунтов недоступны")
+                    contentResolver.openOutputStream(uri)?.bufferedWriter()?.use { it.write(json) }
+                        ?: error("Не удалось открыть файл для записи")
+                }.onSuccess { showToast("Аккаунты экспортированы. Файл содержит токены доступа — храните его безопасно.") }
+                 .onFailure { showToast("Ошибка экспорта: ${it.message}") }
+            }
+        }
+
+    private val importAccountsLauncher =
+        registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+            if (uri != null) {
+                runCatching {
+                    contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }
+                        ?: error("Не удалось прочитать файл")
+                }.onSuccess { json -> adCoinViewModel?.importAccountsJson(json) }
+                 .onFailure { showToast("Ошибка импорта: ${it.message}") }
+            }
+        }
+
+    private fun exportAccounts() {
+        exportAccountsLauncher.launch("adreverse-accounts.json")
+    }
+
+    private fun importAccounts() {
+        importAccountsLauncher.launch(arrayOf("application/json", "text/*"))
+    }
 
     private val currentProfileId: Int
         get() = android.os.Process.myUid() / 100000
@@ -95,6 +128,8 @@ class MainActivity : ComponentActivity() {
                 onDismissAccessibilityWarning = { showAccessibilityWarning.value = false },
                 onLaunchFreeform = ::requestFreeformLaunch,
                 onLaunchQaWindow = ::launchQaWindow,
+                onImportAccounts = ::importAccounts,
+                onExportAccounts = ::exportAccounts,
                 onOpenStatsWindow = ::requestStatsWindow,
                 onOpenTimerWindow = ::requestTimerWindow,
                 onOpenLogcatWindow = ::requestLogcatWindow,
@@ -647,6 +682,8 @@ private fun AdCoinApp(
     onDismissAccessibilityWarning: () -> Unit,
     onLaunchFreeform: () -> Unit,
     onLaunchQaWindow: (SavedAccount) -> Unit,
+    onImportAccounts: () -> Unit,
+    onExportAccounts: () -> Unit,
     onOpenStatsWindow: () -> Unit,
     onOpenTimerWindow: () -> Unit,
     onOpenLogcatWindow: () -> Unit,
@@ -702,6 +739,24 @@ private fun AdCoinApp(
                     }
                 }
                 if (state.savedAccounts.isEmpty()) Text("Нет сохранённых аккаунтов")
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    "Перенос между устройствами: экспорт создаёт JSON-файл с токенами доступа. Не отправляйте его посторонним.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(onClick = onImportAccounts, modifier = Modifier.weight(1f)) {
+                        Text("Импорт")
+                    }
+                    OutlinedButton(
+                        onClick = onExportAccounts,
+                        enabled = state.savedAccounts.isNotEmpty(),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Text("Экспорт")
+                    }
+                }
             } },
             confirmButton = { TextButton(onClick = vm::beginAddAccount) { Text("Добавить аккаунт") } },
             dismissButton = { TextButton(onClick = vm::closeAccountManager) { Text("Закрыть") } })
