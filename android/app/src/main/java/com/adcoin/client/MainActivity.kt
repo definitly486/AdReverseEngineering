@@ -81,6 +81,12 @@ class MainActivity : ComponentActivity() {
 
         setContent {
             val vm: AdCoinViewModel = viewModel()
+            val activeAdCoinUserId = vm.state.collectAsState().value.userId
+            LaunchedEffect(activeAdCoinUserId) {
+                if (!activeAdCoinUserId.isNullOrBlank()) {
+                    AppLovinSdk.getInstance(this@MainActivity).settings.userIdentifier = activeAdCoinUserId
+                }
+            }
 
             AdCoinApp(
                 controller = controllerState.value,
