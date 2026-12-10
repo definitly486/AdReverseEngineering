@@ -323,31 +323,15 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun launchQaWindow(account: SavedAccount) {
-        val slot = QaWindowSlots.reserve(this)
-        if (slot == null) { showToast("Уже открыто максимальное число QA-окон: ${QaWindowSlots.MAX_WINDOWS}"); return }
-        try {
-            val targetActivity = when (slot) {
-                0 -> QaProcess1Activity::class.java
-                1 -> QaProcess2Activity::class.java
-                else -> QaProcess3Activity::class.java
-            }
-            val intent = Intent(this, targetActivity).apply {
-                putExtra(QaWindowActivity.EXTRA_SLOT, slot)
-                putExtra(QaWindowActivity.EXTRA_ACCOUNT_LABEL, account.email)
-                putExtra(QaWindowActivity.EXTRA_ACCOUNT_TAG, account.key.take(8))
-                putExtra(QaWindowActivity.EXTRA_ACCOUNT_KEY, account.key)
-                putExtra(QaWindowActivity.EXTRA_AUTO_LOAD, true)
-                putExtra(QaWindowActivity.EXTRA_AUTO_SHOW, true)
-                putExtra(QaWindowActivity.EXTRA_AUTO_RELAUNCH, true)
-                addFlags(Intent.FLAG_ACTIVITY_NEW_DOCUMENT or Intent.FLAG_ACTIVITY_MULTIPLE_TASK)
-            }
-            startActivity(intent)
-            showToast("QA-окно для ${account.email} запущено")
-        } catch (error: Exception) {
-            QaWindowSlots.release(this, slot)
-            Log.e(TAG, "Unable to launch QA window", error)
-            showToast("Не удалось открыть QA-окно: ${error.message}")
-        }
+        val launched = QaWindowLauncher.launch(
+            context = this,
+            accountLabel = account.email,
+            accountTag = account.key.take(8),
+            accountKey = account.key,
+            autoRelaunch = true
+        )
+        if (launched) showToast("QA-окно для ${account.email} запущено")
+        else showToast("Не удалось открыть QA-окно: нет свободного слота или запуск завершился ошибкой")
     }
 
     private fun requestFreeformLaunch() {
