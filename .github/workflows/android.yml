@@ -43,7 +43,7 @@ jobs:
       - name: Install Android SDK packages
         run: |
           set -euo pipefail
-          sdkmanager "platform-tools" "platforms;android-35" "build-tools;35.0.0"
+          sdkmanager "platforms;android-35" "build-tools;35.0.0"
 
       - name: Set up Gradle 8.9
         uses: gradle/actions/setup-gradle@v4
@@ -106,7 +106,7 @@ jobs:
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: AdReverseEngineering-${{ github.ref_name }}-${{ github.sha }}
+          name: AdReverseEngineering-${{ github.sha }}
           path: ${{ env.RELEASE_APK }}
           if-no-files-found: error
           retention-days: 30
