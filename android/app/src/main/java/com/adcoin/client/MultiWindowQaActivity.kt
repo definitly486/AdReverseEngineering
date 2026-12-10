@@ -271,36 +271,23 @@ open class QaWindowActivity : Activity(), QaRewardedAdCoordinator.Callback {
     }
 
     private fun launchReplacementQaWindow(label: String, tag: String, key: String) {
-        val appContext = applicationContext
-        val newSlot = QaWindowSlots.reserve(appContext)
-        if (newSlot == null) {
+        // Use the exact same launcher as the account's "QA-окно" button.
+        // Keeping an Activity context preserves the same task/window launch path.
+        val launched = QaWindowLauncher.launch(
+            context = this,
+            accountLabel = label,
+            accountTag = tag,
+            accountKey = key,
+            autoRelaunch = true
+        )
+        if (launched) {
+            Log.i(TAG, "QA_AUTO_RELAUNCH_STARTED oldWindow=$qaWindowId accountTag=$tag")
+        } else {
             Log.w(TAG, "QA_AUTO_RELAUNCH_WAIT_NO_SLOT oldWindow=$qaWindowId")
-            qaWatchdogHandler.postDelayed({ launchReplacementQaWindow(label, tag, key) }, QA_SLOT_RETRY_DELAY_MS)
-            return
-        }
-        val target = when (newSlot) {
-            0 -> QaProcess1Activity::class.java
-            1 -> QaProcess2Activity::class.java
-            else -> QaProcess3Activity::class.java
-        }
-        try {
-            val launchIntent = android.content.Intent(appContext, target).apply {
-                putExtra(EXTRA_SLOT, newSlot)
-                putExtra(EXTRA_ACCOUNT_LABEL, label)
-                putExtra(EXTRA_ACCOUNT_TAG, tag)
-                putExtra(EXTRA_ACCOUNT_KEY, key)
-                putExtra(EXTRA_AUTO_LOAD, true)
-                putExtra(EXTRA_AUTO_SHOW, true)
-                putExtra(EXTRA_AUTO_RELAUNCH, true)
-                addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK or
-                    android.content.Intent.FLAG_ACTIVITY_NEW_DOCUMENT or
-                    android.content.Intent.FLAG_ACTIVITY_MULTIPLE_TASK)
-            }
-            appContext.startActivity(launchIntent)
-            Log.i(TAG, "QA_AUTO_RELAUNCH_STARTED oldWindow=$qaWindowId newSlot=$newSlot accountTag=$tag")
-        } catch (error: Exception) {
-            QaWindowSlots.release(appContext, newSlot)
-            Log.e(TAG, "QA_AUTO_RELAUNCH_FAILED oldWindow=$qaWindowId", error)
+            qaWatchdogHandler.postDelayed(
+                { launchReplacementQaWindow(label, tag, key) },
+                QA_SLOT_RETRY_DELAY_MS
+            )
         }
     }
     private fun clearQaAdWatchdog(reason: String) {
