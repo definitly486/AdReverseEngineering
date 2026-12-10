@@ -28,7 +28,7 @@ GitHub Actions workflow: [Android Release](.github/workflows/android.yml).
 Для получения Base64 из файла keystore:
 
 ```bash
-base64 -w 0 release.keystore
+base64 release.keystore | tr -d '\n'
 ```
 
 Скопируйте вывод в Secret `ANDROID_KEYSTORE_BASE64`. Сам keystore и пароли не добавляйте в Git.
