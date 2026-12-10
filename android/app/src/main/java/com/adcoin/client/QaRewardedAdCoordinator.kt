@@ -142,19 +142,36 @@ internal object QaRewardedAdCoordinator {
 
     fun requestShow(windowId: String) {
         val state: WindowAd
-        val activity: Activity
-        val currentAd: MaxRewardedAd
+        val activity: Activity?
+        val currentAd: MaxRewardedAd?
+        val unavailableReason: String?
+
         synchronized(this) {
-            state = windows[windowId] ?: return
-            activity = state.activity.get()?.takeIf { !it.isFinishing && !it.isDestroyed } ?: return
-            currentAd = state.ad ?: return
-            if (state.showing || !currentAd.isReady) return
-            state.showing = true
+            state = windows[windowId] ?: run {
+                Log.w(TAG, "QA_AD_SHOW_IGNORED window=$windowId reason=no_window_state")
+                return
+            }
+            activity = state.activity.get()?.takeIf { !it.isFinishing && !it.isDestroyed }
+            currentAd = state.ad
+            unavailableReason = when {
+                activity == null -> "Активность QA-окна уже закрыта."
+                currentAd == null -> "Для этого окна ещё не создан экземпляр rewarded-рекламы. Сначала нажмите «Загрузить»."
+                state.showing -> "Это окно уже показывает рекламу."
+                !currentAd.isReady -> "Реклама сейчас не готова. Вероятно, MAX использует тот же экземпляр ad unit в другом QA-окне, и его готовность уже занята текущим показом. Дождитесь закрытия рекламы в другом окне и загрузите рекламу повторно."
+                else -> null
+            }
+            if (unavailableReason == null) state.showing = true
+        }
+
+        if (unavailableReason != null) {
+            Log.w(TAG, "QA_AD_SHOW_UNAVAILABLE window=$windowId reason=$unavailableReason")
+            state.callback.onDisplayFailed(unavailableReason)
+            return
         }
 
         Log.i(TAG, "QA_AD_SHOW_REQUEST window=$windowId")
         try {
-            currentAd.showAd(activity)
+            currentAd!!.showAd(activity!!)
         } catch (error: Exception) {
             synchronized(this) {
                 if (windows[windowId] === state) state.showing = false
