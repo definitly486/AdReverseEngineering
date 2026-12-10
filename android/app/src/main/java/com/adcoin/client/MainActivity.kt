@@ -318,9 +318,6 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun launchQaWindow(account: SavedAccount) {
-        val qaId = BuildConfig.APPLOVIN_QA_REWARDED_AD_UNIT_ID
-        if (qaId.isBlank()) { showToast("Не задан APPLOVIN_QA_REWARDED_AD_UNIT_ID (test-only placement)"); return }
-        if (qaId == BuildConfig.APPLOVIN_REWARDED_AD_UNIT_ID) { showToast("QA ad unit не должен совпадать с production ad unit"); return }
         val slot = QaWindowSlots.reserve()
         if (slot == null) { showToast("Уже открыто максимальное число QA-окон: ${QaWindowSlots.MAX_WINDOWS}"); return }
         try {
