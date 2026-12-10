@@ -49,6 +49,12 @@
             <layout android:defaultWidth="280dp" android:defaultHeight="360dp"
                 android:minWidth="200dp" android:minHeight="220dp" />
         </activity>
+        <activity android:name=".QaProcess4Activity" android:process=":qa4"
+            android:documentLaunchMode="always" android:exported="false"
+            android:resizeableActivity="true" android:taskAffinity="com.pavloffmedev.dcn.qa4">
+            <layout android:defaultWidth="280dp" android:defaultHeight="360dp"
+                android:minWidth="200dp" android:minHeight="220dp" />
+        </activity>
         <activity android:name=".StopReasonActivity" android:exported="false"
             android:excludeFromRecents="true" android:finishOnTaskLaunch="false"
             android:theme="@android:style/Theme.Material.Light.Dialog.Alert"
