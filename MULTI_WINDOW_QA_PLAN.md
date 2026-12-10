@@ -33,7 +33,7 @@ The current source uses the MAX singleton accessor for the configured ad unit. B
 
 ## Build configuration
 
-Set one `APPLOVIN_QA_REWARDED_AD_UNIT_ID` configured as a test placement in the AppLovin dashboard. Every QA window uses this same ID; it must differ from the production ad unit ID. Window slots limit the number of open QA windows and do not select ad units.
+Optionally set `APPLOVIN_QA_REWARDED_AD_UNIT_ID`. If it is omitted, the production `APPLOVIN_REWARDED_AD_UNIT_ID` is used. Every QA window uses the same resolved ID. No comparison between QA and production IDs is performed. Window slots limit the number of open QA windows and do not select ad units.
 
 Each QA window is linked to a saved account for identification only. It receives no access token and does not call the AdCoin API. A single coordinator owns the shared MAX rewarded object/listener, serializes load/show operations, and routes callbacks only to the requesting window. MAX reward callbacks are discarded and never reach the production reward pipeline.
 
