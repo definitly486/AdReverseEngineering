@@ -28,6 +28,7 @@ class MultiWindowQaActivity : Activity(), QaRewardedAdCoordinator.Callback {
     private var rewardApi: AdCoinApi? = null
     private var balanceBeforeAd: Double? = null
     private var rewardCheckStarted = false
+    private var autoShowAfterLoad = false
     private lateinit var status: TextView
     private lateinit var loadButton: Button
     private lateinit var showButton: Button
@@ -37,6 +38,7 @@ class MultiWindowQaActivity : Activity(), QaRewardedAdCoordinator.Callback {
         accountLabel = intent.getStringExtra(EXTRA_ACCOUNT_LABEL) ?: "Не выбран"
         accountKeyTag = intent.getStringExtra(EXTRA_ACCOUNT_TAG) ?: "none"
         accountKey = intent.getStringExtra(EXTRA_ACCOUNT_KEY).orEmpty()
+        autoShowAfterLoad = intent.getBooleanExtra(EXTRA_AUTO_SHOW, false)
         if (realRewardMode && accountKey.isNotBlank()) {
             rewardStore = SecureSessionStore(applicationContext, accountKey)
             rewardApi = AdCoinApi(rewardStore!!)
@@ -107,7 +109,13 @@ class MultiWindowQaActivity : Activity(), QaRewardedAdCoordinator.Callback {
             balanceBeforeAd = wallet.balance
             rewardStore?.updateUserId(wallet.userId)
             showButton.isEnabled = true
-            renderStatus("Исходный баланс выбранного аккаунта: ${wallet.balance}. Нажмите «Показать рекламу с наградой». После callback MAX проверю фактическое начисление через API.")
+            if (autoShowAfterLoad) {
+                autoShowAfterLoad = false
+                renderStatus("Баланс сохранён. Реклама готова — запускаю MAX автоматически…")
+                QaRewardedAdCoordinator.requestShow(qaWindowId)
+            } else {
+                renderStatus("Исходный баланс выбранного аккаунта: ${wallet.balance}. Нажмите «Показать рекламу с наградой». После callback MAX проверю фактическое начисление через API.")
+            }
         }
     }
     override fun onLoadQueued(message: String) = runOnUiThread { loadButton.isEnabled = false; showButton.isEnabled = false; renderStatus(message) }
@@ -150,6 +158,7 @@ class MultiWindowQaActivity : Activity(), QaRewardedAdCoordinator.Callback {
                 putExtra(EXTRA_ACCOUNT_TAG, accountKeyTag)
                 putExtra(EXTRA_ACCOUNT_KEY, accountKey)
                 putExtra(EXTRA_AUTO_LOAD, true)
+                putExtra(EXTRA_AUTO_SHOW, true)
                 addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_DOCUMENT or android.content.Intent.FLAG_ACTIVITY_MULTIPLE_TASK)
             }
             startActivity(intent)
@@ -235,6 +244,7 @@ class MultiWindowQaActivity : Activity(), QaRewardedAdCoordinator.Callback {
         const val EXTRA_ACCOUNT_TAG = "qa_account_tag"
         const val EXTRA_ACCOUNT_KEY = "qa_account_key"
         const val EXTRA_AUTO_LOAD = "qa_auto_load"
+        const val EXTRA_AUTO_SHOW = "qa_auto_show"
         private const val TAG = "AdReverse.MultiWindowQA"
     }
 }
