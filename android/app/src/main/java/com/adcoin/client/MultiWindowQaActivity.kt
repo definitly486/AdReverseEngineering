@@ -224,7 +224,7 @@ class MultiWindowQaActivity : Activity(), QaRewardedAdCoordinator.Callback {
 
             $message
 
-            Slot 0: MAX production ad unit. Reward is verified against the selected account balance.
+            Every QA slot: MAX production ad unit. Reward is verified against this window's selected account balance.
             MAX fullscreen shows are serialized by the shared coordinator. Every active window has its own reward callback owner and AdCoin account check.
         """.trimIndent()
     }
