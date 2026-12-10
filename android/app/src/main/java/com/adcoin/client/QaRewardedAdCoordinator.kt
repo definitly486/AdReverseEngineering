@@ -53,8 +53,8 @@ internal object QaRewardedAdCoordinator : MaxRewardedAdListener {
         val activity = client.activity.get()
         if (activity == null || activity.isFinishing || activity.isDestroyed) { releaseOwnerLocked(); return }
         val unit = BuildConfig.APPLOVIN_QA_REWARDED_AD_UNIT_ID
-        if (unit.isBlank() || unit == BuildConfig.APPLOVIN_REWARDED_AD_UNIT_ID) {
-            client.callback.onLoadFailed("QA ad unit не задан или совпадает с production ad unit")
+        if (unit.isBlank()) {
+            client.callback.onLoadFailed("APPLOVIN_REWARDED_AD_UNIT_ID не задан")
             releaseOwnerLocked(); return
         }
         try {
