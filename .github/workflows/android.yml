@@ -5,6 +5,7 @@ on:
     branches:
       - feature/multi-account-multi-window
       - experiment/qa-process-isolation
+      - fix/qa-process-restoration
       - feature/freeform-screen-power-modes
       - feature/full-screen-black-overlay-64bd67b
       - restore/working-ad-detection-1880b892
