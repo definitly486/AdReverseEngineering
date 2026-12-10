@@ -283,25 +283,28 @@ internal object QaRewardedAdCoordinator {
     }
 
     fun release(windowId: String) {
-        val session = synchronized(lock) {
+        var releasedActive = false
+        synchronized(lock) {
             val found = sessions.remove(windowId) ?: return
             found.released = true
             queue.remove(found)
-            if (active === found && !found.showing && !found.hidden) {
+            // A destroyed QA Activity must not leave an active MAX session stuck.
+            // Preserve the normal hidden/reward grace path when MAX reported hidden.
+            if (active === found && !found.hidden) {
                 active = null
                 hiddenFinish?.let(mainHandler::removeCallbacks)
                 hiddenFinish = null
-                found
-            } else null
+                releasedActive = true
+            }
         }
-        if (session != null) {
-            Log.i(TAG, "QA_SHARED_MAX_RELEASE_ACTIVE window=$windowId")
+        if (releasedActive) {
+            Log.i(TAG, "QA_SHARED_MAX_RELEASE_ACTIVE window=$windowId; next QA launch available after 1000ms")
             discardAd()
-            pump()
+            mainHandler.postDelayed({ pump() }, QA_RELAUNCH_COOLDOWN_MS)
         } else {
             Log.i(TAG, "QA_SHARED_MAX_RELEASE window=$windowId")
+            pump()
         }
-        pump()
     }
 
     private fun finishActive(reason: String, destroyAd: Boolean = false) {
@@ -349,5 +352,6 @@ internal object QaRewardedAdCoordinator {
     }
 
     private const val REWARD_CALLBACK_GRACE_MS = 1_500L
+    private const val QA_RELAUNCH_COOLDOWN_MS = 1_000L
     private const val TAG = "AdReverse.QaSharedMax"
 }
