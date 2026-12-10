@@ -8,12 +8,6 @@ import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.ImageView
 import android.widget.TextView
-import com.google.android.gms.ads.AdError
-import com.google.android.gms.ads.AdRequest
-import com.google.android.gms.ads.FullScreenContentCallback
-import com.google.android.gms.ads.LoadAdError
-import com.google.android.gms.ads.rewarded.RewardedAd
-import com.google.android.gms.ads.rewarded.RewardedAdLoadCallback
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -35,8 +29,6 @@ class MultiWindowQaActivity : Activity(), QaRewardedAdCoordinator.Callback {
     private var rewardApi: AdCoinApi? = null
     private var balanceBeforeAd: Double? = null
     private var rewardCheckStarted = false
-    private var googleTestAd: RewardedAd? = null
-    private var googleTestLoadInProgress = false
     private lateinit var status: TextView
     private lateinit var loadButton: Button
     private lateinit var showButton: Button
@@ -57,7 +49,7 @@ class MultiWindowQaActivity : Activity(), QaRewardedAdCoordinator.Callback {
         }
         status = TextView(this).apply { textSize = 13f; setTextColor(Color.WHITE); setPadding(12,12,12,12) }
         loadButton = Button(this).apply { text = if (realRewardMode) "Загрузить MAX LIVE" else "Загрузить тестовую рекламу"; setOnClickListener { requestTestAd() } }
-        showButton = Button(this).apply { text = if (realRewardMode) "Показать MAX с наградой" else "Показать тестовую рекламу"; isEnabled = false; setOnClickListener { if (realRewardMode) QaRewardedAdCoordinator.requestShow(qaWindowId) else showGoogleTestAd() } }
+        showButton = Button(this).apply { text = "Показать MAX с наградой"; isEnabled = false; setOnClickListener { QaRewardedAdCoordinator.requestShow(qaWindowId) } }
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL; setPadding(10,10,10,10); setBackgroundColor(Color.rgb(32,42,54))
             addView(status, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,0,1f))
@@ -69,8 +61,8 @@ class MultiWindowQaActivity : Activity(), QaRewardedAdCoordinator.Callback {
         if (realRewardMode && unit.isBlank()) {
             loadButton.isEnabled = false; renderStatus("APPLOVIN_REWARDED_AD_UNIT_ID не задан.")
         } else renderStatus(if (realRewardMode) "MAX LIVE: production ad unit; награда сверяется с балансом выбранного аккаунта AdCoin." else "GOOGLE TEST: отдельный Google Mobile Ads demo rewarded unit. Не зависит от MAX Test Mode и не начисляет AdCoin.")
-        Log.i(TAG, "QA_WINDOW_CREATE id=$qaWindowId taskId=$taskId slot=$slot accountTag=$accountKeyTag source=${if (realRewardMode) "MAX_LIVE" else "GOOGLE_TEST"} adUnitHash=${if (realRewardMode) hash(unit) else "google-demo"}")
-        if (intent.getBooleanExtra(EXTRA_AUTO_LOAD, false) && (!realRewardMode || unit.isNotBlank())) {
+        Log.i(TAG, "QA_WINDOW_CREATE id=$qaWindowId taskId=$taskId slot=$slot accountTag=$accountKeyTag source=MAX_LIVE adUnitHash=${hash(unit)}")
+        if (intent.getBooleanExtra(EXTRA_AUTO_LOAD, false) && unit.isNotBlank()) {
             // A replacement Freeform window should be ready to use without
             // requiring the user to press Load manually.
             loadButton.post {
@@ -120,7 +112,6 @@ class MultiWindowQaActivity : Activity(), QaRewardedAdCoordinator.Callback {
     private fun requestTestAd() {
         loadButton.isEnabled = false
         showButton.isEnabled = false
-        if (!realRewardMode) { requestGoogleTestAd(); return }
         renderStatus("Запрашиваю MAX LIVE-рекламу…")
         val sdkKey = BuildConfig.APPLOVIN_SDK_KEY
         if (sdkKey.isBlank()) { loadButton.isEnabled = true; renderStatus("APPLOVIN_SDK_KEY не задан."); return }
@@ -133,84 +124,12 @@ class MultiWindowQaActivity : Activity(), QaRewardedAdCoordinator.Callback {
         }
     }
 
-    /** Google demo inventory is independent of MAX Test Mode, allowing a test ad and MAX live ad in one process. */
-    private fun requestGoogleTestAd() {
-        if (googleTestLoadInProgress) return
-        googleTestLoadInProgress = true
-        googleTestAd = null
-        renderStatus("Инициализирую Google Mobile Ads и загружаю официальное тестовое rewarded-объявление…")
-        QaGoogleTestAdInitializer.initialize(applicationContext) {
-            runOnUiThread {
-                if (isFinishing || isDestroyed) return@runOnUiThread
-                RewardedAd.load(this, GOOGLE_TEST_REWARDED_AD_UNIT_ID, AdRequest.Builder().build(), object : RewardedAdLoadCallback() {
-                    override fun onAdLoaded(ad: RewardedAd) {
-                        googleTestLoadInProgress = false
-                        googleTestAd = ad
-                        val responseId = ad.responseInfo?.responseId ?: "unavailable"
-                        val adapter = ad.responseInfo?.mediationAdapterClassName ?: "unavailable"
-                        Log.i(TAG, "QA_GOOGLE_TEST_AD_LOADED_CONFIRMED window=$qaWindowId adUnit=$GOOGLE_TEST_REWARDED_AD_UNIT_ID responseId=$responseId adapter=$adapter")
-                        ad.fullScreenContentCallback = object : FullScreenContentCallback() {
-                            override fun onAdShowedFullScreenContent() {
-                                Log.i(TAG, "QA_GOOGLE_TEST_AD_SHOWN_CONFIRMED window=$qaWindowId adUnit=$GOOGLE_TEST_REWARDED_AD_UNIT_ID responseId=$responseId adapter=$adapter")
-                                renderStatus("Google SDK подтвердил фактический показ TEST-рекламы. Подложка/видео за окном не является рекламным источником.")
-                            }
-                            override fun onAdDismissedFullScreenContent() {
-                                googleTestAd = null
-                                showButton.isEnabled = false
-                                loadButton.isEnabled = true
-                                renderStatus("Google TEST-показ завершён. Награда не начислялась. Можно загрузить следующий тестовый показ.")
-                            }
-                            override fun onAdFailedToShowFullScreenContent(error: AdError) {
-                                googleTestAd = null
-                                showButton.isEnabled = false
-                                loadButton.isEnabled = true
-                                renderStatus("Google TEST не удалось показать: ${error.message} (code=${error.code}). Загрузите объявление повторно.")
-                            }
-                        }
-                        showButton.isEnabled = true
-                        loadButton.isEnabled = false
-                        renderStatus("Google TEST-реклама загружена. Нажмите «Показать тестовую рекламу». MAX LIVE-слот может работать независимо.")
-                        Log.i(TAG, "QA_GOOGLE_TEST_AD_LOADED window=$qaWindowId")
-                    }
-                    override fun onAdFailedToLoad(error: LoadAdError) {
-                        googleTestLoadInProgress = false
-                        googleTestAd = null
-                        loadButton.isEnabled = true
-                        showButton.isEnabled = false
-                        renderStatus("Google TEST-реклама не загрузилась: ${error.message} (code=${error.code}, domain=${error.domain}). Проверьте Google Play services и сеть.")
-                        Log.w(TAG, "QA_GOOGLE_TEST_AD_LOAD_FAILED window=$qaWindowId code=${error.code} domain=${error.domain}: ${error.message}")
-                    }
-                })
-            }
-        }
-    }
-
-    private fun showGoogleTestAd() {
-        val ad = googleTestAd
-        if (ad == null) {
-            showButton.isEnabled = false
-            renderStatus("Тестовая реклама ещё не загружена. Нажмите «Загрузить тестовую рекламу».")
-            return
-        }
-        showButton.isEnabled = false
-        loadButton.isEnabled = false
-        ad.show(this) {
-            renderStatus("Google TEST reward callback получен и намеренно проигнорирован. Баланс AdCoin не меняется.")
-            Log.i(TAG, "QA_GOOGLE_TEST_REWARD_IGNORED window=$qaWindowId")
-        }
-    }
-
     override fun onLoaded() {
         runOnUiThread {
             loadButton.isEnabled = false
-            if (!realRewardMode) {
-                showButton.isEnabled = true
-                renderStatus("Реклама загружена из общего production ad unit. Reward callback будет проигнорирован; объявление не становится тестовым.")
-            } else {
-                showButton.isEnabled = false
-                renderStatus("Реклама загружена. Получаю исходный баланс выбранного аккаунта перед показом…")
-                captureRewardBaseline()
-            }
+            showButton.isEnabled = false
+            renderStatus("Реклама загружена. Получаю исходный баланс выбранного аккаунта перед показом…")
+            captureRewardBaseline()
         }
     }
 
@@ -239,7 +158,7 @@ class MultiWindowQaActivity : Activity(), QaRewardedAdCoordinator.Callback {
     override fun onLoadFailed(message: String) = runOnUiThread { loadButton.isEnabled = true; showButton.isEnabled = false; renderStatus("Ошибка загрузки: $message") }
     override fun onDisplayed() = runOnUiThread {
         rewardCheckStarted = false
-        renderStatus(if (realRewardMode) "Настоящая реклама отображается. Ожидаю reward callback MAX…" else "Реклама из общего production ad unit отображается в окне $qaWindowId; reward callback будет проигнорирован.")
+        renderStatus("Настоящая реклама отображается. Ожидаю reward callback MAX…")
     }
     override fun onDisplayFailed(message: String) = runOnUiThread {
         loadButton.isEnabled = true
@@ -290,10 +209,6 @@ class MultiWindowQaActivity : Activity(), QaRewardedAdCoordinator.Callback {
     override fun onClicked() { Log.i(TAG, "QA_AD_CLICKED id=$qaWindowId") }
     override fun onRewarded(label: String, amount: Int) {
         Log.i(TAG, "QA_MAX_REWARD_CALLBACK window=$qaWindowId mode=${if (realRewardMode) "LIVE" else "NON_REWARD"} label=$label amount=$amount")
-        if (!realRewardMode) {
-            runOnUiThread { renderStatus("Тестовый reward callback ($label, $amount) получен и намеренно проигнорирован. Баланс не меняется.") }
-            return
-        }
         if (rewardCheckStarted) return
         rewardCheckStarted = true
         qaScope.launch {
@@ -341,7 +256,6 @@ class MultiWindowQaActivity : Activity(), QaRewardedAdCoordinator.Callback {
     override fun onDestroy() {
         qaScope.cancel()
         if (realRewardMode) QaRewardedAdCoordinator.release(qaWindowId)
-        googleTestAd = null
         maxWindowMirror?.release()
         maxWindowMirror = null
         QaWindowSlots.release(slot)
