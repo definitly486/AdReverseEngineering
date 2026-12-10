@@ -34,9 +34,9 @@ class MultiWindowQaActivity : Activity(), QaRewardedAdCoordinator.Callback {
         }
         setContentView(root); title = "AdReverse QA $qaWindowId"
         val unit = BuildConfig.APPLOVIN_QA_REWARDED_AD_UNIT_ID
-        if (unit.isBlank() || unit == BuildConfig.APPLOVIN_REWARDED_AD_UNIT_ID) {
-            loadButton.isEnabled = false; renderStatus("Укажите отдельный QA test ad unit ID. Production ID использовать нельзя.")
-        } else renderStatus("Готово. У всех QA-окон один общий test ad unit ID; показ выполняется по очереди.")
+        if (unit.isBlank()) {
+            loadButton.isEnabled = false; renderStatus("APPLOVIN_REWARDED_AD_UNIT_ID не задан.")
+        } else renderStatus("Готово. QA-окна используют настроенный rewarded ad unit; показ выполняется по очереди.")
         Log.i(TAG, "QA_WINDOW_CREATE id=$qaWindowId taskId=$taskId slot=$slot accountTag=$accountKeyTag adUnitHash=${hash(unit)}")
     }
     private fun requestTestAd() {
