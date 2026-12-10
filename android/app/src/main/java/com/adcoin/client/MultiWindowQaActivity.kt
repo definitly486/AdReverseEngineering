@@ -263,9 +263,11 @@ open class QaWindowActivity : Activity(), QaRewardedAdCoordinator.Callback {
         val savedTag = accountKeyTag
         val savedKey = accountKey
         Log.i(TAG, "QA_AUTO_RELAUNCH_SCHEDULED window=$qaWindowId delayMs=$QA_AUTO_RELAUNCH_DELAY_MS reason=$reason")
-        finishAndRemoveTask()
+        // Keep this Activity/process alive during the cooldown. If the task is
+        // removed first, Android may kill :qaN and its Handler before the
+        // callback can invoke the same launcher used by the account button.
         qaWatchdogHandler.postDelayed({
-            if (!autoRelaunchScheduled) return@postDelayed
+            if (!autoRelaunchScheduled || isFinishing || isDestroyed) return@postDelayed
             launchReplacementQaWindow(savedLabel, savedTag, savedKey)
         }, QA_AUTO_RELAUNCH_DELAY_MS)
     }
@@ -273,6 +275,14 @@ open class QaWindowActivity : Activity(), QaRewardedAdCoordinator.Callback {
     private fun launchReplacementQaWindow(label: String, tag: String, key: String) {
         // Use the exact same launcher as the account's "QA-окно" button.
         // Keeping an Activity context preserves the same task/window launch path.
+        // Free the closing window's slot only after the one-second cooldown,
+        // then invoke the exact same launcher as the account's QA-окно button.
+        // Start the replacement before removing this task so the :qaN process
+        // remains alive and the newly launched Activity can take over that slot.
+        if (slot >= 0) {
+            QaWindowSlots.release(this, slot)
+            slot = -1
+        }
         val launched = QaWindowLauncher.launch(
             context = this,
             accountLabel = label,
@@ -282,6 +292,7 @@ open class QaWindowActivity : Activity(), QaRewardedAdCoordinator.Callback {
         )
         if (launched) {
             Log.i(TAG, "QA_AUTO_RELAUNCH_STARTED oldWindow=$qaWindowId accountTag=$tag")
+            finishAndRemoveTask()
         } else {
             Log.w(TAG, "QA_AUTO_RELAUNCH_WAIT_NO_SLOT oldWindow=$qaWindowId")
             qaWatchdogHandler.postDelayed(
