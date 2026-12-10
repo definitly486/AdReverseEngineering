@@ -8,7 +8,6 @@ import android.view.Gravity
 import android.view.ViewGroup
 import android.widget.FrameLayout
 import android.widget.TextView
-import com.applovin.sdk.AppLovinSdk
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -105,7 +104,7 @@ open class QaWindowActivity : Activity(), QaRewardedAdCoordinator.Callback {
 
         // Resolve this window's account identity before initializing/loading MAX.
         // Do not write userId back to the shared encrypted preferences from
-        // multiple QA processes; set it on this process-local MAX SDK instance.
+        // multiple QA processes; the shared coordinator applies it immediately before this account's queued load.
         qaScope.launch {
             val walletResult = runCatching { api.wallet() }
             val wallet = walletResult.getOrNull()
@@ -114,9 +113,6 @@ open class QaWindowActivity : Activity(), QaRewardedAdCoordinator.Callback {
                 return@launch
             }
             balanceBeforeAd = wallet.balance
-            if (!wallet.userId.isNullOrBlank()) {
-                AppLovinSdk.getInstance(applicationContext).settings.userIdentifier = wallet.userId
-            }
             MaxSdkInitializer.initialize(this@QaWindowActivity, sdkKey) { error ->
                 runOnUiThread {
                     if (isFinishing || isDestroyed) return@runOnUiThread
@@ -124,7 +120,7 @@ open class QaWindowActivity : Activity(), QaRewardedAdCoordinator.Callback {
                         renderStatus("Ошибка инициализации MAX: ${error.message}")
                     } else {
                         Log.i(TAG, "QA_MAX_PROCESS_READY window=$qaWindowId pid=${android.os.Process.myPid()} accountUserIdPresent=${!wallet.userId.isNullOrBlank()}")
-                        QaRewardedAdCoordinator.requestLoad(this@QaWindowActivity, qaWindowId, this@QaWindowActivity)
+                        QaRewardedAdCoordinator.requestLoad(this@QaWindowActivity, qaWindowId, this@QaWindowActivity, wallet.userId)
                     }
                 }
             }
