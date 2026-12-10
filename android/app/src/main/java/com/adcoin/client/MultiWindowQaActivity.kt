@@ -250,9 +250,11 @@ class MultiWindowQaActivity : Activity(), QaRewardedAdCoordinator.Callback {
         }
     }
 
-    override fun onPause() {
+    // Do not stop onPause: on multi-window Android may pause the mirror when
+    // focus moves to MAX even though both windows remain visible.
+    override fun onStop() {
         maxWindowMirror?.stop()
-        super.onPause()
+        super.onStop()
     }
     override fun onDestroy() {
         qaScope.cancel()
