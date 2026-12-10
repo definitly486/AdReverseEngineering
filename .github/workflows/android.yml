@@ -7,6 +7,7 @@ on:
       - experiment/qa-process-isolation
       - fix/qa-process-restoration
       - experiment/single-max-sdk-multi-account
+      - experiment/disable-webview-max-process
       - feature/freeform-screen-power-modes
       - feature/full-screen-black-overlay-64bd67b
       - restore/working-ad-detection-1880b892
@@ -119,15 +120,15 @@ jobs:
         if: github.ref_name != 'experiment/qa-process-isolation'
         uses: softprops/action-gh-release@v2
         with:
-          # Уникальный тег для каждой сборки; make_latest переносит Latest на новый релиз.
+          # Unique tag for every build; make_latest moves the repository's Latest release pointer.
           tag_name: adreverse-${{ github.run_number }}-${{ github.sha }}
           name: Latest build
           target_commitish: ${{ github.sha }}
           body: |
-            Автоматическая подписанная сборка AdReverseEngineering.
+            Automated signed AdReverseEngineering build.
 
-            Коммит: ${{ github.sha }}
-            Ветка/ref: ${{ github.ref_name }}
+            Commit: ${{ github.sha }}
+            Branch/ref: ${{ github.ref_name }}
             APK: ${{ env.RELEASE_APK }}
           files: ${{ env.RELEASE_APK }}
           fail_on_unmatched_files: true
