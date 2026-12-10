@@ -22,7 +22,7 @@ internal object QaRewardedAdCoordinator : MaxRewardedAdListener {
         fun onDisplayFailed(message: String)
         fun onHidden()
         fun onClicked()
-        fun onRewardIgnored(label: String, amount: Int)
+        fun onRewarded(label: String, amount: Int)
     }
 
     private class WindowState(activity: Activity, var callback: Callback) {
@@ -229,7 +229,7 @@ internal object QaRewardedAdCoordinator : MaxRewardedAdListener {
 
     override fun onUserRewarded(ad: MaxAd, reward: MaxReward) {
         val callback = synchronized(this) { showingWindow?.let { windows[it]?.callback } }
-        callback?.onRewardIgnored(reward.label, reward.amount)
+        callback?.onRewarded(reward.label, reward.amount)
     }
 
     fun release(windowId: String) {
