@@ -23,7 +23,7 @@ class MaxRewardedController(
     private val autoCloser: AdAutoCloser? = null
 ) : MaxRewardedAdListener {
 
-    private val rewardedAd: MaxRewardedAd = MaxRewardedAd.getInstance(adUnitId, activity)
+    private var rewardedAd: MaxRewardedAd = MaxRewardedAd.getInstance(adUnitId, activity)
     private val isShowing = AtomicBoolean(false)
     private val retryHandler = Handler(Looper.getMainLooper())
     private var loadRetryAttempt = 0
@@ -31,6 +31,8 @@ class MaxRewardedController(
     private var retryScheduled = false
     // Tracks whether the current ready placement has already been reported to the UI.
     private var readyStateReported = false
+    @Volatile private var sharedQaPauseRequested = false
+    @Volatile private var sharedQaPaused = false
 
     private fun reportReadyIfAvailable(source: String): Boolean {
         if (!rewardedAd.isReady) return false
@@ -157,6 +159,7 @@ class MaxRewardedController(
     }
 
     private fun requestLoad(reason: String) {
+        if (sharedQaPauseRequested || sharedQaPaused) return
         if (reportReadyIfAvailable("requestLoad: $reason")) return
         if (loadAttemptInFlight) return
         loadAttemptInFlight = true
@@ -173,6 +176,7 @@ class MaxRewardedController(
     }
 
     fun load() {
+        if (sharedQaPauseRequested || sharedQaPaused) return
         if (reportReadyIfAvailable("explicit load")) return
         if (!retryScheduled) requestLoad("explicit load")
     }
@@ -183,6 +187,7 @@ class MaxRewardedController(
      * MainActivity resumed alongside it.
      */
     fun refreshAvailability() {
+        if (sharedQaPauseRequested || sharedQaPaused) return
         val now = android.os.SystemClock.elapsedRealtime()
         if (reportReadyIfAvailable("availability refresh")) return
         if (isShowing.get() && !awaitingDisplayCallback) {
@@ -268,6 +273,7 @@ class MaxRewardedController(
      * Never tear down a live fullscreen ad: that could lose a legitimate reward.
      */
     fun recoverSession(reason: String): Boolean {
+        if (sharedQaPauseRequested || sharedQaPaused) return false
         // Be conservative: never reset controller state while a MAX Activity is
         // visible, while showAd() is waiting for its display callback, or while
         // the local state still says an ad is being shown.
@@ -317,7 +323,63 @@ class MaxRewardedController(
         }
     }
 
-    fun isReady(): Boolean = rewardedAd.isReady
+    /**
+     * Temporarily relinquish the single MAX rewarded-ad instance to the QA
+     * account queue. If a fullscreen ad is already opening/showing, defer the
+     * hand-off until its hidden/display-failed callback.
+     */
+    fun pauseForSharedQa(): Boolean {
+        sharedQaPauseRequested = true
+        if (isShowing.get() || awaitingDisplayCallback) return false
+        if (sharedQaPaused) return true
+        retryHandler.removeCallbacks(loadRetryRunnable)
+        retryHandler.removeCallbacks(loadCallbackWatchdog)
+        retryHandler.removeCallbacks(displayCallbackWatchdog)
+        retryHandler.removeCallbacks(rewardedCloseCallbackWatchdog)
+        retryScheduled = false
+        loadAttemptInFlight = false
+        isShowing.set(false)
+        awaitingDisplayCallback = false
+        autoCloser?.stop()
+        return try {
+            rewardedAd.setListener(null)
+            rewardedAd.destroy()
+            sharedQaPaused = true
+            Log.i("AdCoin.MaxRewarded", "MAX instance handed to shared QA coordinator")
+            true
+        } catch (error: Exception) {
+            sharedQaPauseRequested = false
+            Log.e("AdCoin.MaxRewarded", "Unable to hand MAX instance to QA", error)
+            false
+        }
+    }
+
+    /** Recreate the host ad object after all queued QA accounts have finished. */
+    fun resumeAfterSharedQa(userId: String?) {
+        if (!sharedQaPaused) return
+        try {
+            if (!userId.isNullOrBlank()) {
+                com.applovin.sdk.AppLovinSdk.getInstance(activity.applicationContext)
+                    .settings.userIdentifier = userId
+            }
+            rewardedAd = MaxRewardedAd.getInstance(adUnitId, activity)
+            rewardedAd.setListener(this)
+            sharedQaPaused = false
+            sharedQaPauseRequested = false
+            readyStateReported = false
+            isShowing.set(false)
+            awaitingDisplayCallback = false
+            Log.i("AdCoin.MaxRewarded", "Host MAX instance restored after QA queue")
+            requestLoad("resume after shared QA")
+        } catch (error: Exception) {
+            sharedQaPaused = false
+            sharedQaPauseRequested = false
+            Log.e("AdCoin.MaxRewarded", "Unable to restore host MAX instance", error)
+            scheduleLoadRetry("resume after shared QA failed")
+        }
+    }
+
+    fun isReady(): Boolean = !sharedQaPauseRequested && !sharedQaPaused && rewardedAd.isReady
 
     /**
      * Recover from a MAX fullscreen Activity that remained open without a
@@ -468,6 +530,7 @@ class MaxRewardedController(
     }
 
     fun showBlockReason(checkingReward: Boolean = false): String? = when {
+        sharedQaPauseRequested || sharedQaPaused -> "QA_SHARED_SDK_IN_USE"
         checkingReward -> "REWARD_CHECKING"
         isShowing.get() -> "AD_ALREADY_SHOWING"
         !rewardedAd.isReady -> "MAX_NOT_READY"
@@ -557,6 +620,11 @@ class MaxRewardedController(
         autoCloser?.stop()
         Log.e("AdCoin.MaxRewarded", "Ad display failed: ${error.message}; scheduling reload")
         onAdHidden()
+        if (sharedQaPauseRequested) {
+            pauseForSharedQa()
+            QaRewardedAdCoordinator.onHostControllerIdle()
+            return
+        }
         scheduleLoadRetry("ad display failed: ${error.message}")
     }
 
@@ -568,6 +636,11 @@ class MaxRewardedController(
         autoCloser?.stop()
         Log.i("AdCoin.MaxRewarded", "Ad hidden; loading next placement")
         onAdHidden()
+        if (sharedQaPauseRequested) {
+            pauseForSharedQa()
+            QaRewardedAdCoordinator.onHostControllerIdle()
+            return
+        }
         // Do not discard a reward confirmation that arrived before onAdHidden.
         // The next placement may now be stuck loading, so keep its watchdog armed.
         scheduleVerifiedNextLoadRecovery()
