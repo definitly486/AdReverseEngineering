@@ -75,20 +75,20 @@ internal object QaRewardedAdCoordinator {
         override fun onAdLoadFailed(adUnitId: String, error: MaxError) {
             val session = synchronized(lock) { active?.also { it.loading = false; it.ready = false } }
             Log.w(TAG, "QA_SHARED_MAX_LOAD_FAILED window=${session?.windowId} code=${error.code}")
-            session?.callback?.get()?.takeUnless { session.released }?.onLoadFailed("${error.message} (code=${error.code})")
+            if (session != null && !session.released) session.callback.get()?.onLoadFailed("${error.message} (code=${error.code})")
             finishActive("load failed")
         }
 
         override fun onAdDisplayed(ad: MaxAd) {
             val session = synchronized(lock) { active?.also { it.showing = true; it.ready = false } }
             Log.i(TAG, "QA_SHARED_MAX_DISPLAYED window=${session?.windowId}")
-            session?.callback?.get()?.takeUnless { session.released }?.onDisplayed()
+            if (session != null && !session.released) session.callback.get()?.onDisplayed()
         }
 
         override fun onAdDisplayFailed(ad: MaxAd, error: MaxError) {
             val session = synchronized(lock) { active?.also { it.showing = false; it.ready = false } }
             Log.w(TAG, "QA_SHARED_MAX_DISPLAY_FAILED window=${session?.windowId} code=${error.code}")
-            session?.callback?.get()?.takeUnless { session.released }?.onDisplayFailed("${error.message} (code=${error.code})")
+            if (session != null && !session.released) session.callback.get()?.onDisplayFailed("${error.message} (code=${error.code})")
             finishActive("display failed")
         }
 
@@ -97,7 +97,7 @@ internal object QaRewardedAdCoordinator {
                 active?.also { it.showing = false; it.ready = false; it.hidden = true }
             }
             Log.i(TAG, "QA_SHARED_MAX_HIDDEN window=${session?.windowId}")
-            session?.callback?.get()?.takeUnless { session.released }?.onHidden()
+            if (session != null && !session.released) session.callback.get()?.onHidden()
 
             // MAX normally delivers onUserRewarded before onAdHidden. Keep the
             // owner for a short grace interval so a slightly late reward callback
@@ -114,13 +114,13 @@ internal object QaRewardedAdCoordinator {
 
         override fun onAdClicked(ad: MaxAd) {
             val session = synchronized(lock) { active }
-            session?.callback?.get()?.takeUnless { session.released }?.onClicked()
+            if (session != null && !session.released) session.callback.get()?.onClicked()
         }
 
         override fun onUserRewarded(ad: MaxAd, reward: MaxReward) {
             val session = synchronized(lock) { active }
             Log.i(TAG, "QA_SHARED_MAX_REWARD window=${session?.windowId} label=${reward.label} amount=${reward.amount}")
-            session?.callback?.get()?.takeUnless { session.released }?.onRewarded(reward.label, reward.amount)
+            if (session != null && !session.released) session.callback.get()?.onRewarded(reward.label, reward.amount)
         }
     }
 
@@ -240,6 +240,7 @@ internal object QaRewardedAdCoordinator {
             if (!session.userId.isNullOrBlank()) {
                 AppLovinSdk.getInstance(activity.applicationContext).settings.userIdentifier = session.userId
             }
+            MaxRewardedAd.updateActivity(activity)
             ad.setListener(listener)
             synchronized(lock) { session.loading = true }
             Log.i(TAG, "QA_SHARED_MAX_LOAD_REQUEST window=${session.windowId} instance=${System.identityHashCode(ad)} userIdPresent=${!session.userId.isNullOrBlank()}")
@@ -301,6 +302,7 @@ internal object QaRewardedAdCoordinator {
         } else {
             Log.i(TAG, "QA_SHARED_MAX_RELEASE window=$windowId")
         }
+        pump()
     }
 
     private fun finishActive(reason: String, destroyAd: Boolean = false) {
