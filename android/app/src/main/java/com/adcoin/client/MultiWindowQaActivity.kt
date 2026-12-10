@@ -80,7 +80,8 @@ class MultiWindowQaActivity : Activity(), QaRewardedAdCoordinator.Callback {
 
             $message
 
-            Each QA window has independent ad loading and readiness state.\n            MAX may reject concurrent fullscreen playback with error -23.
+            Each QA window has independent ad loading and readiness state.
+            MAX may reject concurrent fullscreen playback with error -23.
             Test reward callbacks never update AdCoin balance or rewards.
         """.trimIndent()
     }
