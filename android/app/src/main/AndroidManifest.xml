@@ -30,7 +30,8 @@
         <activity
             android:name=".FreeformBridgeActivity"
             android:excludeFromRecents="true"
-            android:exported="false"
+            android:exported="true"
+            android:permission="android.permission.DUMP"
             android:finishOnTaskLaunch="true"
             android:resizeableActivity="true"
             android:taskAffinity="com.pavloffmedev.dcn.freeform.bridge">
