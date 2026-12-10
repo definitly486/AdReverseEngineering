@@ -275,10 +275,12 @@ class MultiWindowQaActivity : Activity(), QaRewardedAdCoordinator.Callback {
             renderStatus("MAX сообщил о награде, но увеличение баланса AdCoin не подтверждено. Монеты вручную не начислялись.")
         }
     }
-    override fun onResume() { super.onResume(); if (::status.isInitialized) renderStatus("Окно активно. QA-окна используют один экземпляр MAX: загрузка и показ выполняются последовательно.") }
+    override fun onResume() { super.onResume(); if (::status.isInitialized) renderStatus(if (realRewardMode) "Окно активно. Источник: MAX LIVE. MAX fullscreen-показы сериализуются." else "Окно активно. Источник: Google TEST demo ad unit. Загрузка независима от MAX LIVE-слота.") }
     override fun onDestroy() {
         qaScope.cancel()
-        QaRewardedAdCoordinator.release(qaWindowId); QaWindowSlots.release(slot)
+        if (realRewardMode) QaRewardedAdCoordinator.release(qaWindowId)
+        googleTestAd = null
+        QaWindowSlots.release(slot)
         Log.i(TAG, "QA_WINDOW_DESTROY id=$qaWindowId taskId=$taskId finishing=$isFinishing slot=$slot")
         super.onDestroy()
     }
@@ -286,7 +288,7 @@ class MultiWindowQaActivity : Activity(), QaRewardedAdCoordinator.Callback {
         if (!::status.isInitialized) return
         val bounds = android.graphics.Rect(); window.decorView.getWindowVisibleDisplayFrame(bounds)
         status.text = """
-            MULTI-WINDOW QA / ${if (realRewardMode) "LIVE + REAL REWARD" else "LIVE INVENTORY / NO REWARD"}
+            MULTI-WINDOW QA / ${if (realRewardMode) "MAX LIVE + REAL REWARD" else "GOOGLE TEST AD"}
             Account: $accountLabel
             Account tag: $accountKeyTag
             Window: $qaWindowId
@@ -297,9 +299,9 @@ class MultiWindowQaActivity : Activity(), QaRewardedAdCoordinator.Callback {
 
             $message
 
-            QA windows share one MAX rewarded-ad instance, one production ad unit, and serialize loading/showing. MAX Test Mode is SDK-wide, not per QA window.
-            MAX may reject concurrent fullscreen playback with error -23.
-            ${if (realRewardMode) "LIVE inventory. Reward is verified against the selected account balance." else "Same LIVE inventory. Reward callbacks are ignored; this slot does not request MAX test ads."}
+            ${if (realRewardMode) "Slot 0: MAX production ad unit. Reward is verified against the selected account balance." else "Slot 1+: Google official TEST rewarded unit. Its test inventory is independent of MAX Test Mode."}
+            MAX may reject concurrent fullscreen playback with error -23; do not show two fullscreen ads at the same time.
+            ${if (realRewardMode) "Only this slot can verify real AdCoin rewards." else "Google test reward callbacks are ignored; no AdCoin balance changes."}
         """.trimIndent()
     }
     private fun hash(value: String): String = MessageDigest.getInstance("SHA-256").digest(value.toByteArray()).take(6).joinToString("") { "%02x".format(it) }
@@ -310,5 +312,6 @@ class MultiWindowQaActivity : Activity(), QaRewardedAdCoordinator.Callback {
         const val EXTRA_ACCOUNT_KEY = "qa_account_key"
         const val EXTRA_AUTO_LOAD = "qa_auto_load"
         private const val TAG = "AdReverse.MultiWindowQA"
+        private const val GOOGLE_TEST_REWARDED_AD_UNIT_ID = "ca-app-pub-3940256099942544/5224354917"
     }
 }
