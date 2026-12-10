@@ -76,7 +76,8 @@ jobs:
           set -euo pipefail
           echo "BUILD_TIME=$(date -u +'%Y-%m-%dT%H:%M:%SZ')" >> "$GITHUB_ENV"
           echo "COMMIT_SHORT=${GITHUB_SHA:0:7}" >> "$GITHUB_ENV"
-          echo "ANDROID_VERSION_CODE=$((100000 + GITHUB_RUN_NUMBER))" >> "$GITHUB_ENV"
+          # Keep new builds above existing installations that used the 100000965+ versionCode range.
+          echo "ANDROID_VERSION_CODE=$((1000000000 + GITHUB_RUN_NUMBER))" >> "$GITHUB_ENV"
           echo "ANDROID_VERSION_NAME=1.0.$GITHUB_RUN_NUMBER" >> "$GITHUB_ENV"
           echo "BUILD_BRANCH=$GITHUB_REF_NAME" >> "$GITHUB_ENV"
           echo "BUILD_COMMIT=$GITHUB_SHA" >> "$GITHUB_ENV"
