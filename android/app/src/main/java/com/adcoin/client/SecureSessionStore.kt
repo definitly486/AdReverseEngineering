@@ -44,7 +44,7 @@ class SecureSessionStore(context: Context) {
   prefs.edit().putString("account_token_$k",token).putString("active_account",k).remove("access_token").remove("user_id").apply()
  }
  fun activateAccount(k:String):Boolean {if(accounts().none{it.key==k})return false;prefs.edit().putString("active_account",k).apply();return true}
- fun removeAccount(k:String){val left=accounts().filterNot{it.key==k};prefs.edit().remove("account_token_$k").apply();write(left);if(activeAccountKey()==k)prefs.edit().putString("active_account",left.firstOrNull()?.key).apply()}
+ fun removeAccount(k:String){val wasActive=activeAccountKey()==k;val left=accounts().filterNot{it.key==k};prefs.edit().remove("account_token_$k").apply();write(left);if(wasActive){val edit=prefs.edit().putString("active_account",left.firstOrNull()?.key);if(left.isEmpty())edit.remove("active_account").remove("access_token").remove("user_id");edit.apply()}}
  fun updateUserId(id:String?){if(id.isNullOrBlank())return;val k=activeAccountKey()?:run{prefs.edit().putString("user_id",id).apply();return};write(accounts().map{if(it.key==k)it.copy(userId=id)else it})}
  private fun write(items:List<SavedAccount>){val a=JSONArray();items.forEach{a.put(JSONObject().put("key",it.key).put("email",it.email).put("userId",it.userId?:JSONObject.NULL))};prefs.edit().putString("accounts_v1",a.toString()).apply()}
  private fun key(v:String)=MessageDigest.getInstance("SHA-256").digest(v.toByteArray(Charsets.UTF_8)).take(16).joinToString(""){"%02x".format(it)}
