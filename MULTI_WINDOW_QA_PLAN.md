@@ -33,7 +33,7 @@ The current source uses the MAX singleton accessor for the configured ad unit. B
 
 ## Build configuration
 
-Optionally set `APPLOVIN_QA_REWARDED_AD_UNIT_ID`. If it is omitted, the production `APPLOVIN_REWARDED_AD_UNIT_ID` is used. Every QA window uses the same resolved ID. No comparison between QA and production IDs is performed. Window slots limit the number of open QA windows and do not select ad units.
+QA windows use `APPLOVIN_REWARDED_AD_UNIT_ID` directly. There is no separate QA ad-unit setting or comparison. Window slots limit the number of open QA windows and do not select ad units.
 
 Each QA window is linked to a saved account for identification only. It receives no access token and does not call the AdCoin API. A single coordinator owns the shared MAX rewarded object/listener, serializes load/show operations, and routes callbacks only to the requesting window. MAX reward callbacks are discarded and never reach the production reward pipeline.
 
@@ -41,4 +41,4 @@ MAX rewarded ads are fullscreen placements. Since every QA window uses the same 
 
 ## Shared ad-unit behavior
 
-`APPLOVIN_QA_REWARDED_AD_UNIT_ID` is one shared test placement for all windows. `QaRewardedAdCoordinator` is the sole listener and owner router. It keeps one in-flight operation, delivers callbacks to that operation's window, and starts the next queued window after the current ad is hidden or fails. Closing an owner while its fullscreen ad is visible does not transfer callback ownership before `onAdHidden`.
+The production `APPLOVIN_REWARDED_AD_UNIT_ID` is used for all QA windows. `QaRewardedAdCoordinator` is the sole listener and owner router. It keeps one in-flight operation, delivers callbacks to that operation's window, and starts the next queued window after the current ad is hidden or fails. Closing an owner while its fullscreen ad is visible does not transfer callback ownership before `onAdHidden`.
