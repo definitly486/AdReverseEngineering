@@ -37,6 +37,8 @@ open class QaWindowActivity : Activity(), QaRewardedAdCoordinator.Callback {
     private var balanceBeforeAd: Double? = null
     private var rewardCheckStarted = false
     private var autoShowAfterLoad = false
+    private var autoRelaunchAfterClose = false
+    private var autoRelaunchScheduled = false
     private lateinit var status: TextView
     private val qaWatchdogHandler = Handler(Looper.getMainLooper())
     private var qaAdDisplayedAt = 0L
@@ -59,10 +61,9 @@ open class QaWindowActivity : Activity(), QaRewardedAdCoordinator.Callback {
                     Log.e(TAG, "QA_AD_DISPLAY_TIMEOUT window=$qaWindowId elapsed=${elapsed}ms; no live MAX Activity reference in this QA process")
                 }
 
-                // The QA launcher is a separate Freeform task. Close it too,
-                // otherwise its black/status window remains after MAX is gone.
-                Log.e(TAG, "QA_WINDOW_TIMEOUT_REMOVE_TASK window=$qaWindowId taskId=$taskId")
-                finishAndRemoveTask()
+                // Close this QA task and automatically open a fresh QA/MAX window
+                // for the same account after the one-second cooldown.
+                closeAndScheduleQaRelaunch("watchdog timeout")
                 return
             }
             qaWatchdogHandler.postDelayed(this, QA_WATCHDOG_INTERVAL_MS)
@@ -76,6 +77,7 @@ open class QaWindowActivity : Activity(), QaRewardedAdCoordinator.Callback {
         accountKeyTag = intent.getStringExtra(EXTRA_ACCOUNT_TAG) ?: "none"
         accountKey = intent.getStringExtra(EXTRA_ACCOUNT_KEY).orEmpty()
         autoShowAfterLoad = intent.getBooleanExtra(EXTRA_AUTO_SHOW, false)
+        autoRelaunchAfterClose = intent.getBooleanExtra(EXTRA_AUTO_RELAUNCH, false)
 
         if (realRewardMode && accountKey.isNotBlank()) {
             rewardStore = SecureSessionStore(applicationContext, accountKey)
@@ -201,7 +203,8 @@ open class QaWindowActivity : Activity(), QaRewardedAdCoordinator.Callback {
 
     override fun onHidden() = runOnUiThread {
         clearQaAdWatchdog("MAX hidden")
-        renderStatus("Реклама закрыта. Проверяю результат начисления AdCoin…")
+        renderStatus("Реклама закрыта. Через 1 секунду открою следующее QA-окно…")
+        if (autoRelaunchAfterClose) closeAndScheduleQaRelaunch("MAX hidden")
     }
 
     override fun onClicked() {
@@ -250,6 +253,56 @@ open class QaWindowActivity : Activity(), QaRewardedAdCoordinator.Callback {
         super.onDestroy()
     }
 
+    private fun closeAndScheduleQaRelaunch(reason: String) {
+        if (autoRelaunchScheduled || !autoRelaunchAfterClose || !realRewardMode ||
+            accountKey.isBlank() || isFinishing || isDestroyed
+        ) return
+        autoRelaunchScheduled = true
+        clearQaAdWatchdog("auto relaunch: $reason")
+        val savedLabel = accountLabel
+        val savedTag = accountKeyTag
+        val savedKey = accountKey
+        Log.i(TAG, "QA_AUTO_RELAUNCH_SCHEDULED window=$qaWindowId delayMs=$QA_AUTO_RELAUNCH_DELAY_MS reason=$reason")
+        finishAndRemoveTask()
+        qaWatchdogHandler.postDelayed({
+            if (!autoRelaunchScheduled) return@postDelayed
+            launchReplacementQaWindow(savedLabel, savedTag, savedKey)
+        }, QA_AUTO_RELAUNCH_DELAY_MS)
+    }
+
+    private fun launchReplacementQaWindow(label: String, tag: String, key: String) {
+        val appContext = applicationContext
+        val newSlot = QaWindowSlots.reserve(appContext)
+        if (newSlot == null) {
+            Log.w(TAG, "QA_AUTO_RELAUNCH_WAIT_NO_SLOT oldWindow=$qaWindowId")
+            qaWatchdogHandler.postDelayed({ launchReplacementQaWindow(label, tag, key) }, QA_SLOT_RETRY_DELAY_MS)
+            return
+        }
+        val target = when (newSlot) {
+            0 -> QaProcess1Activity::class.java
+            1 -> QaProcess2Activity::class.java
+            else -> QaProcess3Activity::class.java
+        }
+        try {
+            val launchIntent = android.content.Intent(appContext, target).apply {
+                putExtra(EXTRA_SLOT, newSlot)
+                putExtra(EXTRA_ACCOUNT_LABEL, label)
+                putExtra(EXTRA_ACCOUNT_TAG, tag)
+                putExtra(EXTRA_ACCOUNT_KEY, key)
+                putExtra(EXTRA_AUTO_LOAD, true)
+                putExtra(EXTRA_AUTO_SHOW, true)
+                putExtra(EXTRA_AUTO_RELAUNCH, true)
+                addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK or
+                    android.content.Intent.FLAG_ACTIVITY_NEW_DOCUMENT or
+                    android.content.Intent.FLAG_ACTIVITY_MULTIPLE_TASK)
+            }
+            appContext.startActivity(launchIntent)
+            Log.i(TAG, "QA_AUTO_RELAUNCH_STARTED oldWindow=$qaWindowId newSlot=$newSlot accountTag=$tag")
+        } catch (error: Exception) {
+            QaWindowSlots.release(appContext, newSlot)
+            Log.e(TAG, "QA_AUTO_RELAUNCH_FAILED oldWindow=$qaWindowId", error)
+        }
+    }
     private fun clearQaAdWatchdog(reason: String) {
         qaAdDisplayedAt = 0L
         qaWatchdogHandler.removeCallbacks(qaAdWatchdog)
@@ -273,9 +326,12 @@ open class QaWindowActivity : Activity(), QaRewardedAdCoordinator.Callback {
         const val EXTRA_ACCOUNT_KEY = "qa_account_key"
         const val EXTRA_AUTO_LOAD = "qa_auto_load"
         const val EXTRA_AUTO_SHOW = "qa_auto_show"
+        const val EXTRA_AUTO_RELAUNCH = "qa_auto_relaunch"
         private const val TAG = "AdReverse.MultiWindowQA"
         private const val QA_AD_DISPLAY_TIMEOUT_MS = 50_000L
         private const val QA_WATCHDOG_INTERVAL_MS = 1_000L
+        private const val QA_AUTO_RELAUNCH_DELAY_MS = 1_000L
+        private const val QA_SLOT_RETRY_DELAY_MS = 250L
     }
 }
 
