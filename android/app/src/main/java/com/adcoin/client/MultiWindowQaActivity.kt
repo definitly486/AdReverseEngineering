@@ -22,7 +22,7 @@ import java.util.UUID
  * Headless-style QA launcher: the only visible UI is a quiet loading/status
  * surface while MAX prepares the real rewarded ad. No manual load/show buttons.
  */
-class MultiWindowQaActivity : Activity(), QaRewardedAdCoordinator.Callback {
+open class QaWindowActivity : Activity(), QaRewardedAdCoordinator.Callback {
     private val qaWindowId = UUID.randomUUID().toString().take(8)
     private var slot = -1
     private var accountLabel = "Не выбран"
@@ -117,14 +117,14 @@ class MultiWindowQaActivity : Activity(), QaRewardedAdCoordinator.Callback {
             if (!wallet.userId.isNullOrBlank()) {
                 AppLovinSdk.getInstance(applicationContext).settings.userIdentifier = wallet.userId
             }
-            MaxSdkInitializer.initialize(this@MultiWindowQaActivity, sdkKey) { error ->
+            MaxSdkInitializer.initialize(this@QaWindowActivity, sdkKey) { error ->
                 runOnUiThread {
                     if (isFinishing || isDestroyed) return@runOnUiThread
                     if (error != null) {
                         renderStatus("Ошибка инициализации MAX: ${error.message}")
                     } else {
                         Log.i(TAG, "QA_MAX_PROCESS_READY window=$qaWindowId pid=${android.os.Process.myPid()} accountUserIdPresent=${!wallet.userId.isNullOrBlank()}")
-                        QaRewardedAdCoordinator.requestLoad(this@MultiWindowQaActivity, qaWindowId, this@MultiWindowQaActivity)
+                        QaRewardedAdCoordinator.requestLoad(this@QaWindowActivity, qaWindowId, this@QaWindowActivity)
                     }
                 }
             }
@@ -230,3 +230,9 @@ class MultiWindowQaActivity : Activity(), QaRewardedAdCoordinator.Callback {
         private const val TAG = "AdReverse.MultiWindowQA"
     }
 }
+
+
+/** Each concrete QA Activity is pinned to its own Android process in the manifest. */
+class QaProcess1Activity : QaWindowActivity()
+class QaProcess2Activity : QaWindowActivity()
+class QaProcess3Activity : QaWindowActivity()
