@@ -10,15 +10,13 @@ import com.applovin.mediation.ads.MaxRewardedAd
 import java.lang.ref.WeakReference
 
 /**
- * Keeps QA rewarded-ad state per QA window.
- *
- * There is deliberately no process-wide load queue or owner: each window requests
- * and tracks its own rewarded ad. MAX may still reject a second fullscreen show
- * while another fullscreen ad is visible (for example, error -23).
+ * MAX returns a shared rewarded-ad instance for a given ad-unit ID.
+ * One listener owns that instance; QA windows take turns loading and showing.
  */
-internal object QaRewardedAdCoordinator {
+internal object QaRewardedAdCoordinator : MaxRewardedAdListener {
     interface Callback {
         fun onLoaded()
+        fun onLoadQueued(message: String)
         fun onLoadFailed(message: String)
         fun onDisplayed()
         fun onDisplayFailed(message: String)
@@ -27,167 +25,265 @@ internal object QaRewardedAdCoordinator {
         fun onRewardIgnored(label: String, amount: Int)
     }
 
-    private class WindowAd(
-        val id: String,
-        activity: Activity,
-        val callback: Callback
-    ) : MaxRewardedAdListener {
-        val activity = WeakReference(activity)
-        var ad: MaxRewardedAd? = null
+    private class WindowState(activity: Activity, var callback: Callback) {
+        var activity = WeakReference(activity)
         var loading = false
-        var showing = false
-
-        override fun onAdLoaded(ad: MaxAd) {
-            synchronized(this@QaRewardedAdCoordinator) {
-                if (windows[id] !== this) return
-                loading = false
-            }
-            callback.onLoaded()
-            Log.i(TAG, "QA_AD_LOADED window=$id")
-        }
-
-        override fun onAdLoadFailed(adUnitId: String, error: MaxError) {
-            synchronized(this@QaRewardedAdCoordinator) {
-                if (windows[id] !== this) return
-                loading = false
-            }
-            callback.onLoadFailed("${error.message} (code=${error.code})")
-            Log.w(TAG, "QA_AD_LOAD_FAILED window=$id code=${error.code}")
-        }
-
-        override fun onAdDisplayed(ad: MaxAd) {
-            synchronized(this@QaRewardedAdCoordinator) {
-                if (windows[id] !== this) return
-                showing = true
-            }
-            callback.onDisplayed()
-            Log.i(TAG, "QA_AD_DISPLAYED window=$id")
-        }
-
-        override fun onAdDisplayFailed(ad: MaxAd, error: MaxError) {
-            synchronized(this@QaRewardedAdCoordinator) {
-                if (windows[id] !== this) return
-                showing = false
-            }
-            callback.onDisplayFailed("${error.message} (code=${error.code})")
-            Log.w(TAG, "QA_AD_DISPLAY_FAILED window=$id code=${error.code}")
-        }
-
-        override fun onAdHidden(ad: MaxAd) {
-            synchronized(this@QaRewardedAdCoordinator) {
-                if (windows[id] !== this) return
-                showing = false
-            }
-            callback.onHidden()
-            Log.i(TAG, "QA_AD_HIDDEN window=$id")
-        }
-
-        override fun onAdClicked(ad: MaxAd) {
-            if (isActive()) callback.onClicked()
-        }
-
-        override fun onUserRewarded(ad: MaxAd, reward: MaxReward) {
-            if (!isActive()) return
-            callback.onRewardIgnored(reward.label, reward.amount)
-            Log.i(TAG, "QA_REWARD_IGNORED window=$id")
-        }
-
-        private fun isActive(): Boolean =
-            synchronized(this@QaRewardedAdCoordinator) { windows[id] === this }
+        var ready = false
     }
 
-    private val windows = mutableMapOf<String, WindowAd>()
+    private val windows = mutableMapOf<String, WindowState>()
+    private val pendingLoads = ArrayDeque<String>()
+    private var ad: MaxRewardedAd? = null
+    private var loadingWindow: String? = null
+    private var readyWindow: String? = null
+    private var showingWindow: String? = null
 
-    @Synchronized
     fun requestLoad(activity: Activity, windowId: String, callback: Callback) {
         if (activity.isFinishing || activity.isDestroyed) return
-
         val unit = BuildConfig.APPLOVIN_REWARDED_AD_UNIT_ID
         if (unit.isBlank()) {
             callback.onLoadFailed("APPLOVIN_REWARDED_AD_UNIT_ID не задан")
             return
         }
 
-        val state = windows[windowId] ?: WindowAd(windowId, activity, callback).also {
-            windows[windowId] = it
+        var toLoad: MaxRewardedAd? = null
+        var notifyReady = false
+        var notifyQueued = false
+        var setupError: String? = null
+
+        synchronized(this) {
+            val state = windows[windowId] ?: WindowState(activity, callback).also { windows[windowId] = it }
+            state.activity = WeakReference(activity)
+            state.callback = callback
+
+            if (readyWindow == windowId && ad?.isReady == true) {
+                notifyReady = true
+                return@synchronized
+            }
+            if (loadingWindow == windowId || pendingLoads.contains(windowId)) {
+                notifyQueued = pendingLoads.contains(windowId)
+                return@synchronized
+            }
+
+            val instance = try {
+                ad ?: MaxRewardedAd.getInstance(unit, activity).also {
+                    ad = it
+                    it.setListener(this)
+                }
+            } catch (error: Exception) {
+                setupError = error.message ?: "Не удалось создать MAX rewarded instance"
+                return@synchronized
+            }
+
+            when {
+                showingWindow != null || loadingWindow != null || readyWindow != null -> {
+                    pendingLoads.addLast(windowId)
+                    state.loading = true
+                    notifyQueued = true
+                }
+                instance.isReady -> {
+                    state.ready = true
+                    readyWindow = windowId
+                    notifyReady = true
+                }
+                else -> {
+                    state.loading = true
+                    loadingWindow = windowId
+                    toLoad = instance
+                }
+            }
         }
 
-        if (state.loading || state.showing) return
-        val currentAd = try {
-            state.ad ?: MaxRewardedAd.getInstance(unit, activity).also {
-                state.ad = it
-                it.setListener(state)
-            }
-        } catch (error: Exception) {
-            callback.onLoadFailed(error.message ?: "MAX load setup failed")
-            Log.e(TAG, "QA_AD_INSTANCE_FAILED window=$windowId", error)
+        setupError?.let {
+            callback.onLoadFailed(it)
+            Log.e(TAG, "QA_AD_INSTANCE_FAILED window=$windowId", RuntimeException(it))
             return
         }
-
-        if (currentAd.isReady) {
+        if (notifyReady) {
             callback.onLoaded()
             return
         }
-
-        state.loading = true
+        if (notifyQueued) {
+            callback.onLoadQueued("Другое QA-окно сейчас использует общий экземпляр MAX. Запрос поставлен в очередь и загрузится автоматически после завершения текущего показа/загрузки.")
+            Log.i(TAG, "QA_AD_LOAD_QUEUED window=$windowId showing=$showingWindow loading=$loadingWindow ready=$readyWindow")
+            return
+        }
+        val instance = toLoad ?: return
         Log.i(TAG, "QA_AD_LOAD_REQUEST window=$windowId unitHash=${unit.hashCode()}")
         try {
-            currentAd.loadAd()
+            instance.loadAd()
         } catch (error: Exception) {
-            state.loading = false
+            synchronized(this) {
+                if (loadingWindow == windowId) loadingWindow = null
+                windows[windowId]?.loading = false
+            }
             callback.onLoadFailed(error.message ?: "MAX load request failed")
             Log.e(TAG, "QA_AD_LOAD_EXCEPTION window=$windowId", error)
+            startPendingLoad()
         }
     }
 
     fun requestShow(windowId: String) {
-        val state: WindowAd
+        val state: WindowState
         val activity: Activity?
-        val currentAd: MaxRewardedAd?
-        val unavailableReason: String?
-
+        val instance: MaxRewardedAd?
+        val reason: String?
         synchronized(this) {
-            state = windows[windowId] ?: run {
-                Log.w(TAG, "QA_AD_SHOW_IGNORED window=$windowId reason=no_window_state")
-                return
-            }
+            state = windows[windowId] ?: return
             activity = state.activity.get()?.takeIf { !it.isFinishing && !it.isDestroyed }
-            currentAd = state.ad
-            unavailableReason = when {
+            instance = ad
+            reason = when {
                 activity == null -> "Активность QA-окна уже закрыта."
-                currentAd == null -> "Для этого окна ещё не создан экземпляр rewarded-рекламы. Сначала нажмите «Загрузить»."
-                state.showing -> "Это окно уже показывает рекламу."
-                !currentAd.isReady -> "Реклама сейчас не готова. Вероятно, MAX использует тот же экземпляр ad unit в другом QA-окне, и его готовность уже занята текущим показом. Дождитесь закрытия рекламы в другом окне и загрузите рекламу повторно."
+                showingWindow != null -> "Другая полноэкранная реклама ещё отображается. Дождитесь её закрытия."
+                readyWindow != windowId || !state.ready || instance?.isReady != true ->
+                    "Реклама для этого окна ещё не готова. Нажмите «Загрузить» и дождитесь завершения загрузки."
                 else -> null
             }
-            if (unavailableReason == null) state.showing = true
+            if (reason == null) {
+                readyWindow = null
+                state.ready = false
+                showingWindow = windowId
+            }
         }
-
-        if (unavailableReason != null) {
-            Log.w(TAG, "QA_AD_SHOW_UNAVAILABLE window=$windowId reason=$unavailableReason")
-            state.callback.onDisplayFailed(unavailableReason)
+        if (reason != null) {
+            state.callback.onDisplayFailed(reason)
             return
         }
-
         Log.i(TAG, "QA_AD_SHOW_REQUEST window=$windowId")
         try {
-            currentAd!!.showAd(activity!!)
+            instance!!.showAd(activity!!)
         } catch (error: Exception) {
-            synchronized(this) {
-                if (windows[windowId] === state) state.showing = false
-            }
+            synchronized(this) { if (showingWindow == windowId) showingWindow = null }
             state.callback.onDisplayFailed(error.message ?: "MAX show request failed")
             Log.e(TAG, "QA_AD_SHOW_EXCEPTION window=$windowId", error)
+            startPendingLoad()
         }
+    }
+
+    override fun onAdLoaded(ad: MaxAd) {
+        val owner: String?
+        val callback: Callback?
+        synchronized(this) {
+            owner = loadingWindow
+            loadingWindow = null
+            val state = owner?.let { windows[it] }
+            state?.loading = false
+            state?.ready = true
+            readyWindow = if (state != null) owner else null
+            callback = state?.callback
+        }
+        Log.i(TAG, "QA_AD_LOADED window=$owner")
+        if (callback != null) callback.onLoaded() else startPendingLoad()
+    }
+
+    override fun onAdLoadFailed(adUnitId: String, error: MaxError) {
+        val owner: String?
+        val callback: Callback?
+        synchronized(this) {
+            owner = loadingWindow
+            loadingWindow = null
+            val state = owner?.let { windows[it] }
+            state?.loading = false
+            callback = state?.callback
+        }
+        Log.w(TAG, "QA_AD_LOAD_FAILED window=$owner code=${error.code}")
+        callback?.onLoadFailed("${error.message} (code=${error.code})")
+        startPendingLoad()
+    }
+
+    override fun onAdDisplayed(ad: MaxAd) {
+        val callback = synchronized(this) { showingWindow?.let { windows[it]?.callback } }
+        callback?.onDisplayed()
+    }
+
+    override fun onAdDisplayFailed(ad: MaxAd, error: MaxError) {
+        val owner: String?
+        val callback: Callback?
+        synchronized(this) {
+            owner = showingWindow
+            showingWindow = null
+            callback = owner?.let { windows[it]?.callback }
+        }
+        Log.w(TAG, "QA_AD_DISPLAY_FAILED window=$owner code=${error.code}")
+        callback?.onDisplayFailed("${error.message} (code=${error.code})")
+        startPendingLoad()
+    }
+
+    override fun onAdHidden(ad: MaxAd) {
+        val owner: String?
+        val callback: Callback?
+        synchronized(this) {
+            owner = showingWindow
+            showingWindow = null
+            callback = owner?.let { windows[it]?.callback }
+        }
+        Log.i(TAG, "QA_AD_HIDDEN window=$owner")
+        callback?.onHidden()
+        startPendingLoad()
+    }
+
+    override fun onAdClicked(ad: MaxAd) {
+        val callback = synchronized(this) { showingWindow?.let { windows[it]?.callback } }
+        callback?.onClicked()
+    }
+
+    override fun onUserRewarded(ad: MaxAd, reward: MaxReward) {
+        val callback = synchronized(this) { showingWindow?.let { windows[it]?.callback } }
+        callback?.onRewardIgnored(reward.label, reward.amount)
     }
 
     @Synchronized
     fun release(windowId: String) {
-        val state = windows.remove(windowId) ?: return
-        state.loading = false
-        state.showing = false
-        state.activity.clear()
+        windows.remove(windowId)
+        pendingLoads.remove(windowId)
+        if (readyWindow == windowId) readyWindow = null
+        // Keep active loading/showing IDs until MAX reports their terminal callback.
         Log.i(TAG, "QA_AD_WINDOW_RELEASE window=$windowId")
+    }
+
+    private fun startPendingLoad() {
+        var toLoad: MaxRewardedAd? = null
+        var owner: String? = null
+        var readyCallback: Callback? = null
+        synchronized(this) {
+            if (loadingWindow != null || showingWindow != null || readyWindow != null) return
+            val instance = ad ?: return
+            while (pendingLoads.isNotEmpty()) {
+                val candidate = pendingLoads.removeFirst()
+                val state = windows[candidate] ?: continue
+                if (instance.isReady) {
+                    state.loading = false
+                    state.ready = true
+                    readyWindow = candidate
+                    readyCallback = state.callback
+                } else {
+                    state.loading = true
+                    loadingWindow = candidate
+                    owner = candidate
+                    toLoad = instance
+                }
+                break
+            }
+        }
+        if (readyCallback != null) {
+            Log.i(TAG, "QA_AD_READY_ASSIGNED window=$readyWindow")
+            readyCallback?.onLoaded()
+            return
+        }
+        val instance = toLoad ?: return
+        Log.i(TAG, "QA_AD_LOAD_DEQUEUED window=$owner")
+        try {
+            instance.loadAd()
+        } catch (error: Exception) {
+            val callback: Callback?
+            synchronized(this) {
+                if (loadingWindow == owner) loadingWindow = null
+                callback = owner?.let { windows[it]?.apply { loading = false }?.callback }
+            }
+            callback?.onLoadFailed(error.message ?: "MAX queued load failed")
+            Log.e(TAG, "QA_AD_QUEUED_LOAD_EXCEPTION window=$owner", error)
+            startPendingLoad()
+        }
     }
 
     private const val TAG = "AdReverse.QaAdCoordinator"
