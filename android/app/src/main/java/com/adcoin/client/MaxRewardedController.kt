@@ -95,6 +95,11 @@ class MaxRewardedController(
             isShowing.set(false)
             autoCloser?.stop()
             Log.e("AdCoin.MaxRewarded", "DISPLAY_TIMEOUT: MAX did not call onAdDisplayed() within ${DISPLAY_CALLBACK_TIMEOUT_MS}ms")
+            if (sharedQaPauseRequested) {
+                pauseForSharedQa()
+                QaRewardedAdCoordinator.onHostControllerIdle()
+                return@Runnable
+            }
             // Ask MAX for a fresh placement through the same guarded loader,
             // so its missing-callback watchdog also remains active.
             requestLoad("DISPLAY_TIMEOUT")
@@ -330,7 +335,7 @@ class MaxRewardedController(
      */
     fun pauseForSharedQa(): Boolean {
         sharedQaPauseRequested = true
-        if (isShowing.get() || awaitingDisplayCallback) return false
+        if (isShowing.get() || awaitingDisplayCallback || autoCloser?.hasTrackedAdActivity() == true) return false
         if (sharedQaPaused) return true
         retryHandler.removeCallbacks(loadRetryRunnable)
         retryHandler.removeCallbacks(loadCallbackWatchdog)
