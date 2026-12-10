@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - feature/multi-account-multi-window
+      - experiment/qa-process-isolation
       - feature/freeform-screen-power-modes
       - feature/full-screen-black-overlay-64bd67b
       - restore/working-ad-detection-1880b892
@@ -113,6 +114,7 @@ jobs:
           retention-days: 30
 
       - name: Publish latest GitHub Release
+        if: github.ref_name != 'experiment/qa-process-isolation'
         uses: softprops/action-gh-release@v2
         with:
           # Уникальный тег для каждой сборки; make_latest переносит Latest на новый релиз.
