@@ -723,45 +723,6 @@ private fun AdCoinApp(
     }
 
 
-    if (state.accountManagerOpen) {
-        AlertDialog(onDismissRequest = vm::closeAccountManager, title = { Text("Сохранённые аккаунты") },
-            text = { Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                state.savedAccounts.forEach { account ->
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Column(Modifier.weight(1f)) {
-                            Text(account.email)
-                            account.userId?.let { Text("ID: $it", style = MaterialTheme.typography.bodySmall) }
-                            if (account.key == state.activeAccountKey) Text("Активный", style = MaterialTheme.typography.labelSmall)
-                        }
-                        TextButton(onClick = { onLaunchQaWindow(account) }) { Text("QA-окно") }
-                        if (account.key != state.activeAccountKey) TextButton(onClick = { vm.switchAccount(account.key) }) { Text("Выбрать") }
-                        TextButton(onClick = { vm.removeSavedAccount(account.key) }) { Text("Удалить") }
-                    }
-                }
-                if (state.savedAccounts.isEmpty()) Text("Нет сохранённых аккаунтов")
-                Spacer(Modifier.height(8.dp))
-                Text(
-                    "Перенос между устройствами: экспорт создаёт JSON-файл с токенами доступа. Не отправляйте его посторонним.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.error
-                )
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedButton(onClick = onImportAccounts, modifier = Modifier.weight(1f)) {
-                        Text("Импорт")
-                    }
-                    OutlinedButton(
-                        onClick = onExportAccounts,
-                        enabled = state.savedAccounts.isNotEmpty(),
-                        modifier = Modifier.weight(1f)
-                    ) {
-                        Text("Экспорт")
-                    }
-                }
-            } },
-            confirmButton = { TextButton(onClick = vm::beginAddAccount) { Text("Добавить аккаунт") } },
-            dismissButton = { TextButton(onClick = vm::closeAccountManager) { Text("Закрыть") } })
-    }
-
     if (state.addingAccount) {
         LoginScreen(vm = vm, onCancel = vm::cancelAddAccount)
     } else if (state.tokenPresent) {
@@ -1014,24 +975,68 @@ private fun DashboardScreen(
 
         Spacer(modifier = Modifier.height(16.dp))
 
-        OutlinedButton(onClick = vm::openAccountManager, modifier = Modifier.fillMaxWidth()) {
-            Text("Аккаунты (${state.savedAccounts.size})")
+        Text(
+            "Аккаунты (${state.savedAccounts.size})",
+            style = MaterialTheme.typography.titleMedium,
+            modifier = Modifier.fillMaxWidth()
+        )
+        Spacer(modifier = Modifier.height(8.dp))
+        state.savedAccounts.forEach { account ->
+            Card(modifier = Modifier.fillMaxWidth()) {
+                Column(
+                    modifier = Modifier.fillMaxWidth().padding(10.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    Text(account.email, style = MaterialTheme.typography.titleSmall)
+                    account.userId?.let {
+                        Text("ID: $it", style = MaterialTheme.typography.bodySmall)
+                    }
+                    if (account.key == state.activeAccountKey) {
+                        Text("Активный аккаунт", style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.primary)
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        TextButton(onClick = { onLaunchQaWindow(account) }) { Text("QA-окно") }
+                        if (account.key != state.activeAccountKey) {
+                            TextButton(onClick = { vm.switchAccount(account.key) }) { Text("Выбрать") }
+                        }
+                        TextButton(onClick = { vm.removeSavedAccount(account.key) }) { Text("Удалить") }
+                    }
+                }
+            }
+            Spacer(modifier = Modifier.height(6.dp))
         }
+        if (state.savedAccounts.isEmpty()) {
+            Text("Нет сохранённых аккаунтов", modifier = Modifier.fillMaxWidth())
+        }
+        OutlinedButton(
+            onClick = vm::beginAddAccount,
+            modifier = Modifier.fillMaxWidth()
+        ) { Text("Добавить аккаунт") }
         Spacer(modifier = Modifier.height(8.dp))
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            OutlinedButton(
-                onClick = onImportAccounts,
-                modifier = Modifier.weight(1f)
-            ) { Text("Импорт") }
+            OutlinedButton(onClick = onImportAccounts, modifier = Modifier.weight(1f)) {
+                Text("Импорт")
+            }
             OutlinedButton(
                 onClick = onExportAccounts,
                 enabled = state.savedAccounts.isNotEmpty(),
                 modifier = Modifier.weight(1f)
             ) { Text("Экспорт") }
         }
+        Text(
+            "Экспорт содержит токены доступа. Не передавайте JSON-файл посторонним.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.error,
+            modifier = Modifier.fillMaxWidth()
+        )
         Spacer(modifier = Modifier.height(12.dp))
 
         Text(
