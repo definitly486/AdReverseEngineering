@@ -56,13 +56,13 @@
                 android:minWidth="120dp" android:minHeight="80dp" />
         </activity>
         <activity android:name="com.applovin.adview.AppLovinFullscreenActivity"
-            tools:replace="android:launchMode" android:launchMode="singleTask"
+            tools:replace="android:launchMode" android:launchMode="standard"
             android:taskAffinity="com.pavloffmedev.dcn.max" android:resizeableActivity="true">
             <layout android:defaultWidth="280dp" android:defaultHeight="440dp"
                 android:minWidth="180dp" android:minHeight="240dp" />
         </activity>
         <activity android:name="com.applovin.adview.AppLovinFullscreenImmersiveActivity"
-            tools:replace="android:launchMode" android:launchMode="singleTask"
+            tools:replace="android:launchMode" android:launchMode="standard"
             android:taskAffinity="com.pavloffmedev.dcn.max.immersive" android:resizeableActivity="true">
             <layout android:defaultWidth="280dp" android:defaultHeight="440dp"
                 android:minWidth="180dp" android:minHeight="240dp" />
