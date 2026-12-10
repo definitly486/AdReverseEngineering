@@ -55,7 +55,49 @@ class MultiWindowQaActivity : Activity(), QaRewardedAdCoordinator.Callback {
     override fun onLoaded() = runOnUiThread { loadButton.isEnabled = false; showButton.isEnabled = true; renderStatus("Тестовая реклама загружена. Нажмите показ.") }
     override fun onLoadFailed(message: String) = runOnUiThread { loadButton.isEnabled = true; showButton.isEnabled = false; renderStatus("Ошибка загрузки: $message") }
     override fun onDisplayed() = runOnUiThread { renderStatus("Тестовая реклама отображается в окне $qaWindowId.") }
-    override fun onDisplayFailed(message: String) = runOnUiThread { loadButton.isEnabled = true; showButton.isEnabled = false; renderStatus(if (message.contains("code=-23") || message.contains("code = -23")) "MAX отклонил показ: другая полноэкранная реклама уже отображается (ошибка -23). Загрузите рекламу повторно и попробуйте позже. Подробности: $message" else "Ошибка показа: $message") }
+    override fun onDisplayFailed(message: String) = runOnUiThread {
+        loadButton.isEnabled = true
+        showButton.isEnabled = false
+        if (message.contains("Это окно уже показывает рекламу", ignoreCase = true)) {
+            openNewQaWindow()
+        } else {
+            renderStatus(
+                if (message.contains("code=-23") || message.contains("code = -23")) {
+                    "MAX отклонил показ: другая полноэкранная реклама уже отображается (ошибка -23). Дождитесь её закрытия, затем загрузите рекламу повторно. Подробности: $message"
+                } else {
+                    "Ошибка показа: $message"
+                }
+            )
+        }
+    }
+
+    /**
+     * Open a fresh QA Activity in a separate task instead of reusing an Activity
+     * whose ad state is already marked as showing.
+     */
+    private fun openNewQaWindow() {
+        val newSlot = QaWindowSlots.reserve()
+        if (newSlot == null) {
+            renderStatus("Это окно уже занято показом рекламы. Нельзя создать ещё одно QA-окно: достигнут лимит ${QaWindowSlots.MAX_WINDOWS}.")
+            return
+        }
+
+        try {
+            val intent = android.content.Intent(this, MultiWindowQaActivity::class.java).apply {
+                putExtra(EXTRA_SLOT, newSlot)
+                putExtra(EXTRA_ACCOUNT_LABEL, accountLabel)
+                putExtra(EXTRA_ACCOUNT_TAG, accountKeyTag)
+                addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_DOCUMENT or android.content.Intent.FLAG_ACTIVITY_MULTIPLE_TASK)
+            }
+            startActivity(intent)
+            renderStatus("Создано новое Freeform QA-окно. Текущее окно не закрывается.")
+            Log.i(TAG, "QA_WINDOW_REOPEN_FROM_SHOWING old=$qaWindowId newSlot=$newSlot")
+        } catch (error: Exception) {
+            QaWindowSlots.release(newSlot)
+            Log.e(TAG, "Unable to open a fresh QA window", error)
+            renderStatus("Не удалось создать новое QA-окно: ${error.message}")
+        }
+    }
     override fun onHidden() = runOnUiThread { loadButton.isEnabled = true; showButton.isEnabled = false; renderStatus("Показ завершён. Это окно может загрузить следующую рекламу.") }
     override fun onClicked() { Log.i(TAG, "QA_AD_CLICKED id=$qaWindowId") }
     override fun onRewardIgnored(label: String, amount: Int) = runOnUiThread { renderStatus("Тестовый reward callback ($label, $amount) получен и намеренно проигнорирован.") }
