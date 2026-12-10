@@ -1,15 +1,10 @@
 
 package com.adcoin.client
 
-import android.accessibilityservice.AccessibilityServiceInfo
-import android.content.ComponentName
-import android.content.Intent
-import android.provider.Settings
 import android.os.Bundle
 import android.content.pm.PackageManager
 import android.widget.Toast
 import android.util.Log
-import android.view.accessibility.AccessibilityManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.*
@@ -32,7 +27,6 @@ private const val SHIZUKU_REQUEST_CODE = 4107
 private const val SHIZUKU_STATS_REQUEST_CODE = 4108
 private const val SHIZUKU_LOGCAT_REQUEST_CODE = 4109
 private const val SHIZUKU_TIMER_REQUEST_CODE = 4110
-private const val SHIZUKU_ACCESSIBILITY_REQUEST_CODE = 4111
 
 class MainActivity : ComponentActivity() {
 
@@ -40,8 +34,6 @@ class MainActivity : ComponentActivity() {
         mutableStateOf<MaxRewardedController?>(null)
 
     private val isActivityResumed = mutableStateOf(false)
-    private val accessibilityServiceEnabled = mutableStateOf(false)
-    private val showAccessibilityWarning = mutableStateOf(false)
 
     private var adCoinViewModel: AdCoinViewModel? = null
     private var autoFreeformLaunchAttempted = false
@@ -54,8 +46,7 @@ class MainActivity : ComponentActivity() {
             if (requestCode == SHIZUKU_REQUEST_CODE ||
                 requestCode == SHIZUKU_STATS_REQUEST_CODE ||
                 requestCode == SHIZUKU_LOGCAT_REQUEST_CODE ||
-                requestCode == SHIZUKU_TIMER_REQUEST_CODE ||
-                requestCode == SHIZUKU_ACCESSIBILITY_REQUEST_CODE
+                requestCode == SHIZUKU_TIMER_REQUEST_CODE
             ) {
                 if (grantResult == PackageManager.PERMISSION_GRANTED) {
                     when (requestCode) {
@@ -63,7 +54,6 @@ class MainActivity : ComponentActivity() {
                         SHIZUKU_STATS_REQUEST_CODE -> launchStatsInFreeform()
                         SHIZUKU_LOGCAT_REQUEST_CODE -> launchLogcatInFreeform()
                         SHIZUKU_TIMER_REQUEST_CODE -> launchTimerInFreeform()
-                    SHIZUKU_ACCESSIBILITY_REQUEST_CODE -> enableAccessibilityViaShizuku()
                     }
                 } else {
                     showToast("Разрешение Shizuku не предоставлено")
@@ -85,11 +75,6 @@ class MainActivity : ComponentActivity() {
             AdCoinApp(
                 controller = controllerState.value,
                 isActivityResumed = isActivityResumed.value,
-                accessibilityServiceEnabled = accessibilityServiceEnabled.value,
-                showAccessibilityWarning = showAccessibilityWarning.value,
-                onOpenAccessibilitySettings = ::openAccessibilitySettings,
-                onEnableAccessibilityViaShizuku = ::requestEnableAccessibilityViaShizuku,
-                onDismissAccessibilityWarning = { showAccessibilityWarning.value = false },
                 onLaunchFreeform = ::requestFreeformLaunch,
                 onOpenStatsWindow = ::requestStatsWindow,
                 onOpenTimerWindow = ::requestTimerWindow,
@@ -202,12 +187,7 @@ class MainActivity : ComponentActivity() {
         super.onResume()
         isActivityResumed.value = true
 
-        val enabled = isAdCloseAccessibilityServiceEnabled()
-        accessibilityServiceEnabled.value = enabled
-        showAccessibilityWarning.value = !enabled
-        Log.i(TAG, "AdCloseAccessibilityService enabled=$enabled")
-
-        // The launcher starts Activities fullscreen by default. Automatically move
+onResume service check        // The launcher starts Activities fullscreen by default. Automatically move
         // the first launch into Freeform; the marker prevents a relaunch loop.
         if (!autoFreeformLaunchAttempted &&
             !isInMultiWindowMode &&
@@ -215,116 +195,6 @@ class MainActivity : ComponentActivity() {
         ) {
             autoFreeformLaunchAttempted = true
             window.decorView.post { requestFreeformLaunch() }
-        }
-    }
-
-    private fun isAdCloseAccessibilityServiceEnabled(): Boolean {
-        val expectedComponent = ComponentName(
-            this,
-            AdCloseAccessibilityService::class.java
-        )
-        // Managed profiles share the parent's Accessibility state. The framework
-        // resolves this query to the parent user and returns services actually bound.
-        val manager = getSystemService(AccessibilityManager::class.java) ?: return false
-        return manager.getEnabledAccessibilityServiceList(
-            AccessibilityServiceInfo.FEEDBACK_ALL_MASK
-        ).any { serviceInfo ->
-            val resolved = serviceInfo.resolveInfo?.serviceInfo ?: return@any false
-            ComponentName(resolved.packageName, resolved.name) == expectedComponent
-        }
-    }
-
-    private fun requestEnableAccessibilityViaShizuku() {
-        if (isAdCloseAccessibilityServiceEnabled()) {
-            accessibilityServiceEnabled.value = true
-            showAccessibilityWarning.value = false
-            showToast("Служба специальных возможностей уже включена")
-            return
-        }
-
-        if (!Shizuku.pingBinder()) {
-            showToast("Shizuku не запущен. Запустите сервер Shizuku и повторите попытку.")
-            return
-        }
-
-        try {
-            when (Shizuku.checkSelfPermission()) {
-                PackageManager.PERMISSION_GRANTED -> enableAccessibilityViaShizuku()
-                else -> Shizuku.requestPermission(SHIZUKU_ACCESSIBILITY_REQUEST_CODE)
-            }
-        } catch (e: Exception) {
-            Log.e(TAG, "Не удалось запросить Shizuku для включения Accessibility", e)
-            showToast("Ошибка Shizuku: ${e.message ?: "неизвестная ошибка"}")
-        }
-    }
-
-    private fun enableAccessibilityViaShizuku() {
-        Thread {
-            try {
-                if (!Shizuku.pingBinder() ||
-                    Shizuku.checkSelfPermission() != PackageManager.PERMISSION_GRANTED
-                ) {
-                    runOnUiThread { showToast("Shizuku отключён или разрешение отозвано") }
-                    return@Thread
-                }
-
-                val target = ComponentName(this, AdCloseAccessibilityService::class.java).flattenToString()
-                // Preserve every other accessibility service already enabled by the user.
-                val command = """
-                    USER_ID=0
-                    TARGET='$target'
-                    CURRENT=${'$'}(settings --user "${'$'}USER_ID" get secure enabled_accessibility_services)
-                    case ":${'$'}CURRENT:" in
-                        *":${'$'}TARGET:"*) ;;
-                        *)
-                            if [ -z "${'$'}CURRENT" ] || [ "${'$'}CURRENT" = "null" ]; then
-                                UPDATED="${'$'}TARGET"
-                            else
-                                UPDATED="${'$'}CURRENT:${'$'}TARGET"
-                            fi
-                            settings --user "${'$'}USER_ID" put secure enabled_accessibility_services "${'$'}UPDATED" || exit 10
-                            ;;
-                    esac
-                    settings --user "${'$'}USER_ID" put secure accessibility_enabled 1 || exit 11
-                    CHECK=${'$'}(settings --user "${'$'}USER_ID" get secure enabled_accessibility_services)
-                    case ":${'$'}CHECK:" in
-                        *":${'$'}TARGET:"*) echo ACCESSIBILITY_COMPONENT_PRESENT ;;
-                        *) echo ACCESSIBILITY_COMPONENT_MISSING; exit 12 ;;
-                    esac
-                    ENABLED=${'$'}(settings --user "${'$'}USER_ID" get secure accessibility_enabled)
-                    [ "${'$'}ENABLED" = "1" ] || exit 13
-                """.trimIndent()
-
-                val process = Shizuku.newProcess(arrayOf("sh", "-c", command), null, null)
-                val output = process.inputStream.bufferedReader().use { it.readText() }
-                val exitCode = process.waitFor()
-                Log.i(TAG, "Shizuku Accessibility enable parentUser=0 exit=$exitCode output=$output")
-                runOnUiThread {
-                    if (exitCode == 0) {
-                        window.decorView.postDelayed({
-                            val enabled = isAdCloseAccessibilityServiceEnabled()
-                            accessibilityServiceEnabled.value = enabled
-                            showAccessibilityWarning.value = !enabled
-                            if (enabled) showToast("Специальные возможности AdReverse включены")
-                            else showToast("Настройка записана, но Android не подключил службу. Включите её вручную в настройках.")
-                        }, 1_000L)
-                    } else {
-                        showToast("Не удалось включить службу через Shizuku. Откройте настройки специальных возможностей.")
-                    }
-                }
-            } catch (e: Exception) {
-                Log.e(TAG, "Ошибка включения Accessibility через Shizuku", e)
-                runOnUiThread { showToast("Ошибка включения Accessibility: ${e.message ?: "неизвестная ошибка"}") }
-            }
-        }.start()
-    }
-
-    private fun openAccessibilitySettings() {
-        try {
-            startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
-        } catch (e: Exception) {
-            Log.e(TAG, "Не удалось открыть настройки специальных возможностей", e)
-            showToast("Не удалось открыть настройки специальных возможностей")
         }
     }
 
@@ -553,53 +423,22 @@ class MainActivity : ComponentActivity() {
                     return@Thread
                 }
 
-                // Shizuku runs as shell (user 0 by default). Explicitly target
-                // the Android profile that owns this MainActivity process.
+                // Match the verified Android 12 ADB launch command. Keep the
+                // current Android profile and a relaunch marker to avoid loops.
                 val androidUserId = currentProfileId
                 val command = """
                     settings put global enable_freeform_support 1
                     settings put global force_resizable_activities 1
-                    USER_ID=${androidUserId}
-am start --user "${'$'}USER_ID" --windowingMode 5 --activity-reorder-to-front --ez freeform_relaunch true -n ${packageName}/com.adcoin.client.MainActivity
-                    START_EXIT=${'$'}?
-                    sleep 1
-                    SIZE=${'$'}(wm size | tail -n 1 | sed 's/.*: //')
-                    WIDTH=${'$'}{SIZE%x*}
-                    HEIGHT=${'$'}{SIZE#*x}
-                    LEFT=${'$'}((WIDTH / 2))
-                    TASK_ID=${'$'}(dumpsys activity activities | awk -v wantedUser="${'$'}USER_ID" '
-                        /Task(Record)?[{]/ {
-                            taskId = ""; taskUser = ""; recordUser = ""
-                            if (match(${'$'}0, /#[0-9]+/)) taskId = substr(${'$'}0, RSTART + 1, RLENGTH - 1)
-                            if (match(${'$'}0, /U=[0-9]+/)) taskUser = substr(${'$'}0, RSTART + 2, RLENGTH - 2)
-                        }
-                        /ActivityRecord[{]/ {
-                            recordUser = ""
-                            if (match(${'$'}0, /u[0-9]+/)) recordUser = substr(${'$'}0, RSTART + 1, RLENGTH - 1)
-                        }
-                        /([/.])MainActivity([[:space:]}]|$)/ && taskId != "" {
-                            owner = taskUser
-                            if (owner == "") owner = recordUser
-                            if (owner == wantedUser) { print taskId; exit }
-                        }
-                    ')
-                    if [ -z "${'$'}TASK_ID" ]; then
-                        echo "MAIN_TASK_NOT_FOUND user=${'$'}USER_ID startExit=${'$'}START_EXIT"
-                        exit 2
-                    fi
-                    am task resize "${'$'}TASK_ID" "${'$'}LEFT" 0 "${'$'}WIDTH" "${'$'}HEIGHT"
-                    RESIZE_EXIT=${'$'}?
-                    echo "MAIN_TASK_FREEFORM user=${'$'}USER_ID task=${'$'}TASK_ID bounds=${'$'}LEFT,0,${'$'}WIDTH,${'$'}HEIGHT startExit=${'$'}START_EXIT resizeExit=${'$'}RESIZE_EXIT"
-                    [ "${'$'}START_EXIT" -eq 0 ] && [ "${'$'}RESIZE_EXIT" -eq 0 ]
+                    am start --user "$androidUserId" --windowingMode 5 --activity-reorder-to-front --ez freeform_relaunch true -n com.pavloffmedev.dcn/com.adcoin.client.MainActivity
                 """.trimIndent()
                 val process = Shizuku.newProcess(arrayOf("sh", "-c", command), null, null)
                 val output = process.inputStream.bufferedReader().use { it.readText() }
                 val exitCode = process.waitFor()
 
-                Log.i(TAG, "Shizuku Freeform command exit=$exitCode output=$output")
+                Log.i(TAG, "Shizuku Android 12 Freeform launch exit=$exitCode output=$output")
                 runOnUiThread {
                     if (exitCode == 0) {
-                        showToast("Окно профиля $androidUserId открыто в Freeform")
+                        showToast("Окно профиля $androidUserId запущено в Freeform")
                     } else {
                         showToast("Не удалось запустить Freeform: $output")
                     }
@@ -634,11 +473,6 @@ am start --user "${'$'}USER_ID" --windowingMode 5 --activity-reorder-to-front --
 private fun AdCoinApp(
     controller: MaxRewardedController?,
     isActivityResumed: Boolean,
-    accessibilityServiceEnabled: Boolean,
-    showAccessibilityWarning: Boolean,
-    onOpenAccessibilitySettings: () -> Unit,
-    onEnableAccessibilityViaShizuku: () -> Unit,
-    onDismissAccessibilityWarning: () -> Unit,
     onLaunchFreeform: () -> Unit,
     onOpenStatsWindow: () -> Unit,
     onOpenTimerWindow: () -> Unit,
@@ -648,35 +482,6 @@ private fun AdCoinApp(
     vm: AdCoinViewModel
 ) {
     val state by vm.state.collectAsState()
-
-    if (showAccessibilityWarning && !accessibilityServiceEnabled) {
-        AlertDialog(
-            onDismissRequest = onDismissAccessibilityWarning,
-            title = { Text("Требуется специальное разрешение") },
-            text = {
-                Text(
-                    "Для автоматического закрытия рекламы необходимо включить " +
-                        "службу специальных возможностей AdReverse. " +
-                        "Без неё автоматическое нажатие кнопки закрытия работать не будет."
-                )
-            },
-            confirmButton = {
-                Column(horizontalAlignment = Alignment.End) {
-                    TextButton(onClick = onEnableAccessibilityViaShizuku) {
-                        Text("Включить через Shizuku")
-                    }
-                    TextButton(onClick = onOpenAccessibilitySettings) {
-                        Text("Открыть настройки вручную")
-                    }
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = onDismissAccessibilityWarning) {
-                    Text("Позже")
-                }
-            }
-        )
-    }
 
     if (state.tokenPresent) {
         DashboardScreen(
