@@ -78,7 +78,7 @@ class MultiWindowQaActivity : Activity(), QaRewardedAdCoordinator.Callback {
             renderStatus("Подключение к MAX. Настоящая rewarded-реклама запустится автоматически после загрузки.")
         }
 
-        val processName = if (android.os.Build.VERSION.SDK_INT >= 28) applicationInfo.processName else "unknown"
+        val processName = if (android.os.Build.VERSION.SDK_INT >= 28) android.app.Application.getProcessName() else "unknown"
         Log.i(TAG, "QA_WINDOW_CREATE id=$qaWindowId taskId=$taskId slot=$slot pid=${android.os.Process.myPid()} process=$processName accountTag=$accountKeyTag source=MAX_LIVE adUnitHash=${hash(unit)}")
 
         if (realRewardMode && accountKey.isNotBlank() && unit.isNotBlank() &&
