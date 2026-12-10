@@ -1,11 +1,12 @@
 package com.adcoin.client
+
 import android.app.Activity
 import android.graphics.Color
 import android.os.Bundle
 import android.util.Log
+import android.view.Gravity
 import android.view.ViewGroup
-import android.widget.Button
-import android.widget.LinearLayout
+import android.widget.FrameLayout
 import android.widget.TextView
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -16,6 +17,10 @@ import kotlinx.coroutines.launch
 import java.security.MessageDigest
 import java.util.UUID
 
+/**
+ * Headless-style QA launcher: the only visible UI is a quiet loading/status
+ * surface while MAX prepares the real rewarded ad. No manual load/show buttons.
+ */
 class MultiWindowQaActivity : Activity(), QaRewardedAdCoordinator.Callback {
     private val qaWindowId = UUID.randomUUID().toString().take(8)
     private var slot = -1
@@ -30,8 +35,7 @@ class MultiWindowQaActivity : Activity(), QaRewardedAdCoordinator.Callback {
     private var rewardCheckStarted = false
     private var autoShowAfterLoad = false
     private lateinit var status: TextView
-    private lateinit var loadButton: Button
-    private lateinit var showButton: Button
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         slot = intent.getIntExtra(EXTRA_SLOT, -1)
@@ -39,54 +43,73 @@ class MultiWindowQaActivity : Activity(), QaRewardedAdCoordinator.Callback {
         accountKeyTag = intent.getStringExtra(EXTRA_ACCOUNT_TAG) ?: "none"
         accountKey = intent.getStringExtra(EXTRA_ACCOUNT_KEY).orEmpty()
         autoShowAfterLoad = intent.getBooleanExtra(EXTRA_AUTO_SHOW, false)
+
         if (realRewardMode && accountKey.isNotBlank()) {
             rewardStore = SecureSessionStore(applicationContext, accountKey)
             rewardApi = AdCoinApi(rewardStore!!)
         }
-        status = TextView(this).apply { textSize = 13f; setTextColor(Color.WHITE); setPadding(12,12,12,12) }
-        loadButton = Button(this).apply { text = "Загрузить MAX LIVE"; setOnClickListener { requestMaxAd() } }
-        showButton = Button(this).apply { text = "Показать MAX с наградой"; isEnabled = false; setOnClickListener { QaRewardedAdCoordinator.requestShow(qaWindowId) } }
-        val root = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL; setPadding(10,10,10,10); setBackgroundColor(Color.rgb(32,42,54))
-            addView(status, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,0,1f))
-            addView(loadButton); addView(showButton)
-            addView(Button(this@MultiWindowQaActivity).apply { text = "Открыть второе MAX-окно"; setOnClickListener { openNewQaWindow() } })
-            addView(Button(this@MultiWindowQaActivity).apply { text = "Закрыть это QA-окно"; setOnClickListener { finish() } })
+
+        status = TextView(this).apply {
+            textSize = 14f
+            setTextColor(Color.WHITE)
+            gravity = Gravity.CENTER
+            setPadding(24, 24, 24, 24)
+            text = "Подготовка настоящей MAX-рекламы…"
         }
-        setContentView(root); title = "AdReverse QA $qaWindowId"
+        val root = FrameLayout(this).apply {
+            setBackgroundColor(Color.BLACK)
+            addView(status, FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT
+            ))
+        }
+        setContentView(root)
+        title = "MAX LIVE"
+
         val unit = BuildConfig.APPLOVIN_REWARDED_AD_UNIT_ID
-        if (realRewardMode && unit.isBlank()) {
-            loadButton.isEnabled = false; renderStatus("APPLOVIN_REWARDED_AD_UNIT_ID не задан.")
-        } else renderStatus("MAX LIVE: production ad unit; награда сверяется с балансом выбранного аккаунта AdCoin.")
+        if (!realRewardMode) {
+            renderStatus("Не выбран аккаунт AdCoin. Закройте это окно и откройте QA для сохранённого аккаунта.")
+        } else if (accountKey.isBlank()) {
+            renderStatus("Не передан ключ выбранного аккаунта AdCoin. Показ остановлен.")
+        } else if (unit.isBlank()) {
+            renderStatus("APPLOVIN_REWARDED_AD_UNIT_ID не задан. Показ невозможен.")
+        } else {
+            renderStatus("Подключение к MAX. Настоящая rewarded-реклама запустится автоматически после загрузки.")
+        }
+
         Log.i(TAG, "QA_WINDOW_CREATE id=$qaWindowId taskId=$taskId slot=$slot accountTag=$accountKeyTag source=MAX_LIVE adUnitHash=${hash(unit)}")
-        if (intent.getBooleanExtra(EXTRA_AUTO_LOAD, false) && unit.isNotBlank()) {
-            // A replacement Freeform window should be ready to use without
-            // requiring the user to press Load manually.
-            loadButton.post {
+
+        if (realRewardMode && accountKey.isNotBlank() && unit.isNotBlank() &&
+            intent.getBooleanExtra(EXTRA_AUTO_LOAD, false)
+        ) {
+            status.post {
                 if (!isFinishing && !isDestroyed) requestMaxAd()
             }
         }
     }
+
     private fun requestMaxAd() {
-        loadButton.isEnabled = false
-        showButton.isEnabled = false
-        renderStatus("Запрашиваю MAX LIVE-рекламу…")
+        renderStatus("Загружаю настоящую MAX LIVE-рекламу…")
         val sdkKey = BuildConfig.APPLOVIN_SDK_KEY
-        if (sdkKey.isBlank()) { loadButton.isEnabled = true; renderStatus("APPLOVIN_SDK_KEY не задан."); return }
+        if (sdkKey.isBlank()) {
+            renderStatus("APPLOVIN_SDK_KEY не задан. Невозможно инициализировать MAX.")
+            return
+        }
         MaxSdkInitializer.initialize(this, sdkKey) { error ->
             runOnUiThread {
                 if (isFinishing || isDestroyed) return@runOnUiThread
-                if (error != null) { loadButton.isEnabled = true; renderStatus("Ошибка инициализации MAX: ${error.message}") }
-                else QaRewardedAdCoordinator.requestLoad(this, qaWindowId, this)
+                if (error != null) {
+                    renderStatus("Ошибка инициализации MAX: ${error.message}")
+                } else {
+                    QaRewardedAdCoordinator.requestLoad(this, qaWindowId, this)
+                }
             }
         }
     }
 
     override fun onLoaded() {
         runOnUiThread {
-            loadButton.isEnabled = false
-            showButton.isEnabled = false
-            renderStatus("Реклама загружена. Получаю исходный баланс выбранного аккаунта перед показом…")
+            renderStatus("Реклама загружена. Проверяю исходный баланс выбранного аккаунта…")
             captureRewardBaseline()
         }
     }
@@ -94,84 +117,54 @@ class MultiWindowQaActivity : Activity(), QaRewardedAdCoordinator.Callback {
     private fun captureRewardBaseline() {
         val api = rewardApi
         if (api == null) {
-            renderStatus("Нельзя включить реальный показ: не передан ключ выбранного аккаунта.")
-            loadButton.isEnabled = true
+            renderStatus("Показ остановлен: отсутствует ключ выбранного аккаунта AdCoin.")
             return
         }
         qaScope.launch {
             val result = runCatching { api.wallet() }
             val wallet = result.getOrNull()
             if (wallet?.balance == null) {
-                renderStatus("Не удалось получить исходный баланс AdCoin. Показ заблокирован, чтобы не перепутать аккаунт или подтвердить чужую награду: ${result.exceptionOrNull()?.message ?: "баланс отсутствует"}.")
-                loadButton.isEnabled = true
+                renderStatus("Не удалось получить исходный баланс AdCoin. Показ остановлен, чтобы не привязать награду к неверному аккаунту: ${result.exceptionOrNull()?.message ?: "баланс отсутствует"}.")
                 return@launch
             }
             balanceBeforeAd = wallet.balance
             rewardStore?.updateUserId(wallet.userId)
-            showButton.isEnabled = true
             if (autoShowAfterLoad) {
                 autoShowAfterLoad = false
-                renderStatus("Баланс сохранён. Реклама готова — запускаю MAX автоматически…")
+                renderStatus("Баланс сохранён. Открываю MAX-рекламу…")
                 QaRewardedAdCoordinator.requestShow(qaWindowId)
             } else {
-                renderStatus("Исходный баланс выбранного аккаунта: ${wallet.balance}. Нажмите «Показать рекламу с наградой». После callback MAX проверю фактическое начисление через API.")
+                renderStatus("MAX-реклама готова. Для автоматического показа откройте QA-окно из списка сохранённых аккаунтов.")
             }
         }
     }
-    override fun onLoadQueued(message: String) = runOnUiThread { loadButton.isEnabled = false; showButton.isEnabled = false; renderStatus(message) }
-    override fun onLoadFailed(message: String) = runOnUiThread { loadButton.isEnabled = true; showButton.isEnabled = false; renderStatus("Ошибка загрузки: $message") }
+
+    override fun onLoadQueued(message: String) = runOnUiThread {
+        renderStatus("Ожидаю завершения предыдущего MAX-показа. Следующая реклама запустится автоматически.")
+        Log.i(TAG, "QA_AD_WAITING_IN_QUEUE id=$qaWindowId detail=$message")
+    }
+
+    override fun onLoadFailed(message: String) = runOnUiThread {
+        renderStatus("Не удалось загрузить MAX-рекламу: $message")
+    }
+
     override fun onDisplayed() = runOnUiThread {
         rewardCheckStarted = false
-        renderStatus("Настоящая реклама отображается. Ожидаю reward callback MAX…")
+        renderStatus("MAX-реклама открыта. Ожидаю завершения просмотра и reward callback…")
     }
+
     override fun onDisplayFailed(message: String) = runOnUiThread {
-        loadButton.isEnabled = true
-        showButton.isEnabled = false
-        if (message.contains("Это окно уже показывает рекламу", ignoreCase = true)) {
-            openNewQaWindow()
-        } else {
-            renderStatus(
-                if (message.contains("code=-23") || message.contains("code = -23")) {
-                    "MAX отклонил показ: другая полноэкранная реклама уже отображается (ошибка -23). Дождитесь её закрытия, затем загрузите рекламу повторно. Подробности: $message"
-                } else {
-                    "Ошибка показа: $message"
-                }
-            )
-        }
+        renderStatus("MAX не смог открыть рекламу: $message")
     }
 
-    /**
-     * Open a fresh QA Activity in a separate task instead of reusing an Activity
-     * whose ad state is already marked as showing.
-     */
-    private fun openNewQaWindow() {
-        val newSlot = QaWindowSlots.reserve()
-        if (newSlot == null) {
-            renderStatus("Это окно уже занято показом рекламы. Нельзя создать ещё одно QA-окно: достигнут лимит ${QaWindowSlots.MAX_WINDOWS}.")
-            return
-        }
-
-        try {
-            val intent = android.content.Intent(this, MultiWindowQaActivity::class.java).apply {
-                putExtra(EXTRA_SLOT, newSlot)
-                putExtra(EXTRA_ACCOUNT_LABEL, accountLabel)
-                putExtra(EXTRA_ACCOUNT_TAG, accountKeyTag)
-                putExtra(EXTRA_ACCOUNT_KEY, accountKey)
-                putExtra(EXTRA_AUTO_LOAD, true)
-                putExtra(EXTRA_AUTO_SHOW, true)
-                addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_DOCUMENT or android.content.Intent.FLAG_ACTIVITY_MULTIPLE_TASK)
-            }
-            startActivity(intent)
-            renderStatus("Создано новое Freeform QA-окно. Текущее окно не закрывается.")
-            Log.i(TAG, "QA_WINDOW_REOPEN_FROM_SHOWING old=$qaWindowId newSlot=$newSlot")
-        } catch (error: Exception) {
-            QaWindowSlots.release(newSlot)
-            Log.e(TAG, "Unable to open a fresh QA window", error)
-            renderStatus("Не удалось создать новое QA-окно: ${error.message}")
-        }
+    override fun onHidden() = runOnUiThread {
+        renderStatus("Реклама закрыта. Проверяю результат начисления AdCoin…")
     }
-    override fun onHidden() = runOnUiThread { loadButton.isEnabled = true; showButton.isEnabled = false; renderStatus("Показ завершён. Это окно может загрузить следующую рекламу.") }
-    override fun onClicked() { Log.i(TAG, "QA_AD_CLICKED id=$qaWindowId") }
+
+    override fun onClicked() {
+        Log.i(TAG, "QA_AD_CLICKED id=$qaWindowId")
+    }
+
     override fun onRewarded(label: String, amount: Int) {
         Log.i(TAG, "QA_MAX_REWARD_CALLBACK window=$qaWindowId label=$label amount=$amount")
         if (rewardCheckStarted) return
@@ -183,7 +176,7 @@ class MultiWindowQaActivity : Activity(), QaRewardedAdCoordinator.Callback {
                 renderStatus("MAX сообщил о награде, но исходный баланс недоступен. Начисление не подтверждено.")
                 return@launch
             }
-            renderStatus("MAX сообщил о награде ($label × $amount). Проверяю начисление на сервере AdCoin…")
+            renderStatus("MAX сообщил о награде ($label × $amount). Проверяю баланс выбранного аккаунта…")
             var attempt = 0
             while (attempt < 12 && !isFinishing && !isDestroyed) {
                 attempt++
@@ -198,19 +191,14 @@ class MultiWindowQaActivity : Activity(), QaRewardedAdCoordinator.Callback {
                     }
                 }
                 if (attempt < 12) {
-                    renderStatus("Награда MAX получена. Баланс AdCoin пока не изменился; повторная проверка $attempt/12…")
+                    renderStatus("Ожидаю подтверждения награды AdCoin… Проверка $attempt/12.")
                     delay(5_000L)
                 }
             }
-            renderStatus("MAX сообщил о награде, но увеличение баланса AdCoin не подтверждено. Монеты вручную не начислялись.")
+            renderStatus("MAX сообщил о награде, но увеличение баланса AdCoin не подтверждено.")
         }
     }
-    override fun onResume() {
-        super.onResume()
-        if (::status.isInitialized) {
-            renderStatus("Окно активно. Источник: MAX LIVE. Все окна получают настоящие показы и награды; показы выполняются по очереди.")
-        }
-    }
+
     override fun onDestroy() {
         qaScope.cancel()
         QaRewardedAdCoordinator.release(qaWindowId)
@@ -218,26 +206,17 @@ class MultiWindowQaActivity : Activity(), QaRewardedAdCoordinator.Callback {
         Log.i(TAG, "QA_WINDOW_DESTROY id=$qaWindowId taskId=$taskId finishing=$isFinishing slot=$slot")
         super.onDestroy()
     }
+
     private fun renderStatus(message: String) {
         if (!::status.isInitialized) return
-        val bounds = android.graphics.Rect(); window.decorView.getWindowVisibleDisplayFrame(bounds)
-        status.text = """
-            MULTI-WINDOW QA / MAX LIVE + REAL REWARD
-            Account: $accountLabel
-            Account tag: $accountKeyTag
-            Window: $qaWindowId
-            Task: $taskId | Window slot: $slot
-            Process: ${android.os.Process.myPid()}
-            Multi-window: $isInMultiWindowMode
-            Bounds: $bounds
-
-            $message
-
-            Every QA slot: MAX production ad unit. Reward is verified against this window's selected account balance.
-            MAX fullscreen shows are serialized by the shared coordinator. Every active window has its own reward callback owner and AdCoin account check.
-        """.trimIndent()
+        status.text = message
+        Log.i(TAG, "QA_WINDOW_STATUS id=$qaWindowId slot=$slot message=$message")
     }
-    private fun hash(value: String): String = MessageDigest.getInstance("SHA-256").digest(value.toByteArray()).take(6).joinToString("") { "%02x".format(it) }
+
+    private fun hash(value: String): String =
+        MessageDigest.getInstance("SHA-256").digest(value.toByteArray())
+            .take(6).joinToString("") { "%02x".format(it) }
+
     companion object {
         const val EXTRA_SLOT = "qa_slot"
         const val EXTRA_ACCOUNT_LABEL = "qa_account_label"
