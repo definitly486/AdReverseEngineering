@@ -11,7 +11,7 @@ import java.security.MessageDigest
 import java.util.UUID
 
 class MultiWindowQaActivity : Activity(), QaRewardedAdCoordinator.Callback {
-    private val windowId = UUID.randomUUID().toString().take(8)
+    private val qaWindowId = UUID.randomUUID().toString().take(8)
     private var slot = -1
     private var accountLabel = "Не выбран"
     private var accountKeyTag = "none"
@@ -25,19 +25,19 @@ class MultiWindowQaActivity : Activity(), QaRewardedAdCoordinator.Callback {
         accountKeyTag = intent.getStringExtra(EXTRA_ACCOUNT_TAG) ?: "none"
         status = TextView(this).apply { textSize = 13f; setTextColor(Color.WHITE); setPadding(12,12,12,12) }
         loadButton = Button(this).apply { text = "Загрузить тестовую рекламу"; setOnClickListener { requestTestAd() } }
-        showButton = Button(this).apply { text = "Показать тестовую рекламу"; isEnabled = false; setOnClickListener { QaRewardedAdCoordinator.requestShow(windowId) } }
+        showButton = Button(this).apply { text = "Показать тестовую рекламу"; isEnabled = false; setOnClickListener { QaRewardedAdCoordinator.requestShow(qaWindowId) } }
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL; setPadding(10,10,10,10); setBackgroundColor(Color.rgb(32,42,54))
             addView(status, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,0,1f))
             addView(loadButton); addView(showButton)
             addView(Button(this@MultiWindowQaActivity).apply { text = "Закрыть это QA-окно"; setOnClickListener { finish() } })
         }
-        setContentView(root); title = "AdReverse QA $windowId"
+        setContentView(root); title = "AdReverse QA $qaWindowId"
         val unit = BuildConfig.APPLOVIN_QA_REWARDED_AD_UNIT_ID
         if (unit.isBlank() || unit == BuildConfig.APPLOVIN_REWARDED_AD_UNIT_ID) {
             loadButton.isEnabled = false; renderStatus("Укажите отдельный QA test ad unit ID. Production ID использовать нельзя.")
         } else renderStatus("Готово. У всех QA-окон один общий test ad unit ID; показ выполняется по очереди.")
-        Log.i(TAG, "QA_WINDOW_CREATE id=$windowId taskId=$taskId slot=$slot accountTag=$accountKeyTag adUnitHash=${hash(unit)}")
+        Log.i(TAG, "QA_WINDOW_CREATE id=$qaWindowId taskId=$taskId slot=$slot accountTag=$accountKeyTag adUnitHash=${hash(unit)}")
     }
     private fun requestTestAd() {
         loadButton.isEnabled = false; showButton.isEnabled = false
@@ -48,22 +48,22 @@ class MultiWindowQaActivity : Activity(), QaRewardedAdCoordinator.Callback {
             runOnUiThread {
                 if (isFinishing || isDestroyed) return@runOnUiThread
                 if (error != null) { loadButton.isEnabled = true; renderStatus("Ошибка инициализации MAX: ${error.message}") }
-                else QaRewardedAdCoordinator.requestLoad(this, windowId, this)
+                else QaRewardedAdCoordinator.requestLoad(this, qaWindowId, this)
             }
         }
     }
     override fun onQueued(position: Int) = runOnUiThread { renderStatus(if (position == 0) "Это окно владеет общей MAX-сессией." else "Ожидание в очереди: $position") }
     override fun onLoaded() = runOnUiThread { loadButton.isEnabled = false; showButton.isEnabled = true; renderStatus("Тестовая реклама загружена. Нажмите показ.") }
     override fun onLoadFailed(message: String) = runOnUiThread { loadButton.isEnabled = true; showButton.isEnabled = false; renderStatus("Ошибка загрузки: $message") }
-    override fun onDisplayed() = runOnUiThread { renderStatus("Тестовая реклама отображается в окне $windowId.") }
+    override fun onDisplayed() = runOnUiThread { renderStatus("Тестовая реклама отображается в окне $qaWindowId.") }
     override fun onDisplayFailed(message: String) = runOnUiThread { loadButton.isEnabled = true; showButton.isEnabled = false; renderStatus("Ошибка показа: $message") }
     override fun onHidden() = runOnUiThread { loadButton.isEnabled = true; showButton.isEnabled = false; renderStatus("Показ завершён. Окно освободило MAX для следующего запроса.") }
-    override fun onClicked() { Log.i(TAG, "QA_AD_CLICKED id=$windowId") }
+    override fun onClicked() { Log.i(TAG, "QA_AD_CLICKED id=$qaWindowId") }
     override fun onRewardIgnored(label: String, amount: Int) = runOnUiThread { renderStatus("Тестовый reward callback ($label, $amount) получен и намеренно проигнорирован.") }
     override fun onResume() { super.onResume(); if (::status.isInitialized) renderStatus("Окно активно. Общая MAX-сессия обслуживается централизованно.") }
     override fun onDestroy() {
-        QaRewardedAdCoordinator.release(windowId); QaWindowSlots.release(slot)
-        Log.i(TAG, "QA_WINDOW_DESTROY id=$windowId taskId=$taskId finishing=$isFinishing slot=$slot")
+        QaRewardedAdCoordinator.release(qaWindowId); QaWindowSlots.release(slot)
+        Log.i(TAG, "QA_WINDOW_DESTROY id=$qaWindowId taskId=$taskId finishing=$isFinishing slot=$slot")
         super.onDestroy()
     }
     private fun renderStatus(message: String) {
@@ -73,7 +73,7 @@ class MultiWindowQaActivity : Activity(), QaRewardedAdCoordinator.Callback {
             MULTI-WINDOW QA / TEST ADS
             Account: $accountLabel
             Account tag: $accountKeyTag
-            Window: $windowId
+            Window: $qaWindowId
             Task: $taskId | Window slot: $slot
             Process: ${android.os.Process.myPid()}
             Multi-window: $isInMultiWindowMode
