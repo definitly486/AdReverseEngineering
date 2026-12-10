@@ -3,6 +3,9 @@ package com.adcoin.client
 import android.app.Activity
 import android.graphics.Color
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.os.SystemClock
 import android.util.Log
 import android.view.Gravity
 import android.view.ViewGroup
@@ -35,6 +38,29 @@ open class QaWindowActivity : Activity(), QaRewardedAdCoordinator.Callback {
     private var rewardCheckStarted = false
     private var autoShowAfterLoad = false
     private lateinit var status: TextView
+    private val qaWatchdogHandler = Handler(Looper.getMainLooper())
+    private var qaAdDisplayedAt = 0L
+    private val qaAdWatchdog = object : Runnable {
+        override fun run() {
+            if (qaAdDisplayedAt == 0L || isFinishing || isDestroyed) return
+            val elapsed = SystemClock.elapsedRealtime() - qaAdDisplayedAt
+            if (elapsed >= QA_AD_DISPLAY_TIMEOUT_MS) {
+                qaAdDisplayedAt = 0L
+                val maxActivity = (application as? AdCoinApplication)?.currentMaxAdActivity
+                if (maxActivity != null &&
+                    maxActivity.javaClass.name.startsWith("com.applovin.adview.AppLovinFullscreen") &&
+                    !maxActivity.isFinishing && !maxActivity.isDestroyed
+                ) {
+                    Log.e(TAG, "QA_AD_DISPLAY_TIMEOUT window=$qaWindowId elapsed=${elapsed}ms; finishing MAX Activity=${maxActivity.javaClass.name} taskId=${maxActivity.taskId}")
+                    maxActivity.finish()
+                } else {
+                    Log.e(TAG, "QA_AD_DISPLAY_TIMEOUT window=$qaWindowId elapsed=${elapsed}ms; no live MAX Activity reference in this QA process")
+                }
+                return
+            }
+            qaWatchdogHandler.postDelayed(this, QA_WATCHDOG_INTERVAL_MS)
+        }
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -154,14 +180,20 @@ open class QaWindowActivity : Activity(), QaRewardedAdCoordinator.Callback {
 
     override fun onDisplayed() = runOnUiThread {
         rewardCheckStarted = false
-        renderStatus("MAX-реклама открыта. Ожидаю завершения просмотра и reward callback…")
+        qaWatchdogHandler.removeCallbacks(qaAdWatchdog)
+        qaAdDisplayedAt = SystemClock.elapsedRealtime()
+        Log.i(TAG, "QA_AD_DISPLAYED window=$qaWindowId; 50-second watchdog armed")
+        qaWatchdogHandler.postDelayed(qaAdWatchdog, QA_WATCHDOG_INTERVAL_MS)
+        renderStatus("MAX-реклама открыта. Таймер принудительного закрытия: 50 секунд.")
     }
 
     override fun onDisplayFailed(message: String) = runOnUiThread {
+        clearQaAdWatchdog("display failed")
         renderStatus("MAX не смог открыть рекламу: $message")
     }
 
     override fun onHidden() = runOnUiThread {
+        clearQaAdWatchdog("MAX hidden")
         renderStatus("Реклама закрыта. Проверяю результат начисления AdCoin…")
     }
 
@@ -203,11 +235,18 @@ open class QaWindowActivity : Activity(), QaRewardedAdCoordinator.Callback {
     }
 
     override fun onDestroy() {
+        clearQaAdWatchdog("QA window destroyed")
         qaScope.cancel()
         QaRewardedAdCoordinator.release(qaWindowId)
         QaWindowSlots.release(this, slot)
         Log.i(TAG, "QA_WINDOW_DESTROY id=$qaWindowId taskId=$taskId finishing=$isFinishing slot=$slot")
         super.onDestroy()
+    }
+
+    private fun clearQaAdWatchdog(reason: String) {
+        qaAdDisplayedAt = 0L
+        qaWatchdogHandler.removeCallbacks(qaAdWatchdog)
+        Log.i(TAG, "QA_AD_WATCHDOG_CLEARED window=$qaWindowId reason=$reason")
     }
 
     private fun renderStatus(message: String) {
@@ -228,6 +267,8 @@ open class QaWindowActivity : Activity(), QaRewardedAdCoordinator.Callback {
         const val EXTRA_AUTO_LOAD = "qa_auto_load"
         const val EXTRA_AUTO_SHOW = "qa_auto_show"
         private const val TAG = "AdReverse.MultiWindowQA"
+        private const val QA_AD_DISPLAY_TIMEOUT_MS = 50_000L
+        private const val QA_WATCHDOG_INTERVAL_MS = 1_000L
     }
 }
 
