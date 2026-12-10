@@ -427,13 +427,7 @@ class MainActivity : ComponentActivity() {
                     settings put global enable_freeform_support 1
                     settings put global force_resizable_activities 1
 
-                    # Remove the existing fullscreen task first. Otherwise
-                    # ActivityTaskManager may simply bring that task forward
-                    # and ignore the requested Freeform launch mode.
-                    am force-stop --user "$androidUserId" com.pavloffmedev.dcn
-                    sleep 1
-
-                    am start --user "$androidUserId" --windowingMode 5 -n com.pavloffmedev.dcn/com.adcoin.client.MainActivity --ez freeform_relaunch true
+                    am start --user "$androidUserId" --windowingMode 5 -f 0x10000000 -n com.pavloffmedev.dcn/com.adcoin.client.MainActivity --ez freeform_relaunch true
                 """.trimIndent()
                 val process = Shizuku.newProcess(arrayOf("sh", "-c", command), null, null)
                 val output = process.inputStream.bufferedReader().use { it.readText() }
