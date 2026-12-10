@@ -5,6 +5,7 @@ import android.graphics.Color
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.os.PowerManager
 import android.os.SystemClock
 import android.util.Log
 import android.view.Gravity
@@ -35,6 +36,7 @@ open class QaWindowActivity : Activity(), QaRewardedAdCoordinator.Callback {
     private var rewardStore: SecureSessionStore? = null
     private var rewardApi: AdCoinApi? = null
     private var balanceBeforeAd: Double? = null
+    private var balanceFetchWakeLock: PowerManager.WakeLock? = null
     private var rewardCheckStarted = false
     private var autoShowAfterLoad = false
     private var autoRelaunchAfterClose = false
@@ -137,11 +139,16 @@ open class QaWindowActivity : Activity(), QaRewardedAdCoordinator.Callback {
             return
         }
 
+        // Keep the device awake until the server returns the initial balance.
+        // The screen flag keeps this window visible; the partial wake lock keeps the CPU awake.
+        beginBalanceFetchKeepAwake()
+
         // Resolve this window's account identity before initializing/loading MAX.
         // Do not write userId back to the shared encrypted preferences from
         // multiple QA processes; the shared coordinator applies it immediately before this account's queued load.
         qaScope.launch {
             val walletResult = runCatching { api.wallet() }
+            releaseBalanceFetchKeepAwake("balance response received")
             val wallet = walletResult.getOrNull()
             if (wallet?.balance == null) {
                 renderStatus("Не удалось получить исходный баланс AdCoin. Показ остановлен: ${walletResult.exceptionOrNull()?.message ?: "баланс отсутствует"}.")
@@ -246,6 +253,7 @@ open class QaWindowActivity : Activity(), QaRewardedAdCoordinator.Callback {
 
     override fun onDestroy() {
         clearQaAdWatchdog("QA window destroyed")
+        releaseBalanceFetchKeepAwake("QA window destroyed")
         qaScope.cancel()
         QaRewardedAdCoordinator.release(qaWindowId)
         QaWindowSlots.release(this, slot)
@@ -301,6 +309,35 @@ open class QaWindowActivity : Activity(), QaRewardedAdCoordinator.Callback {
             )
         }
     }
+    private fun beginBalanceFetchKeepAwake() {
+        window.addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        runCatching {
+            val powerManager = getSystemService(PowerManager::class.java)
+                ?: error("PowerManager недоступен")
+            balanceFetchWakeLock = powerManager.newWakeLock(
+                PowerManager.PARTIAL_WAKE_LOCK,
+                "AdReverse:QaBalanceFetch"
+            ).apply {
+                setReferenceCounted(false)
+                acquire(BALANCE_FETCH_WAKELOCK_TIMEOUT_MS)
+            }
+            Log.i(TAG, "QA_BALANCE_FETCH_KEEP_AWAKE_STARTED window=$qaWindowId")
+        }.onFailure {
+            Log.w(TAG, "Не удалось заблокировать сон на время получения баланса", it)
+        }
+    }
+
+    private fun releaseBalanceFetchKeepAwake(reason: String) {
+        window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        runCatching {
+            balanceFetchWakeLock?.takeIf { it.isHeld }?.release()
+        }.onFailure {
+            Log.w(TAG, "Не удалось освободить wake lock", it)
+        }
+        balanceFetchWakeLock = null
+        Log.i(TAG, "QA_BALANCE_FETCH_KEEP_AWAKE_RELEASED window=$qaWindowId reason=$reason")
+    }
+
     private fun clearQaAdWatchdog(reason: String) {
         qaAdDisplayedAt = 0L
         qaWatchdogHandler.removeCallbacks(qaAdWatchdog)
@@ -330,6 +367,7 @@ open class QaWindowActivity : Activity(), QaRewardedAdCoordinator.Callback {
         private const val QA_WATCHDOG_INTERVAL_MS = 1_000L
         private const val QA_AUTO_RELAUNCH_DELAY_MS = 1_000L
         private const val QA_SLOT_RETRY_DELAY_MS = 250L
+        private const val BALANCE_FETCH_WAKELOCK_TIMEOUT_MS = 90_000L
     }
 }
 
