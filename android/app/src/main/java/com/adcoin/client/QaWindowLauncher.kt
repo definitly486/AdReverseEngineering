@@ -1,0 +1,56 @@
+package com.adcoin.client
+
+import android.content.Context
+import android.content.Intent
+import android.util.Log
+
+/**
+ * Single entry point for opening a QA window.
+ * Both the account's "QA-окно" button and automatic relaunch use this exact
+ * intent construction, slot reservation and task flags.
+ */
+object QaWindowLauncher {
+    private const val TAG = "AdReverse.QaWindowLauncher"
+
+    fun launch(
+        context: Context,
+        accountLabel: String,
+        accountTag: String,
+        accountKey: String,
+        autoRelaunch: Boolean
+    ): Boolean {
+        val slot = QaWindowSlots.reserve(context)
+        if (slot == null) {
+            Log.w(TAG, "QA launch skipped: no free slot accountTag=$accountTag")
+            return false
+        }
+
+        return try {
+            val targetActivity = when (slot) {
+                0 -> QaProcess1Activity::class.java
+                1 -> QaProcess2Activity::class.java
+                else -> QaProcess3Activity::class.java
+            }
+            val intent = Intent(context, targetActivity).apply {
+                putExtra(QaWindowActivity.EXTRA_SLOT, slot)
+                putExtra(QaWindowActivity.EXTRA_ACCOUNT_LABEL, accountLabel)
+                putExtra(QaWindowActivity.EXTRA_ACCOUNT_TAG, accountTag)
+                putExtra(QaWindowActivity.EXTRA_ACCOUNT_KEY, accountKey)
+                putExtra(QaWindowActivity.EXTRA_AUTO_LOAD, true)
+                putExtra(QaWindowActivity.EXTRA_AUTO_SHOW, true)
+                putExtra(QaWindowActivity.EXTRA_AUTO_RELAUNCH, autoRelaunch)
+                addFlags(Intent.FLAG_ACTIVITY_NEW_DOCUMENT or Intent.FLAG_ACTIVITY_MULTIPLE_TASK)
+                if (context !is android.app.Activity) {
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+            }
+            context.startActivity(intent)
+            Log.i(TAG, "QA_WINDOW_LAUNCH_STARTED slot=$slot accountTag=$accountTag callerActivity=${context is android.app.Activity}")
+            true
+        } catch (error: Exception) {
+            QaWindowSlots.release(context, slot)
+            Log.e(TAG, "QA_WINDOW_LAUNCH_FAILED slot=$slot accountTag=$accountTag", error)
+            false
+        }
+    }
+}
