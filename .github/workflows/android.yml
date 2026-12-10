@@ -58,7 +58,6 @@ jobs:
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
           APPLOVIN_SDK_KEY: ${{ secrets.APPLOVIN_SDK_KEY }}
           APPLOVIN_REWARDED_AD_UNIT_ID: ${{ secrets.APPLOVIN_REWARDED_AD_UNIT_ID }}
-          APPLOVIN_QA_REWARDED_AD_UNIT_ID: ${{ secrets.APPLOVIN_QA_REWARDED_AD_UNIT_ID }}
         run: |
           set -euo pipefail
           for name in ANDROID_KEYSTORE_BASE64 ANDROID_KEYSTORE_PASSWORD ANDROID_KEY_ALIAS ANDROID_KEY_PASSWORD APPLOVIN_SDK_KEY APPLOVIN_REWARDED_AD_UNIT_ID; do
@@ -91,7 +90,6 @@ jobs:
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
           APPLOVIN_SDK_KEY: ${{ secrets.APPLOVIN_SDK_KEY }}
           APPLOVIN_REWARDED_AD_UNIT_ID: ${{ secrets.APPLOVIN_REWARDED_AD_UNIT_ID }}
-          APPLOVIN_QA_REWARDED_AD_UNIT_ID: ${{ secrets.APPLOVIN_QA_REWARDED_AD_UNIT_ID }}
         run: |
           set -euo pipefail
           gradle --no-daemon --stacktrace clean assembleRelease
