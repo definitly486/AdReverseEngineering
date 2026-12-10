@@ -17,6 +17,10 @@ data class ClientState(
     val loading: Boolean = false,
     val message: String? = null,
     val tokenPresent: Boolean = false,
+    val savedAccounts: List<SavedAccount> = emptyList(),
+    val activeAccountKey: String? = null,
+    val accountManagerOpen: Boolean = false,
+    val addingAccount: Boolean = false,
     val userId: String? = null,
     val balance: Double? = null,
     val dailyProgress: Int? = null,
@@ -64,6 +68,8 @@ class AdCoinViewModel(application: Application) : AndroidViewModel(application) 
         ClientState(
             tokenPresent = !store.token().isNullOrBlank(),
             userId = store.userId(),
+            savedAccounts = store.accounts(),
+            activeAccountKey = store.activeAccountKey(),
             infiniteMode = backgroundPrefs.getBoolean(BackgroundViewingService.KEY_INFINITE_MODE, false),
             videosCompleted = backgroundPrefs.getInt(BackgroundViewingService.KEY_VIDEOS_COMPLETED, 0),
         )
@@ -76,6 +82,38 @@ class AdCoinViewModel(application: Application) : AndroidViewModel(application) 
             BackgroundViewingService.start(application)
         }
         if (_state.value.tokenPresent) refreshWallet()
+    }
+
+
+    fun openAccountManager() { _state.value = _state.value.copy(accountManagerOpen = true) }
+    fun closeAccountManager() { _state.value = _state.value.copy(accountManagerOpen = false) }
+    fun beginAddAccount() { _state.value = _state.value.copy(accountManagerOpen = false, addingAccount = true, email = "", code = "", codeSent = false, message = null) }
+    fun cancelAddAccount() { _state.value = _state.value.copy(addingAccount = false, code = "", codeSent = false, message = null) }
+    fun switchAccount(key: String) {
+        if (key == store.activeAccountKey()) { closeAccountManager(); return }
+        if (!store.activateAccount(key)) return
+        stopInfiniteMode("Аккаунт переключён. Бесконечный режим остановлен.")
+        balanceBeforeCurrentAd = null
+        _state.value = _state.value.copy(accountManagerOpen = false, addingAccount = false, tokenPresent = true,
+            userId = store.userId(), balance = null, dailyProgress = null, dailyTarget = null, dailyReward = null,
+            checkingReward = false, rewardInFlight = false, adReady = false, adHidden = false,
+            rewardVerifiedForAd = false, autoShowNext = false, hasPlaybackStarted = false, infiniteMode = false,
+            videosCompleted = 0, activeAccountKey = store.activeAccountKey(), savedAccounts = store.accounts(),
+            message = "Аккаунт переключён. Обновляем данные…")
+        refreshWallet()
+    }
+    fun removeSavedAccount(key: String) {
+        val active = key == store.activeAccountKey()
+        store.removeAccount(key)
+        val list = store.accounts()
+        if (active && list.isNotEmpty()) {
+            store.activateAccount(list.first().key)
+            _state.value = _state.value.copy(tokenPresent = true, userId = list.first().userId,
+                activeAccountKey = list.first().key, savedAccounts = list, accountManagerOpen = false,
+                balance = null, hasPlaybackStarted = false, message = "Выбран другой аккаунт. Обновляем данные…")
+            refreshWallet()
+        } else if (active) _state.value = ClientState(savedAccounts = emptyList())
+        else _state.value = _state.value.copy(savedAccounts = list)
     }
 
     fun setEmail(value: String) { _state.value = _state.value.copy(email = value, message = null) }
@@ -112,12 +150,16 @@ class AdCoinViewModel(application: Application) : AndroidViewModel(application) 
             _state.value = _state.value.copy(loading = true, message = null)
             runCatching { api.validateCode(current.email.trim(), current.code.trim()) }
                 .onSuccess { token ->
-                    store.save(token, null)
+                    store.saveAccount(current.email.trim(), token)
                     _state.value = _state.value.copy(
                         loading = false,
                         tokenPresent = true,
                         codeSent = false,
                         code = "",
+                        savedAccounts = store.accounts(),
+                        activeAccountKey = store.activeAccountKey(),
+                        accountManagerOpen = false,
+                        addingAccount = false,
                         message = "Вход выполнен. Загружаем аккаунт."
                     )
                     refreshWallet()
@@ -138,9 +180,12 @@ class AdCoinViewModel(application: Application) : AndroidViewModel(application) 
                 .onSuccess { wallet ->
                     store.updateUserId(wallet.userId)
                     persistServerStats(wallet)
+                    val refreshedAccounts = store.accounts()
                     _state.value = _state.value.copy(
                         loading = false,
                         userId = wallet.userId ?: store.userId(),
+                        savedAccounts = refreshedAccounts,
+                        activeAccountKey = store.activeAccountKey(),
                         balance = wallet.balance,
                         dailyProgress = wallet.dailyProgress,
                         dailyTarget = wallet.dailyTarget,

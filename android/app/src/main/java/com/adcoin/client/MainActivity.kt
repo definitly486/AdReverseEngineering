@@ -678,7 +678,30 @@ private fun AdCoinApp(
         )
     }
 
-    if (state.tokenPresent) {
+
+    if (state.accountManagerOpen) {
+        AlertDialog(onDismissRequest = vm::closeAccountManager, title = { Text("Сохранённые аккаунты") },
+            text = { Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                state.savedAccounts.forEach { account ->
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text(account.email)
+                            account.userId?.let { Text("ID: $it", style = MaterialTheme.typography.bodySmall) }
+                            if (account.key == state.activeAccountKey) Text("Активный", style = MaterialTheme.typography.labelSmall)
+                        }
+                        if (account.key != state.activeAccountKey) TextButton(onClick = { vm.switchAccount(account.key) }) { Text("Выбрать") }
+                        TextButton(onClick = { vm.removeSavedAccount(account.key) }) { Text("Удалить") }
+                    }
+                }
+                if (state.savedAccounts.isEmpty()) Text("Нет сохранённых аккаунтов")
+            } },
+            confirmButton = { TextButton(onClick = vm::beginAddAccount) { Text("Добавить аккаунт") } },
+            dismissButton = { TextButton(onClick = vm::closeAccountManager) { Text("Закрыть") } })
+    }
+
+    if (state.addingAccount) {
+        LoginScreen(vm = vm, onCancel = vm::cancelAddAccount)
+    } else if (state.tokenPresent) {
         DashboardScreen(
             state = state,
             vm = vm,
@@ -924,6 +947,11 @@ private fun DashboardScreen(
 
         Spacer(modifier = Modifier.height(16.dp))
 
+        OutlinedButton(onClick = vm::openAccountManager, modifier = Modifier.fillMaxWidth()) {
+            Text("Аккаунты (${state.savedAccounts.size})")
+        }
+        Spacer(modifier = Modifier.height(12.dp))
+
         Text(
             "Просмотрено роликов: ${state.videosCompleted}",
             style = MaterialTheme.typography.bodyLarge
@@ -1052,7 +1080,7 @@ private fun BuildInfo() {
 }
 
 @Composable
-private fun LoginScreen(vm: AdCoinViewModel) {
+private fun LoginScreen(vm: AdCoinViewModel, onCancel: (() -> Unit)? = null) {
     val state by vm.state.collectAsState()
 
     Column(
@@ -1061,6 +1089,7 @@ private fun LoginScreen(vm: AdCoinViewModel) {
             .padding(16.dp),
         verticalArrangement = Arrangement.Center
     ) {
+        if (onCancel != null) TextButton(onClick = onCancel) { Text("Назад") }
         OutlinedTextField(
             value = state.email,
             onValueChange = vm::setEmail,
