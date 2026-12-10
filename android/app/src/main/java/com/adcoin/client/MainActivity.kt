@@ -433,7 +433,7 @@ class MainActivity : ComponentActivity() {
                     am force-stop --user "$androidUserId" com.pavloffmedev.dcn
                     sleep 1
 
-                    am start --user "$androidUserId" --windowingMode 5 -a android.intent.action.MAIN -c android.intent.category.LAUNCHER --ez freeform_relaunch true -p com.pavloffmedev.dcn
+                    am start --user "$androidUserId" --windowingMode 5 -n com.pavloffmedev.dcn/com.adcoin.client.MainActivity --ez freeform_relaunch true
                 """.trimIndent()
                 val process = Shizuku.newProcess(arrayOf("sh", "-c", command), null, null)
                 val output = process.inputStream.bufferedReader().use { it.readText() }
