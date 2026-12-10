@@ -91,6 +91,14 @@ class MainActivity : ComponentActivity() {
             )
         }
 
+        // Request Freeform as early as possible during startup. The relaunch
+        // carries EXTRA_FREEFORM_RELAUNCH so the second Activity instance does
+        // not request another relaunch.
+        if (!intent.getBooleanExtra(EXTRA_FREEFORM_RELAUNCH, false)) {
+            autoFreeformLaunchAttempted = true
+            requestFreeformLaunch()
+        }
+
         initializeAppLovin()
     }
 
@@ -187,15 +195,6 @@ class MainActivity : ComponentActivity() {
         super.onResume()
         isActivityResumed.value = true
 
-        // The launcher starts Activities fullscreen by default. Automatically move
-        // the first launch into Freeform; the marker prevents a relaunch loop.
-        if (!autoFreeformLaunchAttempted &&
-            !isInMultiWindowMode &&
-            !intent.getBooleanExtra(EXTRA_FREEFORM_RELAUNCH, false)
-        ) {
-            autoFreeformLaunchAttempted = true
-            window.decorView.post { requestFreeformLaunch() }
-        }
     }
 
     private fun requestFreeformLaunch() {
@@ -429,7 +428,7 @@ class MainActivity : ComponentActivity() {
                 val command = """
                     settings put global enable_freeform_support 1
                     settings put global force_resizable_activities 1
-                    am start --user "$androidUserId" --windowingMode 5 --activity-reorder-to-front --ez freeform_relaunch true -n com.pavloffmedev.dcn/com.adcoin.client.MainActivity
+                    am start --user "$androidUserId" --windowingMode 5 -a android.intent.action.MAIN -c android.intent.category.LAUNCHER --ez freeform_relaunch true -p com.pavloffmedev.dcn
                 """.trimIndent()
                 val process = Shizuku.newProcess(arrayOf("sh", "-c", command), null, null)
                 val output = process.inputStream.bufferedReader().use { it.readText() }
