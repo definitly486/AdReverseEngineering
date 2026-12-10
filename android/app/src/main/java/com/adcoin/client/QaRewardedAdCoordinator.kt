@@ -52,7 +52,7 @@ internal object QaRewardedAdCoordinator : MaxRewardedAdListener {
         val client = owner ?: return
         val activity = client.activity.get()
         if (activity == null || activity.isFinishing || activity.isDestroyed) { releaseOwnerLocked(); return }
-        val unit = BuildConfig.APPLOVIN_QA_REWARDED_AD_UNIT_ID
+        val unit = BuildConfig.APPLOVIN_REWARDED_AD_UNIT_ID
         if (unit.isBlank()) {
             client.callback.onLoadFailed("APPLOVIN_REWARDED_AD_UNIT_ID не задан")
             releaseOwnerLocked(); return
