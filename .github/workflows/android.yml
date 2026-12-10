@@ -16,7 +16,7 @@ permissions:
   contents: write
 
 concurrency:
-  group: android-release-${{ github.ref }}
+  group: android-release-publish-latest
   cancel-in-progress: false
 
 jobs:
@@ -111,20 +111,20 @@ jobs:
           if-no-files-found: error
           retention-days: 30
 
-      - name: Publish GitHub Release
-        if: startsWith(github.ref, 'refs/tags/v')
+      - name: Publish latest GitHub Release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: ${{ github.ref_name }}
-          name: AdReverseEngineering ${{ github.ref_name }}
+          # Уникальный тег для каждой сборки; make_latest переносит Latest на новый релиз.
+          tag_name: adreverse-${{ github.run_number }}-${{ github.sha }}
+          name: Latest build
           target_commitish: ${{ github.sha }}
           body: |
-            Автоматический релиз AdReverseEngineering.
+            Автоматическая подписанная сборка AdReverseEngineering.
 
-            Commit: ${{ github.sha }}
-            Branch/ref: ${{ github.ref_name }}
-            APK подписан release-keystore.
+            Коммит: ${{ github.sha }}
+            Ветка/ref: ${{ github.ref_name }}
+            APK: ${{ env.RELEASE_APK }}
           files: ${{ env.RELEASE_APK }}
           fail_on_unmatched_files: true
-          generate_release_notes: true
+          generate_release_notes: false
           make_latest: true
