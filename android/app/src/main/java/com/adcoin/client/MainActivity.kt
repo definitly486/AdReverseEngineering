@@ -36,7 +36,6 @@ class MainActivity : ComponentActivity() {
     private val isActivityResumed = mutableStateOf(false)
 
     private var adCoinViewModel: AdCoinViewModel? = null
-    private var autoFreeformLaunchAttempted = false
 
     private val currentProfileId: Int
         get() = android.os.Process.myUid() / 100000
@@ -95,7 +94,6 @@ class MainActivity : ComponentActivity() {
         // carries EXTRA_FREEFORM_RELAUNCH so the second Activity instance does
         // not request another relaunch.
         if (!intent.getBooleanExtra(EXTRA_FREEFORM_RELAUNCH, false)) {
-            autoFreeformLaunchAttempted = true
             requestFreeformLaunch()
         }
 
