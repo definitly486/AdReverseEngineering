@@ -5,6 +5,7 @@ import android.content.ContentValues
 import android.database.Cursor
 import android.net.Uri
 import android.os.Bundle
+import android.os.SystemClock
 
 /**
  * Slot allocator hosted in the default app process. Other QA processes use
@@ -12,6 +13,7 @@ import android.os.Bundle
  */
 class QaSlotProvider : ContentProvider() {
     private val activeSlots = mutableSetOf<Int>()
+    private val slotCooldownUntil = mutableMapOf<Int, Long>()
 
     override fun onCreate(): Boolean = true
 
@@ -19,14 +21,21 @@ class QaSlotProvider : ContentProvider() {
         return synchronized(activeSlots) {
             when (method) {
                 METHOD_RESERVE -> {
+                    val now = SystemClock.elapsedRealtime()
                     val slot = (0 until QaWindowSlots.MAX_WINDOWS)
-                        .firstOrNull { it !in activeSlots }
-                    if (slot != null) activeSlots += slot
+                        .firstOrNull { it !in activeSlots && now >= (slotCooldownUntil[it] ?: 0L) }
+                    if (slot != null) {
+                        activeSlots += slot
+                        slotCooldownUntil.remove(slot)
+                    }
                     Bundle().apply { putInt(KEY_SLOT, slot ?: -1) }
                 }
                 METHOD_RELEASE -> {
                     val slot = extras?.getInt(KEY_SLOT, -1) ?: -1
-                    if (slot >= 0) activeSlots.remove(slot)
+                    if (slot >= 0) {
+                        activeSlots.remove(slot)
+                        slotCooldownUntil[slot] = SystemClock.elapsedRealtime() + QA_SLOT_COOLDOWN_MS
+                    }
                     Bundle().apply { putBoolean(KEY_RELEASED, slot >= 0) }
                 }
                 else -> null
@@ -47,5 +56,6 @@ class QaSlotProvider : ContentProvider() {
         const val METHOD_RELEASE = "release_qa_slot"
         const val KEY_SLOT = "slot"
         const val KEY_RELEASED = "released"
+        private const val QA_SLOT_COOLDOWN_MS = 1_000L
     }
 }
