@@ -23,7 +23,7 @@ Set these Gradle properties or environment variables when building:
 - `APPLOVIN_REWARDED_AD_UNIT_ID`
 - `APPLOVIN_QA_REWARDED_AD_UNIT_ID` (optional; one shared test-only MAX rewarded ad unit ID for every QA window)
 
-The MAX SDK key and production rewarded ad-unit ID are intentionally not committed to source control. Configure them as GitHub Actions secrets for CI. Configure the optional QA ID as a separate secret only when testing QA windows; all windows share this same test ID, which must differ from the production ad-unit ID.
+The MAX SDK key and production rewarded ad-unit ID are intentionally not committed to source control. Configure them as GitHub Actions secrets for CI. The QA ad-unit ID is optional; when it is omitted, the production rewarded ad-unit ID is used. The app does not compare QA and production IDs, so either setting may contain the same value.
 
 ## GitHub Actions signing
 
@@ -87,4 +87,4 @@ the isolated MAX task removal.
 
 All QA windows use the same `APPLOVIN_QA_REWARDED_AD_UNIT_ID`. One in-process coordinator owns the shared MAX rewarded object and listener; only one QA window can own a load/show operation at a time. Other windows wait in a queue, and callbacks are routed only to the current owner. This is intentionally serialized: MAX rewarded ads are fullscreen and this implementation does not claim simultaneous fullscreen playback.
 
-QA activities receive only an account label and a short local account-key tag for identification. They do not receive account tokens, call AdCoin APIs, or forward MAX reward callbacks to the production reward pipeline. Use a test-only placement distinct from `APPLOVIN_REWARDED_AD_UNIT_ID`.
+QA activities receive only an account label and a short local account-key tag for identification. They do not receive account tokens, call AdCoin APIs, or forward MAX reward callbacks to the production reward pipeline. The QA placement may be the same as `APPLOVIN_REWARDED_AD_UNIT_ID`; no equality check is performed.
