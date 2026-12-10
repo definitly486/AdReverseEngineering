@@ -338,3 +338,4 @@ open class QaWindowActivity : Activity(), QaRewardedAdCoordinator.Callback {
 class QaProcess1Activity : QaWindowActivity()
 class QaProcess2Activity : QaWindowActivity()
 class QaProcess3Activity : QaWindowActivity()
+class QaProcess4Activity : QaWindowActivity()
