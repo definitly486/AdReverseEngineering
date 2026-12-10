@@ -42,8 +42,8 @@ class MultiWindowQaActivity : Activity(), QaRewardedAdCoordinator.Callback {
             rewardApi = AdCoinApi(rewardStore!!)
         }
         status = TextView(this).apply { textSize = 13f; setTextColor(Color.WHITE); setPadding(12,12,12,12) }
-        loadButton = Button(this).apply { text = if (realRewardMode) "Загрузить настоящую рекламу" else "Загрузить тестовую рекламу"; setOnClickListener { requestTestAd() } }
-        showButton = Button(this).apply { text = if (realRewardMode) "Показать рекламу с наградой" else "Показать тестовую рекламу"; isEnabled = false; setOnClickListener { QaRewardedAdCoordinator.requestShow(qaWindowId) } }
+        loadButton = Button(this).apply { text = if (realRewardMode) "Загрузить LIVE-рекламу" else "Загрузить рекламу (без награды)"; setOnClickListener { requestTestAd() } }
+        showButton = Button(this).apply { text = if (realRewardMode) "Показать LIVE с наградой" else "Показать рекламу без награды"; isEnabled = false; setOnClickListener { QaRewardedAdCoordinator.requestShow(qaWindowId) } }
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL; setPadding(10,10,10,10); setBackgroundColor(Color.rgb(32,42,54))
             addView(status, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,0,1f))
@@ -54,7 +54,7 @@ class MultiWindowQaActivity : Activity(), QaRewardedAdCoordinator.Callback {
         val unit = BuildConfig.APPLOVIN_REWARDED_AD_UNIT_ID
         if (unit.isBlank()) {
             loadButton.isEnabled = false; renderStatus("APPLOVIN_REWARDED_AD_UNIT_ID не задан.")
-        } else renderStatus(if (realRewardMode) "Режим REAL: награда будет сверена с балансом выбранного аккаунта AdCoin." else "Режим TEST: callback награды будет проигнорирован; баланс не изменяется.")
+        } else renderStatus(if (realRewardMode) "LIVE: используется production ad unit; награда сверяется с балансом выбранного аккаунта AdCoin." else "NO-REWARD: используется тот же production ad unit; reward callback игнорируется, баланс не меняется. Это не MAX test ad.")
         Log.i(TAG, "QA_WINDOW_CREATE id=$qaWindowId taskId=$taskId slot=$slot accountTag=$accountKeyTag adUnitHash=${hash(unit)}")
         if (intent.getBooleanExtra(EXTRA_AUTO_LOAD, false) && unit.isNotBlank()) {
             // A replacement Freeform window should be ready to use without
@@ -82,7 +82,7 @@ class MultiWindowQaActivity : Activity(), QaRewardedAdCoordinator.Callback {
             loadButton.isEnabled = false
             if (!realRewardMode) {
                 showButton.isEnabled = true
-                renderStatus("Тестовая реклама загружена. Reward callback будет проигнорирован.")
+                renderStatus("Реклама загружена из общего production ad unit. Reward callback будет проигнорирован; объявление не становится тестовым.")
             } else {
                 showButton.isEnabled = false
                 renderStatus("Реклама загружена. Получаю исходный баланс выбранного аккаунта перед показом…")
@@ -116,7 +116,7 @@ class MultiWindowQaActivity : Activity(), QaRewardedAdCoordinator.Callback {
     override fun onLoadFailed(message: String) = runOnUiThread { loadButton.isEnabled = true; showButton.isEnabled = false; renderStatus("Ошибка загрузки: $message") }
     override fun onDisplayed() = runOnUiThread {
         rewardCheckStarted = false
-        renderStatus(if (realRewardMode) "Настоящая реклама отображается. Ожидаю reward callback MAX…" else "Тестовая реклама отображается в окне $qaWindowId.")
+        renderStatus(if (realRewardMode) "Настоящая реклама отображается. Ожидаю reward callback MAX…" else "Реклама из общего production ad unit отображается в окне $qaWindowId; reward callback будет проигнорирован.")
     }
     override fun onDisplayFailed(message: String) = runOnUiThread {
         loadButton.isEnabled = true
@@ -212,7 +212,7 @@ class MultiWindowQaActivity : Activity(), QaRewardedAdCoordinator.Callback {
         if (!::status.isInitialized) return
         val bounds = android.graphics.Rect(); window.decorView.getWindowVisibleDisplayFrame(bounds)
         status.text = """
-            MULTI-WINDOW QA / ${if (realRewardMode) "REAL REWARD" else "TEST ADS"}
+            MULTI-WINDOW QA / ${if (realRewardMode) "LIVE + REAL REWARD" else "LIVE INVENTORY / NO REWARD"}
             Account: $accountLabel
             Account tag: $accountKeyTag
             Window: $qaWindowId
@@ -223,9 +223,9 @@ class MultiWindowQaActivity : Activity(), QaRewardedAdCoordinator.Callback {
 
             $message
 
-            QA windows share one MAX rewarded-ad instance and serialize loading/showing.
+            QA windows share one MAX rewarded-ad instance, one production ad unit, and serialize loading/showing. MAX Test Mode is SDK-wide, not per QA window.
             MAX may reject concurrent fullscreen playback with error -23.
-            ${if (realRewardMode) "Real reward is verified against the selected account balance." else "Test reward callbacks never update AdCoin balance or rewards."}
+            ${if (realRewardMode) "LIVE inventory. Reward is verified against the selected account balance." else "Same LIVE inventory. Reward callbacks are ignored; this slot does not request MAX test ads."}
         """.trimIndent()
     }
     private fun hash(value: String): String = MessageDigest.getInstance("SHA-256").digest(value.toByteArray()).take(6).joinToString("") { "%02x".format(it) }
