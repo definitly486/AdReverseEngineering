@@ -232,13 +232,16 @@ internal object QaRewardedAdCoordinator : MaxRewardedAdListener {
         callback?.onRewardIgnored(reward.label, reward.amount)
     }
 
-    @Synchronized
     fun release(windowId: String) {
-        windows.remove(windowId)
-        pendingLoads.remove(windowId)
-        if (readyWindow == windowId) readyWindow = null
-        // Keep active loading/showing IDs until MAX reports their terminal callback.
-        Log.i(TAG, "QA_AD_WINDOW_RELEASE window=$windowId")
+        synchronized(this) {
+            windows.remove(windowId)
+            pendingLoads.remove(windowId)
+            if (readyWindow == windowId) readyWindow = null
+            // Keep active loading/showing IDs until MAX reports their terminal callback.
+            Log.i(TAG, "QA_AD_WINDOW_RELEASE window=$windowId")
+        }
+        // If this window owned a ready ad, hand it to the next queued window.
+        startPendingLoad()
     }
 
     private fun startPendingLoad() {
