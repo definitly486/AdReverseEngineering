@@ -52,7 +52,6 @@ class MultiWindowQaActivity : Activity(), QaRewardedAdCoordinator.Callback {
             }
         }
     }
-    override fun onQueued(position: Int) = runOnUiThread { renderStatus(if (position == 0) "Это окно владеет общей MAX-сессией." else "Ожидание в очереди: $position") }
     override fun onLoaded() = runOnUiThread { loadButton.isEnabled = false; showButton.isEnabled = true; renderStatus("Тестовая реклама загружена. Нажмите показ.") }
     override fun onLoadFailed(message: String) = runOnUiThread { loadButton.isEnabled = true; showButton.isEnabled = false; renderStatus("Ошибка загрузки: $message") }
     override fun onDisplayed() = runOnUiThread { renderStatus("Тестовая реклама отображается в окне $qaWindowId.") }
