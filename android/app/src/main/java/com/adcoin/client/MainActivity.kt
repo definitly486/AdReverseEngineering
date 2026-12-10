@@ -318,10 +318,15 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun launchQaWindow(account: SavedAccount) {
-        val slot = QaWindowSlots.reserve()
+        val slot = QaWindowSlots.reserve(this)
         if (slot == null) { showToast("Уже открыто максимальное число QA-окон: ${QaWindowSlots.MAX_WINDOWS}"); return }
         try {
-            val intent = Intent(this, MultiWindowQaActivity::class.java).apply {
+            val launcher = when (slot) {
+                0 -> QaProcess1Activity::class.java
+                1 -> QaProcess2Activity::class.java
+                else -> QaProcess3Activity::class.java
+            }
+            val intent = Intent(this, launcher).apply {
                 putExtra(MultiWindowQaActivity.EXTRA_SLOT, slot)
                 putExtra(MultiWindowQaActivity.EXTRA_ACCOUNT_LABEL, account.email)
                 putExtra(MultiWindowQaActivity.EXTRA_ACCOUNT_TAG, account.key.take(8))
@@ -333,7 +338,7 @@ class MainActivity : ComponentActivity() {
             startActivity(intent)
             showToast("QA-окно для ${account.email} запущено")
         } catch (error: Exception) {
-            QaWindowSlots.release(slot)
+            QaWindowSlots.release(this, slot)
             Log.e(TAG, "Unable to launch QA window", error)
             showToast("Не удалось открыть QA-окно: ${error.message}")
         }
