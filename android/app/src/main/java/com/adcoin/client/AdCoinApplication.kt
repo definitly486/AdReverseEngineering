@@ -16,20 +16,41 @@ import android.webkit.WebView
 class AdCoinApplication : Application() {
 
     /**
-     * Android 9+ permits WebView in multiple app processes only when each secondary
-     * process uses a distinct data directory. MAX renders fullscreen ads with WebView,
-     * so configure the suffix before any SDK/Activity can initialize WebView.
+     * Experimental: explicitly prohibit WebView use only in the isolated MAX QA processes.
+     *
+     * This must run before super.attachBaseContext() and before MAX SDK initialization.
+     * If MAX requires WebView for an ad creative, loading/showing that creative may fail;
+     * this branch is intentionally isolated so the behavior can be tested without
+     * changing the working multi-process branch.
+     *
+     * WebView.disableWebView() is available from Android 9 (API 28). Older versions
+     * cannot use this public process-level switch and are left unchanged.
      */
     override fun attachBaseContext(base: Context) {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-            val processName = Application.getProcessName()
-            if (processName != base.packageName) {
-                val processSuffix = processName.substringAfterLast(':')
-                    .replace(Regex("[^A-Za-z0-9_-]"), "_")
-                WebView.setDataDirectorySuffix("adreverse_$processSuffix")
-                Log.i(TAG, "WEBVIEW_DATA_DIRECTORY_ISOLATED process=$processName suffix=adreverse_$processSuffix")
+        val processName = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            Application.getProcessName()
+        } else {
+            ""
+        }
+
+        val processSuffix = processName.substringAfterLast(':')
+        val isMaxQaProcess = processSuffix in MAX_QA_PROCESSES
+
+        if (isMaxQaProcess) {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                WebView.disableWebView()
+                Log.w(
+                    TAG,
+                    "WEBVIEW_DISABLED_FOR_MAX_PROCESS process=$processName pid=${android.os.Process.myPid()}"
+                )
+            } else {
+                Log.w(
+                    TAG,
+                    "WEBVIEW_DISABLE_UNSUPPORTED process=$processName sdk=${Build.VERSION.SDK_INT}; keeping default behavior"
+                )
             }
         }
+
         super.attachBaseContext(base)
     }
 
@@ -66,5 +87,6 @@ class AdCoinApplication : Application() {
 
     companion object {
         private const val TAG = "AdReverse.Process"
+        private val MAX_QA_PROCESSES = setOf("qa1", "qa2", "qa3")
     }
 }
