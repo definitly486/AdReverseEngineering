@@ -172,7 +172,7 @@ internal object QaRewardedAdCoordinator : MaxRewardedAdListener {
             readyWindow = if (state != null) owner else null
             callback = state?.callback
         }
-        Log.i(TAG, "QA_AD_LOADED window=$owner")
+        Log.i(TAG, "QA_MAX_AD_LOADED_CONFIRMED window=$owner adUnit=${ad.adUnitId} network=${ad.networkName} creative=${ad.creativeId}")
         if (callback != null) callback.onLoaded() else startPendingLoad()
     }
 
@@ -192,6 +192,8 @@ internal object QaRewardedAdCoordinator : MaxRewardedAdListener {
     }
 
     override fun onAdDisplayed(ad: MaxAd) {
+        val owner = synchronized(this) { showingWindow }
+        Log.i(TAG, "QA_MAX_AD_SHOWN_CONFIRMED window=$owner adUnit=${ad.adUnitId} network=${ad.networkName} creative=${ad.creativeId}")
         val callback = synchronized(this) { showingWindow?.let { windows[it]?.callback } }
         callback?.onDisplayed()
     }
@@ -228,6 +230,8 @@ internal object QaRewardedAdCoordinator : MaxRewardedAdListener {
     }
 
     override fun onUserRewarded(ad: MaxAd, reward: MaxReward) {
+        val owner = synchronized(this) { showingWindow }
+        Log.i(TAG, "QA_MAX_REWARD_CALLBACK_CONFIRMED window=$owner adUnit=${ad.adUnitId} network=${ad.networkName} creative=${ad.creativeId} label=${reward.label} amount=${reward.amount}")
         val callback = synchronized(this) { showingWindow?.let { windows[it]?.callback } }
         callback?.onRewarded(reward.label, reward.amount)
     }
