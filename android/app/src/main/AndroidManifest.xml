@@ -30,20 +30,20 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
-        <!-- All QA windows intentionally share the default app process and one MAX SDK instance. -->
-        <activity android:name=".QaProcess1Activity"
+        <!-- Each QA slot runs in its own process. This gives every window an independent MAX rewarded instance while keeping one installed APK and the same Ad Unit ID. WebView data directories are isolated in AdCoinApplication.attachBaseContext(). -->
+        <activity android:name=".QaProcess1Activity" android:process=":qa1"
             android:documentLaunchMode="always" android:exported="false"
             android:resizeableActivity="true" android:taskAffinity="com.pavloffmedev.dcn.qa1">
             <layout android:defaultWidth="280dp" android:defaultHeight="360dp"
                 android:minWidth="200dp" android:minHeight="220dp" />
         </activity>
-        <activity android:name=".QaProcess2Activity"
+        <activity android:name=".QaProcess2Activity" android:process=":qa2"
             android:documentLaunchMode="always" android:exported="false"
             android:resizeableActivity="true" android:taskAffinity="com.pavloffmedev.dcn.qa2">
             <layout android:defaultWidth="280dp" android:defaultHeight="360dp"
                 android:minWidth="200dp" android:minHeight="220dp" />
         </activity>
-        <activity android:name=".QaProcess3Activity"
+        <activity android:name=".QaProcess3Activity" android:process=":qa3"
             android:documentLaunchMode="always" android:exported="false"
             android:resizeableActivity="true" android:taskAffinity="com.pavloffmedev.dcn.qa3">
             <layout android:defaultWidth="280dp" android:defaultHeight="360dp"
