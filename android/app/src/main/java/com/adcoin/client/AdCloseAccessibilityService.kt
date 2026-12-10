@@ -1264,7 +1264,7 @@ class AdCloseAccessibilityService : AccessibilityService() {
         private const val VISUAL_SCAN_INTERVAL_MS = 1200L
         private const val BLACK_SCAN_INTERVAL_MS = 5_000L
         private const val BLACK_WATCHDOG_INTERVAL_MS = 5_000L
-        private const val BLACK_CONTENT_CLOSE_DELAY_MS = 20_000L
+        private const val BLACK_CONTENT_CLOSE_DELAY_MS = 45_000L
         private const val SCREENSHOT_MIN_INTERVAL_MS = 5_000L
         private const val SCREENSHOT_TIMEOUT_MS = 15_000L
         private const val SYSTEM_CAPTION_SEARCH_HEIGHT_PX = 120
