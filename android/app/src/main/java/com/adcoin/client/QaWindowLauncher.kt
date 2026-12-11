@@ -30,7 +30,8 @@ object QaWindowLauncher {
                 0 -> QaProcess1Activity::class.java
                 1 -> QaProcess2Activity::class.java
                 2 -> QaProcess3Activity::class.java
-                else -> QaProcess4Activity::class.java
+                3 -> QaProcess4Activity::class.java
+                else -> QaProcess5Activity::class.java
             }
             val intent = Intent(context, targetActivity).apply {
                 putExtra(QaWindowActivity.EXTRA_SLOT, slot)
