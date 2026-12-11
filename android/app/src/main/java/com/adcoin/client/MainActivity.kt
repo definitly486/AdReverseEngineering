@@ -987,6 +987,25 @@ private fun DashboardScreen(
             modifier = Modifier.fillMaxWidth()
         )
         Spacer(modifier = Modifier.height(8.dp))
+        Button(
+            onClick = {
+                state.savedAccounts.take(QaWindowSlots.MAX_WINDOWS).forEach { account ->
+                    onLaunchQaWindow(account)
+                }
+            },
+            enabled = state.savedAccounts.size >= QaWindowSlots.MAX_WINDOWS,
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Text("Запустить все 5 QA-окон")
+        }
+        if (state.savedAccounts.size < QaWindowSlots.MAX_WINDOWS) {
+            Text(
+                "Для одновременного запуска пяти окон сохраните пять аккаунтов.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+        Spacer(modifier = Modifier.height(8.dp))
         state.savedAccounts.forEach { account ->
             Card(modifier = Modifier.fillMaxWidth()) {
                 Column(
