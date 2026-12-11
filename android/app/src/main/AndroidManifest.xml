@@ -121,6 +121,96 @@
             <layout android:defaultWidth="120dp" android:defaultHeight="150dp"
                 android:minWidth="90dp" android:minHeight="120dp" />
         </activity>
+        <activity android:name=".QaProcess16Activity" android:process=":qa16"
+            android:documentLaunchMode="always" android:exported="false"
+            android:resizeableActivity="true" android:taskAffinity="com.pavloffmedev.dcn.qa16">
+            <layout android:defaultWidth="120dp" android:defaultHeight="150dp"
+                android:minWidth="90dp" android:minHeight="120dp" />
+        </activity>
+        <activity android:name=".QaProcess17Activity" android:process=":qa17"
+            android:documentLaunchMode="always" android:exported="false"
+            android:resizeableActivity="true" android:taskAffinity="com.pavloffmedev.dcn.qa17">
+            <layout android:defaultWidth="120dp" android:defaultHeight="150dp"
+                android:minWidth="90dp" android:minHeight="120dp" />
+        </activity>
+        <activity android:name=".QaProcess18Activity" android:process=":qa18"
+            android:documentLaunchMode="always" android:exported="false"
+            android:resizeableActivity="true" android:taskAffinity="com.pavloffmedev.dcn.qa18">
+            <layout android:defaultWidth="120dp" android:defaultHeight="150dp"
+                android:minWidth="90dp" android:minHeight="120dp" />
+        </activity>
+        <activity android:name=".QaProcess19Activity" android:process=":qa19"
+            android:documentLaunchMode="always" android:exported="false"
+            android:resizeableActivity="true" android:taskAffinity="com.pavloffmedev.dcn.qa19">
+            <layout android:defaultWidth="120dp" android:defaultHeight="150dp"
+                android:minWidth="90dp" android:minHeight="120dp" />
+        </activity>
+        <activity android:name=".QaProcess20Activity" android:process=":qa20"
+            android:documentLaunchMode="always" android:exported="false"
+            android:resizeableActivity="true" android:taskAffinity="com.pavloffmedev.dcn.qa20">
+            <layout android:defaultWidth="120dp" android:defaultHeight="150dp"
+                android:minWidth="90dp" android:minHeight="120dp" />
+        </activity>
+        <activity android:name=".QaProcess21Activity" android:process=":qa21"
+            android:documentLaunchMode="always" android:exported="false"
+            android:resizeableActivity="true" android:taskAffinity="com.pavloffmedev.dcn.qa21">
+            <layout android:defaultWidth="120dp" android:defaultHeight="150dp"
+                android:minWidth="90dp" android:minHeight="120dp" />
+        </activity>
+        <activity android:name=".QaProcess22Activity" android:process=":qa22"
+            android:documentLaunchMode="always" android:exported="false"
+            android:resizeableActivity="true" android:taskAffinity="com.pavloffmedev.dcn.qa22">
+            <layout android:defaultWidth="120dp" android:defaultHeight="150dp"
+                android:minWidth="90dp" android:minHeight="120dp" />
+        </activity>
+        <activity android:name=".QaProcess23Activity" android:process=":qa23"
+            android:documentLaunchMode="always" android:exported="false"
+            android:resizeableActivity="true" android:taskAffinity="com.pavloffmedev.dcn.qa23">
+            <layout android:defaultWidth="120dp" android:defaultHeight="150dp"
+                android:minWidth="90dp" android:minHeight="120dp" />
+        </activity>
+        <activity android:name=".QaProcess24Activity" android:process=":qa24"
+            android:documentLaunchMode="always" android:exported="false"
+            android:resizeableActivity="true" android:taskAffinity="com.pavloffmedev.dcn.qa24">
+            <layout android:defaultWidth="120dp" android:defaultHeight="150dp"
+                android:minWidth="90dp" android:minHeight="120dp" />
+        </activity>
+        <activity android:name=".QaProcess25Activity" android:process=":qa25"
+            android:documentLaunchMode="always" android:exported="false"
+            android:resizeableActivity="true" android:taskAffinity="com.pavloffmedev.dcn.qa25">
+            <layout android:defaultWidth="120dp" android:defaultHeight="150dp"
+                android:minWidth="90dp" android:minHeight="120dp" />
+        </activity>
+        <activity android:name=".QaProcess26Activity" android:process=":qa26"
+            android:documentLaunchMode="always" android:exported="false"
+            android:resizeableActivity="true" android:taskAffinity="com.pavloffmedev.dcn.qa26">
+            <layout android:defaultWidth="120dp" android:defaultHeight="150dp"
+                android:minWidth="90dp" android:minHeight="120dp" />
+        </activity>
+        <activity android:name=".QaProcess27Activity" android:process=":qa27"
+            android:documentLaunchMode="always" android:exported="false"
+            android:resizeableActivity="true" android:taskAffinity="com.pavloffmedev.dcn.qa27">
+            <layout android:defaultWidth="120dp" android:defaultHeight="150dp"
+                android:minWidth="90dp" android:minHeight="120dp" />
+        </activity>
+        <activity android:name=".QaProcess28Activity" android:process=":qa28"
+            android:documentLaunchMode="always" android:exported="false"
+            android:resizeableActivity="true" android:taskAffinity="com.pavloffmedev.dcn.qa28">
+            <layout android:defaultWidth="120dp" android:defaultHeight="150dp"
+                android:minWidth="90dp" android:minHeight="120dp" />
+        </activity>
+        <activity android:name=".QaProcess29Activity" android:process=":qa29"
+            android:documentLaunchMode="always" android:exported="false"
+            android:resizeableActivity="true" android:taskAffinity="com.pavloffmedev.dcn.qa29">
+            <layout android:defaultWidth="120dp" android:defaultHeight="150dp"
+                android:minWidth="90dp" android:minHeight="120dp" />
+        </activity>
+        <activity android:name=".QaProcess30Activity" android:process=":qa30"
+            android:documentLaunchMode="always" android:exported="false"
+            android:resizeableActivity="true" android:taskAffinity="com.pavloffmedev.dcn.qa30">
+            <layout android:defaultWidth="120dp" android:defaultHeight="150dp"
+                android:minWidth="90dp" android:minHeight="120dp" />
+        </activity>
         <activity android:name=".StopReasonActivity" android:exported="false"
             android:excludeFromRecents="true" android:finishOnTaskLaunch="false"
             android:theme="@android:style/Theme.Material.Light.Dialog.Alert"
