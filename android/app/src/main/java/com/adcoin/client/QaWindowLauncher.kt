@@ -62,6 +62,11 @@ object QaWindowLauncher {
                 32 -> QaProcess33Activity::class.java
                 33 -> QaProcess34Activity::class.java
                 34 -> QaProcess35Activity::class.java
+                35 -> QaProcess36Activity::class.java
+                36 -> QaProcess37Activity::class.java
+                37 -> QaProcess38Activity::class.java
+                38 -> QaProcess39Activity::class.java
+                39 -> QaProcess40Activity::class.java
                 else -> throw IllegalStateException("Unsupported QA slot: $slot")
             }
             val intent = Intent(context, targetActivity).apply {
