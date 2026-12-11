@@ -164,8 +164,15 @@ open class QaWindowActivity : Activity(), QaRewardedAdCoordinator.Callback {
                 return@launch
             }
             balanceBeforeAd = wallet.balance
-            if (wallet.userId.isNullOrBlank()) {
-                renderStatus("У аккаунта AdCoin отсутствует user ID. Загрузка MAX остановлена, чтобы не использовать идентификатор другого аккаунта.")
+            // Prefer the ID returned by this account's API response. If the
+            // response omits it, use only the ID already persisted under this
+            // exact fixed account key; never read the globally active account.
+            rewardStore?.updateUserId(wallet.userId)
+            val resolvedUserId = wallet.userId?.takeIf { it.isNotBlank() }
+                ?: rewardStore?.userId()?.takeIf { it.isNotBlank() }
+            if (resolvedUserId.isNullOrBlank()) {
+                Log.e(TAG, "QA_ACCOUNT_USER_ID_MISSING window=$qaWindowId accountTag=$accountKeyTag storedUserIdPresent=${!rewardStore?.userId().isNullOrBlank()}")
+                renderStatus("У этого аккаунта AdCoin отсутствует user ID. Откройте аккаунт в главном окне и дождитесь обновления данных. Загрузка MAX остановлена.")
                 return@launch
             }
             MaxSdkInitializer.initialize(this@QaWindowActivity, sdkKey) { error ->
@@ -174,8 +181,8 @@ open class QaWindowActivity : Activity(), QaRewardedAdCoordinator.Callback {
                     if (error != null) {
                         renderStatus("Ошибка инициализации MAX: ${error.message}")
                     } else {
-                        Log.i(TAG, "QA_MAX_PROCESS_READY window=$qaWindowId pid=${android.os.Process.myPid()} accountUserIdPresent=${!wallet.userId.isNullOrBlank()}")
-                        QaRewardedAdCoordinator.requestLoad(this@QaWindowActivity, qaWindowId, this@QaWindowActivity, wallet.userId)
+                        Log.i(TAG, "QA_MAX_PROCESS_READY window=$qaWindowId pid=${android.os.Process.myPid()} accountUserIdPresent=true source=${if (!wallet.userId.isNullOrBlank()) "api" else "stored-account"}")
+                        QaRewardedAdCoordinator.requestLoad(this@QaWindowActivity, qaWindowId, this@QaWindowActivity, resolvedUserId)
                     }
                 }
             }
