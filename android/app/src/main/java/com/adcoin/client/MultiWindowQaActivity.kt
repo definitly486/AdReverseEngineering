@@ -151,7 +151,16 @@ open class QaWindowActivity : Activity(), QaRewardedAdCoordinator.Callback {
             releaseBalanceFetchKeepAwake("balance response received")
             val wallet = walletResult.getOrNull()
             if (wallet?.balance == null) {
-                renderStatus("Не удалось получить исходный баланс AdCoin. Показ остановлен: ${walletResult.exceptionOrNull()?.message ?: "баланс отсутствует"}.")
+                val error = walletResult.exceptionOrNull()
+                renderStatus("Не удалось получить исходный баланс AdCoin. Показ остановлен: ${error?.message ?: "баланс отсутствует"}.")
+                if (isNetworkConnectionError(error)) {
+                    Log.w(TAG, "QA_BALANCE_NETWORK_ERROR_RESTART window=$qaWindowId accountTag=$accountKeyTag", error)
+                    closeAndScheduleQaRelaunch(
+                        reason = "AdCoin balance network connection failed",
+                        force = true,
+                        delayMs = QA_NETWORK_RELAUNCH_DELAY_MS
+                    )
+                }
                 return@launch
             }
             balanceBeforeAd = wallet.balance
@@ -265,7 +274,11 @@ open class QaWindowActivity : Activity(), QaRewardedAdCoordinator.Callback {
         super.onDestroy()
     }
 
-    private fun closeAndScheduleQaRelaunch(reason: String, force: Boolean = false) {
+    private fun closeAndScheduleQaRelaunch(
+        reason: String,
+        force: Boolean = false,
+        delayMs: Long = QA_AUTO_RELAUNCH_DELAY_MS
+    ) {
         if (autoRelaunchScheduled || (!autoRelaunchAfterClose && !force) || !realRewardMode ||
             accountKey.isBlank() || isFinishing || isDestroyed
         ) return
@@ -274,14 +287,14 @@ open class QaWindowActivity : Activity(), QaRewardedAdCoordinator.Callback {
         val savedLabel = accountLabel
         val savedTag = accountKeyTag
         val savedKey = accountKey
-        Log.i(TAG, "QA_AUTO_RELAUNCH_SCHEDULED window=$qaWindowId delayMs=$QA_AUTO_RELAUNCH_DELAY_MS reason=$reason")
+        Log.i(TAG, "QA_AUTO_RELAUNCH_SCHEDULED window=$qaWindowId delayMs=$delayMs reason=$reason")
         // Keep this Activity/process alive during the cooldown. If the task is
         // removed first, Android may kill :qaN and its Handler before the
         // callback can invoke the same launcher used by the account button.
         qaWatchdogHandler.postDelayed({
             if (!autoRelaunchScheduled || isFinishing || isDestroyed) return@postDelayed
             launchReplacementQaWindow(savedLabel, savedTag, savedKey)
-        }, QA_AUTO_RELAUNCH_DELAY_MS)
+        }, delayMs)
     }
 
     private fun launchReplacementQaWindow(label: String, tag: String, key: String) {
@@ -347,6 +360,21 @@ open class QaWindowActivity : Activity(), QaRewardedAdCoordinator.Callback {
         Log.i(TAG, "QA_BALANCE_FETCH_KEEP_AWAKE_RELEASED window=$qaWindowId reason=$reason")
     }
 
+    private fun isNetworkConnectionError(error: Throwable?): Boolean {
+        if (error == null) return false
+        return generateSequence(error) { it.cause }.any { cause ->
+            val type = cause.javaClass.name
+            val message = cause.message.orEmpty().lowercase()
+            type.contains("IOException") ||
+                type.contains("SocketTimeoutException") ||
+                type.contains("UnknownHostException") ||
+                message.contains("failed to connect") ||
+                message.contains("timed out") ||
+                message.contains("timeout") ||
+                message.contains("unable to resolve host")
+        }
+    }
+
     private fun clearQaAdWatchdog(reason: String) {
         qaAdDisplayedAt = 0L
         qaWatchdogHandler.removeCallbacks(qaAdWatchdog)
@@ -375,6 +403,7 @@ open class QaWindowActivity : Activity(), QaRewardedAdCoordinator.Callback {
         private const val QA_AD_DISPLAY_TIMEOUT_MS = 50_000L
         private const val QA_WATCHDOG_INTERVAL_MS = 1_000L
         private const val QA_AUTO_RELAUNCH_DELAY_MS = 1_000L
+        private const val QA_NETWORK_RELAUNCH_DELAY_MS = 5_000L
         private const val QA_SLOT_RETRY_DELAY_MS = 250L
         private const val BALANCE_FETCH_WAKELOCK_TIMEOUT_MS = 300_000L
     }
