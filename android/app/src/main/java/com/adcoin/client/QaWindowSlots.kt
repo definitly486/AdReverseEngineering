@@ -6,7 +6,7 @@ import android.os.Bundle
 import android.util.Log
 
 internal object QaWindowSlots {
-    const val MAX_WINDOWS = 4
+    const val MAX_WINDOWS = 5
     private const val TAG = "AdReverse.QaSlots"
 
     private fun providerUri(context: Context): Uri =
