@@ -192,6 +192,10 @@ open class QaWindowActivity : Activity(), QaRewardedAdCoordinator.Callback {
 
     override fun onLoadFailed(message: String) = runOnUiThread {
         renderStatus("Не удалось загрузить MAX-рекламу: $message")
+        if (message.contains("code=204")) {
+            Log.w(TAG, "QA_MAX_NO_FILL_RESTART window=$qaWindowId accountTag=$accountKeyTag")
+            closeAndScheduleQaRelaunch("MAX no fill 204", force = true)
+        }
     }
 
     override fun onDisplayed() = runOnUiThread {
@@ -261,8 +265,8 @@ open class QaWindowActivity : Activity(), QaRewardedAdCoordinator.Callback {
         super.onDestroy()
     }
 
-    private fun closeAndScheduleQaRelaunch(reason: String) {
-        if (autoRelaunchScheduled || !autoRelaunchAfterClose || !realRewardMode ||
+    private fun closeAndScheduleQaRelaunch(reason: String, force: Boolean = false) {
+        if (autoRelaunchScheduled || (!autoRelaunchAfterClose && !force) || !realRewardMode ||
             accountKey.isBlank() || isFinishing || isDestroyed
         ) return
         autoRelaunchScheduled = true
