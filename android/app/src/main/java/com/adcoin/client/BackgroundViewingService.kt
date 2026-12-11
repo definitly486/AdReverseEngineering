@@ -53,8 +53,8 @@ class BackgroundViewingService : Service() {
             val adActive = prefs.getBoolean(KEY_AD_ACTIVE, false)
             val adPending = prefs.getBoolean(KEY_AD_PENDING, false)
             if (!prefs.getBoolean(KEY_INFINITE_MODE, false) && !adActive && !adPending) {
-                Log.i(TAG, "Watchdog idle: no active ad and infinite mode is disabled")
-                stopSelf()
+                // Keep the persistent service alive; it owns the app-wide screen wake lock.
+                Log.i(TAG, "Watchdog idle: persistent screen wake lock remains active")
                 return
             }
 
@@ -112,19 +112,7 @@ class BackgroundViewingService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         val prefs = sessionPrefs()
-        if (!prefs.getBoolean(KEY_INFINITE_MODE, false) &&
-            !prefs.getBoolean(KEY_AD_ACTIVE, false) &&
-            !prefs.getBoolean(KEY_AD_PENDING, false)
-        ) {
-            Log.i(TAG, "Service start ignored: no active ad or infinite session")
-            stopSelf(startId)
-            return START_NOT_STICKY
-        }
-
-        Log.i(TAG, "Watchdog service started: infinite=${prefs.getBoolean(KEY_INFINITE_MODE, false)} adActive=${prefs.getBoolean(KEY_AD_ACTIVE, false)} displayedAt=${prefs.getLong(KEY_LAST_REWARD_AT, 0L)}")
-        acquireSessionWakeLock()
-        watchdogHandler.removeCallbacks(watchdog)
-        watchdogHandler.post(watchdog)
+        Log.i(TAG, "Persistent keep-awake service started: infinite=${prefs.getBoolean(KEY_INFINITE_MODE, false)} adActive=${prefs.getBoolean(KEY_AD_ACTIVE, false)} displayedAt=${prefs.getLong(KEY_LAST_REWARD_AT, 0L)}")
 
         val notification = buildNotification()
         try {
@@ -138,10 +126,19 @@ class BackgroundViewingService : Service() {
                 startForeground(NOTIFICATION_ID, notification)
             }
         } catch (error: Exception) {
-            Log.e(TAG, "Unable to start foreground session service", error)
+            Log.e(TAG, "Unable to start foreground keep-awake service", error)
             releaseModeWakeLock()
             stopSelf(startId)
             return START_NOT_STICKY
+        }
+
+        acquireSessionWakeLock()
+        watchdogHandler.removeCallbacks(watchdog)
+        if (prefs.getBoolean(KEY_INFINITE_MODE, false) ||
+            prefs.getBoolean(KEY_AD_ACTIVE, false) ||
+            prefs.getBoolean(KEY_AD_PENDING, false)
+        ) {
+            watchdogHandler.post(watchdog)
         }
         return START_STICKY
     }
@@ -296,14 +293,8 @@ class BackgroundViewingService : Service() {
         }
 
         fun stop(context: android.content.Context) {
-            val prefs = context.getSharedPreferences(PREFS_NAME, android.content.Context.MODE_PRIVATE)
-            if (prefs.getBoolean(KEY_AD_ACTIVE, false) ||
-                prefs.getBoolean(KEY_AD_PENDING, false)
-            ) {
-                Log.i(TAG, "Keeping watchdog alive: a MAX ad is still displayed")
-                return
-            }
-            context.stopService(Intent(context, BackgroundViewingService::class.java))
+            // Ad completion must not release the app-wide keep-awake lock.
+            Log.i(TAG, "Ignoring session stop request: persistent keep-awake mode is enabled")
         }
     }
 }
