@@ -61,6 +61,36 @@
             <layout android:defaultWidth="160dp" android:defaultHeight="200dp"
                 android:minWidth="120dp" android:minHeight="160dp" />
         </activity>
+        <activity android:name=".QaProcess6Activity" android:process=":qa6"
+            android:documentLaunchMode="always" android:exported="false"
+            android:resizeableActivity="true" android:taskAffinity="com.pavloffmedev.dcn.qa6">
+            <layout android:defaultWidth="160dp" android:defaultHeight="200dp"
+                android:minWidth="120dp" android:minHeight="160dp" />
+        </activity>
+        <activity android:name=".QaProcess7Activity" android:process=":qa7"
+            android:documentLaunchMode="always" android:exported="false"
+            android:resizeableActivity="true" android:taskAffinity="com.pavloffmedev.dcn.qa7">
+            <layout android:defaultWidth="160dp" android:defaultHeight="200dp"
+                android:minWidth="120dp" android:minHeight="160dp" />
+        </activity>
+        <activity android:name=".QaProcess8Activity" android:process=":qa8"
+            android:documentLaunchMode="always" android:exported="false"
+            android:resizeableActivity="true" android:taskAffinity="com.pavloffmedev.dcn.qa8">
+            <layout android:defaultWidth="160dp" android:defaultHeight="200dp"
+                android:minWidth="120dp" android:minHeight="160dp" />
+        </activity>
+        <activity android:name=".QaProcess9Activity" android:process=":qa9"
+            android:documentLaunchMode="always" android:exported="false"
+            android:resizeableActivity="true" android:taskAffinity="com.pavloffmedev.dcn.qa9">
+            <layout android:defaultWidth="160dp" android:defaultHeight="200dp"
+                android:minWidth="120dp" android:minHeight="160dp" />
+        </activity>
+        <activity android:name=".QaProcess10Activity" android:process=":qa10"
+            android:documentLaunchMode="always" android:exported="false"
+            android:resizeableActivity="true" android:taskAffinity="com.pavloffmedev.dcn.qa10">
+            <layout android:defaultWidth="160dp" android:defaultHeight="200dp"
+                android:minWidth="120dp" android:minHeight="160dp" />
+        </activity>
         <activity android:name=".StopReasonActivity" android:exported="false"
             android:excludeFromRecents="true" android:finishOnTaskLaunch="false"
             android:theme="@android:style/Theme.Material.Light.Dialog.Alert"
