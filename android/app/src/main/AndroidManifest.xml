@@ -55,6 +55,12 @@
             <layout android:defaultWidth="280dp" android:defaultHeight="360dp"
                 android:minWidth="200dp" android:minHeight="220dp" />
         </activity>
+        <activity android:name=".QaProcess5Activity" android:process=":qa5"
+            android:documentLaunchMode="always" android:exported="false"
+            android:resizeableActivity="true" android:taskAffinity="com.pavloffmedev.dcn.qa5">
+            <layout android:defaultWidth="280dp" android:defaultHeight="360dp"
+                android:minWidth="200dp" android:minHeight="220dp" />
+        </activity>
         <activity android:name=".StopReasonActivity" android:exported="false"
             android:excludeFromRecents="true" android:finishOnTaskLaunch="false"
             android:theme="@android:style/Theme.Material.Light.Dialog.Alert"
