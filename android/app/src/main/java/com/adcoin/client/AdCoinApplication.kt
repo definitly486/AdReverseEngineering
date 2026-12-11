@@ -99,6 +99,6 @@ class AdCoinApplication : Application() {
 
     companion object {
         private const val TAG = "AdReverse.Process"
-        private val MAX_QA_PROCESSES = setOf("qa1", "qa2", "qa3", "qa4", "qa5", "qa6", "qa7", "qa8", "qa9", "qa10", "qa11", "qa12", "qa13", "qa14", "qa15", "qa16", "qa17", "qa18", "qa19", "qa20", "qa21", "qa22", "qa23", "qa24", "qa25", "qa26", "qa27", "qa28", "qa29", "qa30", "qa31", "qa32", "qa33", "qa34", "qa35")
+        private val MAX_QA_PROCESSES = setOf("qa1", "qa2", "qa3", "qa4", "qa5", "qa6", "qa7", "qa8", "qa9", "qa10", "qa11", "qa12", "qa13", "qa14", "qa15", "qa16", "qa17", "qa18", "qa19", "qa20", "qa21", "qa22", "qa23", "qa24", "qa25", "qa26", "qa27", "qa28", "qa29", "qa30", "qa31", "qa32", "qa33", "qa34", "qa35", "qa36", "qa37", "qa38", "qa39", "qa40")
     }
 }
