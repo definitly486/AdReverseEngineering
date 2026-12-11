@@ -996,11 +996,11 @@ private fun DashboardScreen(
             enabled = state.savedAccounts.size >= QaWindowSlots.MAX_WINDOWS,
             modifier = Modifier.fillMaxWidth()
         ) {
-            Text("Запустить все 10 QA-окон")
+            Text("Запустить все 15 QA-окон")
         }
         if (state.savedAccounts.size < QaWindowSlots.MAX_WINDOWS) {
             Text(
-                "Для одновременного запуска десяти окон сохраните десять аккаунтов.",
+                "Для одновременного запуска пятнадцати окон сохраните пятнадцать аккаунтов.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
