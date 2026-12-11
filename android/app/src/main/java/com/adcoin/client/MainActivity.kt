@@ -1000,7 +1000,7 @@ private fun DashboardScreen(
         }
         if (state.savedAccounts.size < QaWindowSlots.MAX_WINDOWS) {
             Text(
-                "Для одновременного запуска сорока окон сохраните тридцать аккаунтов.",
+                "Для одновременного запуска сорока окон сохраните сорок аккаунтов.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
