@@ -42,6 +42,7 @@ object QaWindowLauncher {
                 12 -> QaProcess13Activity::class.java
                 13 -> QaProcess14Activity::class.java
                 14 -> QaProcess15Activity::class.java
+                15 -> QaProcess16Activity::class.java
                 16 -> QaProcess17Activity::class.java
                 17 -> QaProcess18Activity::class.java
                 18 -> QaProcess19Activity::class.java
@@ -56,7 +57,31 @@ object QaWindowLauncher {
                 27 -> QaProcess28Activity::class.java
                 28 -> QaProcess29Activity::class.java
                 29 -> QaProcess30Activity::class.java
-                else -> QaProcess30Activity::class.java
+                30 -> QaProcess31Activity::class.java
+                31 -> QaProcess32Activity::class.java
+                32 -> QaProcess33Activity::class.java
+                33 -> QaProcess34Activity::class.java
+                34 -> QaProcess35Activity::class.java
+                35 -> QaProcess36Activity::class.java
+                36 -> QaProcess37Activity::class.java
+                37 -> QaProcess38Activity::class.java
+                38 -> QaProcess39Activity::class.java
+                39 -> QaProcess40Activity::class.java
+                40 -> QaProcess41Activity::class.java
+                41 -> QaProcess42Activity::class.java
+                42 -> QaProcess43Activity::class.java
+                43 -> QaProcess44Activity::class.java
+                44 -> QaProcess45Activity::class.java
+                45 -> QaProcess46Activity::class.java
+                46 -> QaProcess47Activity::class.java
+                47 -> QaProcess48Activity::class.java
+                48 -> QaProcess49Activity::class.java
+                49 -> QaProcess50Activity::class.java
+                else -> {
+                    QaWindowSlots.release(context, slot)
+                    Log.e(TAG, "Invalid QA slot=$slot")
+                    return false
+                }
             }
             val intent = Intent(context, targetActivity).apply {
                 putExtra(QaWindowActivity.EXTRA_SLOT, slot)
