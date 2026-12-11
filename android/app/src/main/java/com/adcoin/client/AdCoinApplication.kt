@@ -59,7 +59,20 @@ class AdCoinApplication : Application() {
         private set
 
     private val activityTracker = object : ActivityLifecycleCallbacks {
+        private fun keepDisplayAwake(activity: Activity) {
+            // FLAG_KEEP_SCREEN_ON is the supported Android mechanism. SCREEN_BRIGHT_WAKE_LOCK
+            // is deprecated and ignored/restricted on modern Android releases.
+            activity.window.addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+            Log.i(TAG, "KEEP_SCREEN_ON_APPLIED activity=${activity.javaClass.name} pid=${android.os.Process.myPid()}")
+        }
+
+        override fun onActivityCreated(activity: Activity, state: Bundle?) {
+            keepDisplayAwake(activity)
+        }
+
         override fun onActivityResumed(activity: Activity) {
+            // Apply again on resume in case an SDK or window transition cleared the flag.
+            keepDisplayAwake(activity)
             if (activity.javaClass.name.startsWith("com.applovin.adview.AppLovinFullscreen")) {
                 currentMaxAdActivity = activity
                 val processName = if (Build.VERSION.SDK_INT >= 28) Application.getProcessName() else "unknown"
@@ -71,7 +84,6 @@ class AdCoinApplication : Application() {
             if (activity === currentMaxAdActivity) currentMaxAdActivity = null
         }
 
-        override fun onActivityCreated(activity: Activity, state: Bundle?) {}
         override fun onActivityStarted(activity: Activity) {}
         override fun onActivityPaused(activity: Activity) {}
         override fun onActivityStopped(activity: Activity) {}
