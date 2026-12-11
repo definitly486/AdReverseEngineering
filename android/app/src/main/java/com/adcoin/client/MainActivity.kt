@@ -19,6 +19,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -855,6 +856,10 @@ private fun DashboardScreen(
     onOpenLogcatWindow: () -> Unit,
     onRecoverSession: (String) -> Unit
 ) {
+    val context = LocalContext.current
+    var qaTimeoutText by remember {
+        mutableStateOf(QaAdTimeoutSettings.readTimeoutSeconds(context).toString())
+    }
     var canShowAd by remember(controller, state.checkingReward, isActivityResumed) {
         mutableStateOf(false)
     }
@@ -933,6 +938,24 @@ private fun DashboardScreen(
         verticalArrangement = Arrangement.Center,
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
+        OutlinedTextField(
+            value = qaTimeoutText,
+            onValueChange = { value ->
+                if (value.length <= 4 && value.all { it.isDigit() }) {
+                    qaTimeoutText = value
+                    value.toIntOrNull()
+                        ?.takeIf { it in 1..3_600 }
+                        ?.let { QaAdTimeoutSettings.writeTimeoutSeconds(context, it) }
+                }
+            },
+            modifier = Modifier.fillMaxWidth(),
+            label = { Text("Закрывать QA-окно через (сек.)") },
+            supportingText = {
+                Text("Отсчёт начинается с начала показа рекламы. Допустимо от 1 до 3600 секунд; значение сохраняется автоматически.")
+            },
+            singleLine = true
+        )
+        Spacer(modifier = Modifier.height(8.dp))
             Card(
                 modifier = Modifier.fillMaxWidth(),
                 colors = CardDefaults.cardColors(
