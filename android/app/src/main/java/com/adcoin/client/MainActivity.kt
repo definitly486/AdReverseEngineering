@@ -105,6 +105,10 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // Keep the display on whenever AdReverse is open, including periods with no ad.
+        window.addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        // Keep the display awake while QA/MAX windows are in front or MainActivity is backgrounded.
+        BackgroundViewingService.start(this)
         Shizuku.addRequestPermissionResultListener(shizukuPermissionListener)
 
         // Resolve the Activity-scoped ViewModel before MAX initialization so
