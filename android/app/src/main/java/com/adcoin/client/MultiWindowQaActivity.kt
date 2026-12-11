@@ -172,7 +172,12 @@ open class QaWindowActivity : Activity(), QaRewardedAdCoordinator.Callback {
                 ?: rewardStore?.userId()?.takeIf { it.isNotBlank() }
             if (resolvedUserId.isNullOrBlank()) {
                 Log.e(TAG, "QA_ACCOUNT_USER_ID_MISSING window=$qaWindowId accountTag=$accountKeyTag storedUserIdPresent=${!rewardStore?.userId().isNullOrBlank()}")
-                renderStatus("У этого аккаунта AdCoin отсутствует user ID. Откройте аккаунт в главном окне и дождитесь обновления данных. Загрузка MAX остановлена.")
+                renderStatus("У этого аккаунта AdCoin отсутствует user ID. Перезапускаю QA-окно через 5 секунд.")
+                closeAndScheduleQaRelaunch(
+                    reason = "AdCoin account user ID missing",
+                    force = true,
+                    delayMs = QA_NETWORK_RELAUNCH_DELAY_MS
+                )
                 return@launch
             }
             MaxSdkInitializer.initialize(this@QaWindowActivity, sdkKey) { error ->
