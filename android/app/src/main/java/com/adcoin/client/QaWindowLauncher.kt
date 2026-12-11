@@ -67,16 +67,6 @@ object QaWindowLauncher {
                 37 -> QaProcess38Activity::class.java
                 38 -> QaProcess39Activity::class.java
                 39 -> QaProcess40Activity::class.java
-                40 -> QaProcess41Activity::class.java
-                41 -> QaProcess42Activity::class.java
-                42 -> QaProcess43Activity::class.java
-                43 -> QaProcess44Activity::class.java
-                44 -> QaProcess45Activity::class.java
-                45 -> QaProcess46Activity::class.java
-                46 -> QaProcess47Activity::class.java
-                47 -> QaProcess48Activity::class.java
-                48 -> QaProcess49Activity::class.java
-                49 -> QaProcess50Activity::class.java
                 else -> {
                     QaWindowSlots.release(context, slot)
                     Log.e(TAG, "Invalid QA slot=$slot")
