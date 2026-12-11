@@ -42,6 +42,7 @@ object QaWindowLauncher {
                 12 -> QaProcess13Activity::class.java
                 13 -> QaProcess14Activity::class.java
                 14 -> QaProcess15Activity::class.java
+                15 -> QaProcess16Activity::class.java
                 16 -> QaProcess17Activity::class.java
                 17 -> QaProcess18Activity::class.java
                 18 -> QaProcess19Activity::class.java
@@ -56,7 +57,12 @@ object QaWindowLauncher {
                 27 -> QaProcess28Activity::class.java
                 28 -> QaProcess29Activity::class.java
                 29 -> QaProcess30Activity::class.java
-                else -> QaProcess30Activity::class.java
+                30 -> QaProcess31Activity::class.java
+                31 -> QaProcess32Activity::class.java
+                32 -> QaProcess33Activity::class.java
+                33 -> QaProcess34Activity::class.java
+                34 -> QaProcess35Activity::class.java
+                else -> throw IllegalStateException("Unsupported QA slot: $slot")
             }
             val intent = Intent(context, targetActivity).apply {
                 putExtra(QaWindowActivity.EXTRA_SLOT, slot)
