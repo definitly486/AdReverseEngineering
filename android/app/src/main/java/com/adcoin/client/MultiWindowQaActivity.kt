@@ -8,6 +8,8 @@ import android.os.Looper
 import android.os.PowerManager
 import android.os.SystemClock
 import android.util.Log
+import android.util.AtomicFile
+import java.io.File
 import android.view.Gravity
 import android.view.ViewGroup
 import android.widget.FrameLayout
@@ -20,6 +22,40 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.security.MessageDigest
 import java.util.UUID
+
+/**
+ * Shared across the main app and all isolated :qaN processes.
+ * AtomicFile ensures every QA process reads either the old or the new value.
+ */
+internal object QaAdTimeoutSettings {
+    const val DEFAULT_TIMEOUT_SECONDS = 50
+    private const val MIN_TIMEOUT_SECONDS = 1
+    private const val MAX_TIMEOUT_SECONDS = 3_600
+    private const val FILE_NAME = "qa_ad_display_timeout_seconds"
+
+    private fun storage(context: android.content.Context) =
+        AtomicFile(File(context.applicationContext.filesDir, FILE_NAME))
+
+    fun readTimeoutSeconds(context: android.content.Context): Int =
+        runCatching {
+            storage(context).openRead().bufferedReader().use { it.readText().trim().toInt() }
+                .coerceIn(MIN_TIMEOUT_SECONDS, MAX_TIMEOUT_SECONDS)
+        }.getOrDefault(DEFAULT_TIMEOUT_SECONDS)
+
+    fun writeTimeoutSeconds(context: android.content.Context, seconds: Int) {
+        require(seconds in MIN_TIMEOUT_SECONDS..MAX_TIMEOUT_SECONDS)
+        val file = storage(context)
+        var stream: java.io.FileOutputStream? = null
+        try {
+            stream = file.startWrite()
+            stream.write(seconds.toString().toByteArray(Charsets.UTF_8))
+            file.finishWrite(stream)
+        } catch (error: Exception) {
+            if (stream != null) file.failWrite(stream)
+            throw error
+        }
+    }
+}
 
 /**
  * Headless-style QA launcher: the only visible UI is a quiet loading/status
@@ -48,7 +84,8 @@ open class QaWindowActivity : Activity(), QaRewardedAdCoordinator.Callback {
         override fun run() {
             if (qaAdDisplayedAt == 0L || isFinishing || isDestroyed) return
             val elapsed = SystemClock.elapsedRealtime() - qaAdDisplayedAt
-            if (elapsed >= QA_AD_DISPLAY_TIMEOUT_MS) {
+            val timeoutMs = QaAdTimeoutSettings.readTimeoutSeconds(applicationContext) * 1_000L
+            if (elapsed >= timeoutMs) {
                 qaAdDisplayedAt = 0L
                 val maxActivity = (application as? AdCoinApplication)?.currentMaxAdActivity
                 if (maxActivity != null &&
@@ -223,9 +260,10 @@ open class QaWindowActivity : Activity(), QaRewardedAdCoordinator.Callback {
         rewardCheckStarted = false
         qaWatchdogHandler.removeCallbacks(qaAdWatchdog)
         qaAdDisplayedAt = SystemClock.elapsedRealtime()
-        Log.i(TAG, "QA_AD_DISPLAYED window=$qaWindowId; 50-second watchdog armed")
+        val timeoutSeconds = QaAdTimeoutSettings.readTimeoutSeconds(applicationContext)
+        Log.i(TAG, "QA_AD_DISPLAYED window=$qaWindowId; timeout=${timeoutSeconds}s watchdog armed")
         qaWatchdogHandler.postDelayed(qaAdWatchdog, QA_WATCHDOG_INTERVAL_MS)
-        renderStatus("MAX-реклама открыта. Таймер принудительного закрытия: 50 секунд.")
+        renderStatus("MAX-реклама открыта. Таймер принудительного закрытия: ${timeoutSeconds} секунд.")
     }
 
     override fun onDisplayFailed(message: String) = runOnUiThread {
@@ -412,7 +450,6 @@ open class QaWindowActivity : Activity(), QaRewardedAdCoordinator.Callback {
         const val EXTRA_AUTO_SHOW = "qa_auto_show"
         const val EXTRA_AUTO_RELAUNCH = "qa_auto_relaunch"
         private const val TAG = "AdReverse.MultiWindowQA"
-        private const val QA_AD_DISPLAY_TIMEOUT_MS = 50_000L
         private const val QA_WATCHDOG_INTERVAL_MS = 1_000L
         private const val QA_AUTO_RELAUNCH_DELAY_MS = 1_000L
         private const val QA_NETWORK_RELAUNCH_DELAY_MS = 5_000L
