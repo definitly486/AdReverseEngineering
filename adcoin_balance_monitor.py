@@ -8,7 +8,7 @@ import sys
 import time
 
 from datetime import datetime
-from decimal import Decimal, InvalidOperation
+from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 from pathlib import Path
 
 
@@ -26,6 +26,10 @@ PID_FILE = SCRIPT_DIR / "adcoin_balance.pid"
 INTERVAL = 60
 PERIOD_10MIN = 10
 PERIOD_1HOUR = 60
+
+# 1 AdCoin unit = 0.009 RUB
+COIN_TO_RUB = Decimal("0.009")
+RUBLE = Decimal("0.01")
 
 lock_handle = None
 
@@ -168,6 +172,21 @@ checks_1hour = 0
 
 
 # ==========================================
+# CURRENCY FORMATTING
+# ==========================================
+
+def to_rubles(amount):
+    return (amount * COIN_TO_RUB).quantize(RUBLE, rounding=ROUND_HALF_UP)
+
+
+def format_rubles(amount, signed=False):
+    value = to_rubles(amount)
+    if signed:
+        return f"{value:+.2f} ₽"
+    return f"{value:.2f} ₽"
+
+
+# ==========================================
 # LOGGING
 # ==========================================
 
@@ -260,6 +279,7 @@ def main():
     log("Interval: 60 seconds")
     log("10-minute statistics: 10 successful checks")
     log("Hourly statistics: 60 successful checks")
+    log(f"Conversion rate: 1 AdCoin = {COIN_TO_RUB} RUB")
     log("==========================================")
 
     while True:
@@ -275,7 +295,8 @@ def main():
                 previous_balance = balance
 
                 log(
-                    f"Initial balance: {balance}"
+                    f"Initial balance: {balance} AdCoin | "
+                    f"{format_rubles(balance)}"
                 )
 
             else:
@@ -290,11 +311,11 @@ def main():
                 checks_1hour += 1
 
                 log(
-                    f"Balance: {balance} | "
-                    f"Last minute: {earned:+} | "
-                    f"10 minutes: {earnings_10min:+} "
+                    f"Balance: {balance} AdCoin ({format_rubles(balance)}) | "
+                    f"Last minute: {format_rubles(earned, signed=True)} | "
+                    f"10 minutes: {format_rubles(earnings_10min, signed=True)} "
                     f"({checks_10min}/10) | "
-                    f"1 hour: {earnings_1hour:+} "
+                    f"1 hour: {format_rubles(earnings_1hour, signed=True)} "
                     f"({checks_1hour}/60)"
                 )
 
@@ -303,7 +324,7 @@ def main():
                     log("------------------------------------------")
                     log(
                         f"TOTAL EARNED IN 10 MINUTES: "
-                        f"{earnings_10min:+}"
+                        f"{format_rubles(earnings_10min, signed=True)}"
                     )
                     log("------------------------------------------")
 
@@ -315,7 +336,7 @@ def main():
                     log("==========================================")
                     log(
                         f"TOTAL EARNED IN 1 HOUR: "
-                        f"{earnings_1hour:+}"
+                        f"{format_rubles(earnings_1hour, signed=True)}"
                     )
                     log("==========================================")
 
